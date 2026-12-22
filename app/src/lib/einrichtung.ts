@@ -84,7 +84,7 @@ Authorization Header - Credentials: ${schluessel}`,
 				titel: 'In Home Assistant eintragen',
 				text: `Adresse:    ${adresse}
 Schlüssel:  ${schluessel}`,
-				hinweis: 'Einstellungen › Geräte & Dienste › Integration hinzufügen › Vink. Fehlt sie dort, erst die Integration installieren (HACS oder von Hand).'
+				hinweis: 'Einstellungen › Geräte & Dienste › Integration hinzufügen › Vink. Fehlt sie dort, erst die Integration installieren (Marketplace oder von Hand).'
 			};
 		case 'pleje':
 			return {
