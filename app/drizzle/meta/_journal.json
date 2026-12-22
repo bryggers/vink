@@ -50,6 +50,13 @@
       "when": 1797911542437,
       "tag": "0006_verbund_geliehen",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797912540844,
+      "tag": "0007_sitzung_hash",
+      "breakpoints": true
     }
   ]
 }

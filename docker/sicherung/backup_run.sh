@@ -26,7 +26,7 @@
 #   VINK_BACKUP_ZIEL=/tmp/probe VINK_BACKUP_LOG=/tmp/probe.log ./backup_run.sh
 set -uo pipefail
 
-# Dumps und .env enthalten Sitzungen und Schlüssel: nur für den, der sichert.
+# Dumps und .env enthalten Tokens und Schlüssel: nur für den, der sichert.
 umask 077
 
 VINK_DIR=${VINK_DIR:-$(cd "$(dirname "$0")/.." && pwd)}

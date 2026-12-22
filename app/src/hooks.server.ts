@@ -5,7 +5,7 @@ import { SCHEIN_BENUTZER } from '$app/env/private';
 import { abgleich_wenn_faellig, alle_wenn_faellig } from '#lib/server/abgleich';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
 import { aus_kopfzeile, schluessel_aufloesen, type SchluesselBereich } from '#lib/server/api_schluessel';
-import { SITZUNGS_COOKIE, benutzer_nach_namen, benutzer_uebernehmen, sitzung_pruefen, sitzungs_cookie_setzen } from '#lib/server/auth';
+import { SITZUNGS_COOKIE, benutzer_nach_namen, benutzer_uebernehmen, sitzung_pruefen, sitzungs_cookie_setzen, sitzungs_hash } from '#lib/server/auth';
 import { db_schliessen } from '#lib/server/db';
 import { alle_stroeme_schliessen } from '#lib/server/live';
 import { log_schuetzen } from '#lib/server/protokoll';
@@ -111,6 +111,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		const ergebnis = await sitzung_pruefen(sitzungs_id);
 		if (ergebnis) {
 			event.locals.benutzer = ergebnis.benutzer;
+			event.locals.sitzung = sitzungs_hash(sitzungs_id);
 			// Name und Bild vom Anbieter, einmal am Tag im Hintergrund.
 			abgleich_wenn_faellig(ergebnis.benutzer);
 			alle_wenn_faellig();

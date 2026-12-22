@@ -22,7 +22,13 @@ export type Ereignis = { art: 'aenderung' } | { art: 'mitteilung'; daten: Mittei
 type Hoerer = (e: Ereignis) => void;
 
 const hoerer = new Set<Hoerer>();
-const stroeme = new Set<() => void>();
+/** Womit ein Strom geöffnet wurde (Schlüssel oder Sitzung) und ob das noch gilt. `wem: null` endet nur von selbst. */
+export type Stromzugang = { wem: string | null; gilt: () => Promise<boolean> };
+
+/** Offene Ströme und womit sie geöffnet wurden. */
+const stroeme = new Map<() => void, string | null>();
+
+export const strom_von_sitzung = (hash: string) => `sitzung:${hash}`;
 
 export function anmelden(h: Hoerer): () => void {
 	hoerer.add(h);
@@ -44,8 +50,13 @@ export function melden(e: Ereignis = { art: 'aenderung' }) {
  * Ein Strom aus Server-Sent Events. `uebersetzen` macht aus einem Ereignis
  * Name und Nutzlast, `null` lässt es weg. Alle 25 s ein Kommentar, damit
  * Proxys und Safari die Verbindung nicht für tot halten.
+ *
+ * Er endet mit dem Schlüssel oder der Sitzung, womit er geöffnet wurde
+ * (`stroeme_schliessen`). Ob die noch gelten, fragt er gleich nach dem
+ * Eintragen noch einmal: Zwischen Einlass und Eintragen könnte der
+ * Schlüssel widerrufen worden sein.
  */
-export function ereignisstrom(signal: AbortSignal, uebersetzen: (e: Ereignis) => { name: string; daten: unknown } | null): Response {
+export function ereignisstrom(signal: AbortSignal, { wem, gilt }: Stromzugang, uebersetzen: (e: Ereignis) => { name: string; daten: unknown } | null): Response {
 	let aufraeumen = () => {};
 	const strom = new ReadableStream<string>({
 		start(steuerung) {
@@ -69,13 +80,14 @@ export function ereignisstrom(signal: AbortSignal, uebersetzen: (e: Ereignis) =>
 					/* schon zu */
 				}
 			};
-			stroeme.add(schliessen);
+			stroeme.set(schliessen, wem);
 			aufraeumen = () => {
 				abmelden();
 				stroeme.delete(schliessen);
 				clearInterval(puls);
 			};
 			signal.addEventListener('abort', schliessen);
+			void gilt().then((ja) => ja || schliessen(), schliessen);
 		},
 		cancel: () => aufraeumen()
 	});
@@ -84,9 +96,19 @@ export function ereignisstrom(signal: AbortSignal, uebersetzen: (e: Ereignis) =>
 	});
 }
 
+/** Der Schlüssel oder die Sitzung ist weg: Was damit offen ist, endet sofort. */
+export function stroeme_schliessen(wem: string) {
+	for (const [schliessen, w] of [...stroeme]) if (w === wem) schliessen();
+}
+
+/** Dasselbe für gelöschte Zeilen aus `sitzung`. */
+export function sitzungen_verstummen(weg: { id: string }[]) {
+	for (const s of weg) stroeme_schliessen(strom_von_sitzung(s.id));
+}
+
 /** Beim Beenden: Sonst wartet der Server auf offene Ströme. */
 export function alle_stroeme_schliessen() {
-	for (const s of [...stroeme]) {
+	for (const s of [...stroeme.keys()]) {
 		try {
 			s();
 		} catch {

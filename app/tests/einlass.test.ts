@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '#lib/server/db';
 import { alarm, apiSchluessel, benutzer, sitzung } from '#lib/server/db/schema';
 import { schluessel_anlegen, schluessel_widerrufen } from '#lib/server/api_schluessel';
+import { sitzungs_hash } from '#lib/server/auth';
 import { handle } from '../src/hooks.server';
 import * as alarme_weg from '../src/routes/api/v1/alarme/+server';
 import * as info_weg from '../src/routes/api/v1/info/+server';
@@ -140,7 +141,7 @@ describe('Seiten', () => {
 	it('ohne Sitzung zur Anmeldung, mit Sitzung hinein', async () => {
 		expect(await anfrage('GET', '/alarm/3?von=/verlauf')).toEqual({ status: 303, ziel: '/anmelden?weiter=%2Falarm%2F3%3Fvon%3D%2Fverlauf' });
 		const [b] = await db.insert(benutzer).values({ benutzername: 'anna', anzeigename: 'Anna' }).returning();
-		await db.insert(sitzung).values({ id: 's1', benutzerId: b.id, laeuftAbAm: new Date(Date.now() + 80 * 86400_000) });
+		await db.insert(sitzung).values({ id: sitzungs_hash('s1'), benutzerId: b.id, laeuftAbAm: new Date(Date.now() + 80 * 86400_000) });
 		expect(await anfrage('GET', '/aktiv', { cookie: 's1' })).toMatchObject({ status: 200, text: 'seite' });
 		// Eine Sitzung darf lesen, aber nicht als Absender melden.
 		expect((await anfrage('GET', '/api/v1/alarme', { cookie: 's1' })).status).toBe(200);

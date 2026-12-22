@@ -2,6 +2,19 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.2 (2026-12-22)
+
+Nachgebessert rund um Konten und Schlüssel. Zu sehen ist davon nichts.
+
+- Sitzungen stehen nur noch als Prüfsumme in der Datenbank. Wer sie oder eine Sicherung liest, ist damit nicht mehr angemeldet.
+- Entfernten sich zwei Personen im selben Moment gegenseitig, blieb niemand übrig. Jetzt gewinnt eine.
+- Beim Ändern des Passworts gilt dieselbe Bremse wie beim Anmelden, und ein offener Link zum neuen Passwort verfällt.
+- Antwortet die Datenbank nicht, zählt das nicht mehr als falsches Passwort.
+- Offene Ereignisströme enden mit ihrem Schlüssel oder ihrer Sitzung. Bisher hörte ein widerrufener Schlüssel weiter mit, bis die Verbindung abriss.
+
+**Beim Update** bleiben alle angemeldet. Wer danach auf eine ältere Fassung
+zurückgeht, muss sich neu anmelden.
+
 ## 0.3.1 (2026-12-22)
 
 Die Verbindung zu Pleje hält jetzt auch, wenn sich beide im selben Moment

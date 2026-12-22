@@ -146,7 +146,7 @@ describe('Ereignisse', () => {
 	async function mithoeren(tun: () => Promise<unknown>) {
 		const abbruch = new AbortController();
 		const url = new URL('/api/v1/ereignisse', VINK);
-		const r = (await (ereignisse as unknown as (e: unknown) => Response | Promise<Response>)({ request: new Request(url, { signal: abbruch.signal }), url })) as Response;
+		const r = (await (ereignisse as unknown as (e: unknown) => Response | Promise<Response>)({ request: new Request(url, { signal: abbruch.signal }), url, locals: { schluessel: ha } })) as Response;
 		expect(r.headers.get('content-type')).toBe('text/event-stream');
 		const leser = r.body!.pipeThrough(new TextDecoderStream()).getReader();
 		let text = '';

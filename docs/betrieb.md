@@ -129,8 +129,9 @@ Weg, **Einstellungen** je Gerät den letzten Fehler des Push-Dienstes.
 - Alarmtexte verraten viel über eine Anlage. In einer Mitteilung gehen sie
   verschlüsselt über den Push-Dienst von Apple, Google oder Mozilla; lesen
   kann sie nur das Gerät.
-- Schlüssel, Einladungen und Passwort-Links speichert Vink nur als Hash,
-  Passwörter als Argon2id. Sitzungen, Tokens für verbundene Quellen,
-  der Schlüssel für Pleje und Refresh-Tokens des Anmeldedienstes liegen im
-  Klartext in der Datenbank und damit auch in der Sicherung. Ins Log kommt nichts davon.
+- Sitzungen, Schlüssel, Einladungen und Passwort-Links speichert Vink nur als
+  Hash, Passwörter als Argon2id. Tokens für verbundene Quellen, der Schlüssel
+  für Pleje und Refresh-Tokens des Anmeldedienstes liegen im Klartext in der
+  Datenbank und damit auch in der Sicherung, denn Vink muss sie benutzen. Ins
+  Log kommt nichts davon.
 - Der Container läuft nicht als root und braucht keine besonderen Rechte.

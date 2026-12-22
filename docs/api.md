@@ -177,6 +177,7 @@ Server-Sent Events, alle 25 Sekunden ein Kommentar `: herzschlag`.
 
 `art` ist `alarm` oder `entwarnung`. Stummgeschaltetes kommt hier nicht vor.
 Nach dem Verbinden einmal alles laden: Verpasstes wird nicht nachgereicht.
+Wird der Schlüssel widerrufen, endet die Verbindung.
 
 ## `GET /api/v1/info`: wer antwortet
 

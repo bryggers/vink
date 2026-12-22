@@ -7,6 +7,7 @@
  * Push läuft am Anbieter vorbei (docs/architektur.md, „Anmeldung“).
  * Lokale Konten (lib/server/passwort.ts) landen in denselben Sitzungen.
  */
+import { createHash } from 'node:crypto';
 import * as oidc from 'openid-client';
 import { eq } from 'drizzle-orm';
 import type { Cookies } from '@sveltejs/kit';
@@ -15,6 +16,7 @@ import { benutzer, sitzung } from './db/schema';
 import type { Benutzer } from './db/schema';
 import { anmeldung_konfig, bei_konfig_wechsel, type OidcKonfig } from './anmeldung_konfig';
 import { AnmeldeFehler } from './anmeldefehler';
+import { sitzungen_verstummen } from './live';
 
 export const SITZUNGS_COOKIE = 'vink_sitzung';
 /** 90 Tage, bei Benutzung verlängert. Wer angemeldet ist, bleibt es, auch wenn der Anbieter gerade nicht erreichbar ist. */
@@ -208,6 +210,17 @@ export async function benutzer_nach_namen(name: string): Promise<Benutzer | null
 /* Sitzungen                                                           */
 /* ------------------------------------------------------------------ */
 
+/**
+ * In der Datenbank steht nur der SHA-256 der Sitzung, sie selbst nur im
+ * Cookie. Wer die Datenbank oder eine Sicherung liest, ist damit noch
+ * nicht angemeldet. Bei 244 Bit Zufall genügt ein einfacher Hash.
+ */
+export const sitzungs_hash = (sitzungs_id: string) => createHash('sha256').update(sitzungs_id).digest('hex');
+
+/** Gibt es sie noch? Mit dem Hash, wie er in der Datenbank steht. */
+export const sitzung_da = async (hash: string) => (await db.$count(sitzung, eq(sitzung.id, hash))) > 0;
+
+/** `id` ist die Sitzung fürs Cookie. */
 export async function sitzung_anlegen(
 	benutzer_id: string,
 	refresh_token: string | null = null
@@ -219,7 +232,7 @@ export async function sitzung_anlegen(
 	const laeuft_ab_am = new Date(Date.now() + SITZUNGSDAUER_MS);
 	await db
 		.insert(sitzung)
-		.values({ id, benutzerId: benutzer_id, laeuftAbAm: laeuft_ab_am, refreshToken: refresh_token });
+		.values({ id: sitzungs_hash(id), benutzerId: benutzer_id, laeuftAbAm: laeuft_ab_am, refreshToken: refresh_token });
 	return { id, laeuft_ab_am };
 }
 
@@ -230,11 +243,12 @@ export async function sitzung_anlegen(
 export async function sitzung_pruefen(
 	sitzungs_id: string
 ): Promise<{ benutzer: Benutzer; verlaengert_bis?: Date } | null> {
+	const hash = sitzungs_hash(sitzungs_id);
 	const treffer = await db
 		.select({ sitzung, benutzer })
 		.from(sitzung)
 		.innerJoin(benutzer, eq(sitzung.benutzerId, benutzer.id))
-		.where(eq(sitzung.id, sitzungs_id))
+		.where(eq(sitzung.id, hash))
 		.limit(1);
 
 	if (treffer.length === 0) return null;
@@ -243,22 +257,18 @@ export async function sitzung_pruefen(
 	// Entfernt: lib/server/personen.ts löscht die
 	// Sitzungen ohnehin, das hier sperrt auch eine, die dabei durchrutscht.
 	if (eintrag.sitzung.laeuftAbAm.getTime() < Date.now() || eintrag.benutzer.entferntAm) {
-		await db.delete(sitzung).where(eq(sitzung.id, sitzungs_id));
+		await db.delete(sitzung).where(eq(sitzung.id, hash));
 		return null;
 	}
 
 	const haelfte = Date.now() + SITZUNGSDAUER_MS / 2;
 	if (eintrag.sitzung.laeuftAbAm.getTime() < haelfte) {
 		const neu = new Date(Date.now() + SITZUNGSDAUER_MS);
-		await db.update(sitzung).set({ laeuftAbAm: neu }).where(eq(sitzung.id, sitzungs_id));
+		await db.update(sitzung).set({ laeuftAbAm: neu }).where(eq(sitzung.id, hash));
 		return { benutzer: eintrag.benutzer, verlaengert_bis: neu };
 	}
 
 	return { benutzer: eintrag.benutzer };
-}
-
-export async function sitzung_loeschen(sitzungs_id: string) {
-	await db.delete(sitzung).where(eq(sitzung.id, sitzungs_id));
 }
 
 /**
@@ -267,11 +277,15 @@ export async function sitzung_loeschen(sitzungs_id: string) {
  * ist ein Versuch – ist der Anbieter nicht erreichbar, ist die Sitzung
  * trotzdem weg.
  */
-export async function sitzung_beenden(sitzungs_id: string) {
+export const sitzung_beenden = (sitzungs_id: string) => sitzung_beenden_hash(sitzungs_hash(sitzungs_id));
+
+/** Dasselbe für eine Sitzung, wie sie in der Datenbank steht. */
+export async function sitzung_beenden_hash(hash: string) {
 	const [weg] = await db
 		.delete(sitzung)
-		.where(eq(sitzung.id, sitzungs_id))
+		.where(eq(sitzung.id, hash))
 		.returning({ refreshToken: sitzung.refreshToken });
+	sitzungen_verstummen([{ id: hash }]);
 	if (!weg?.refreshToken || !anmeldung_konfig().oidc) return;
 	try {
 		const konfig = await hole_konfiguration();

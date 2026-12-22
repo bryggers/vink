@@ -43,6 +43,10 @@ danach jeweils doppelt so lange. Dieselbe Bremse zählt je Adresse; damit sie
 hinter einem Proxy die richtige sieht, braucht es
 [`ADDRESS_HEADER`](installation.md#hinter-einem-reverse-proxy).
 
+Das eigene Passwort ändert jede Person unter **Einstellungen › Profil**, mit
+dem bisherigen. Danach sind alle anderen Geräte abgemeldet, und ein noch
+offener Link zum neuen Passwort gilt nicht mehr.
+
 ### Niemand kommt mehr hinein
 
 Hat die einzige Person ihr Passwort vergessen, entsteht der Link auf dem

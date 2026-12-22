@@ -4,9 +4,11 @@
  */
 import { and, eq, ne } from 'drizzle-orm';
 import { db } from './db';
-import { benutzer, benutzerBild, sitzung, type Benutzer } from './db/schema';
+import { benutzer, benutzerBild, passwortLink, sitzung, type Benutzer } from './db/schema';
 import { bild_holen } from './abgleich';
-import { passwort_hashen, passwort_mangel, passwort_pruefen } from './passwort';
+import { sitzungs_hash } from './auth';
+import { sitzungen_verstummen } from './live';
+import { eigenes_passwort_pruefen, passwort_hashen, passwort_mangel, wartezeit_text } from './passwort';
 
 /** Der Browser verkleinert auf 512 px; mehr als das braucht kein Profilbild. */
 export const BILD_HOECHSTENS = 2 * 1024 * 1024;
@@ -44,19 +46,31 @@ export class PasswortFehler extends Error {
 
 /**
  * Passwort ändern: nur mit dem alten. Alle anderen Sitzungen dieser
- * Person enden, die eigene bleibt – wer das Passwort ändert, weil es
- * jemand kennt, wirft ihn damit hinaus.
+ * Person enden, und ein offener Link zum neuen Passwort gilt nicht mehr;
+ * die eigene Sitzung bleibt. Wer das Passwort ändert, weil es jemand
+ * kennt, wirft ihn damit hinaus.
  */
 export async function passwort_aendern(b: Benutzer, alt: string, neu: string, eigene_sitzung: string | undefined) {
 	const [frisch] = await db.select({ hash: benutzer.passwortHash }).from(benutzer).where(eq(benutzer.id, b.id));
 	if (!frisch?.hash) throw new PasswortFehler('Dieses Konto meldet sich nicht mit Passwort an.', 'alt');
-	if (!(await passwort_pruefen(alt, frisch.hash))) throw new PasswortFehler('Das bisherige Passwort stimmt nicht.', 'alt');
+	const r = await eigenes_passwort_pruefen(b.benutzername, alt, frisch.hash);
+	if (!r.ok) {
+		throw new PasswortFehler(
+			r.warten_ms > 0 ? `Zu viele Fehlversuche. Bitte in ${wartezeit_text(r.warten_ms)} noch einmal versuchen.` : 'Das bisherige Passwort stimmt nicht.',
+			'alt'
+		);
+	}
 	const mangel = passwort_mangel(neu);
 	if (mangel) throw new PasswortFehler(mangel, 'neu');
-	await db.update(benutzer).set({ passwortHash: await passwort_hashen(neu) }).where(eq(benutzer.id, b.id));
-	const weg = await db
-		.delete(sitzung)
-		.where(and(eq(sitzung.benutzerId, b.id), ne(sitzung.id, eigene_sitzung ?? '')))
-		.returning({ id: sitzung.id });
+	const passwortHash = await passwort_hashen(neu);
+	const weg = await db.transaction(async (tx) => {
+		await tx.update(benutzer).set({ passwortHash }).where(eq(benutzer.id, b.id));
+		await tx.delete(passwortLink).where(eq(passwortLink.benutzerId, b.id));
+		return tx
+			.delete(sitzung)
+			.where(and(eq(sitzung.benutzerId, b.id), eigene_sitzung ? ne(sitzung.id, sitzungs_hash(eigene_sitzung)) : undefined))
+			.returning({ id: sitzung.id });
+	});
+	sitzungen_verstummen(weg);
 	return weg.length;
 }

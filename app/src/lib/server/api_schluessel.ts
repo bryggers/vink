@@ -18,6 +18,7 @@ import { beenden } from './alarme';
 import { db } from './db';
 import { alarm, apiSchluessel, benutzer } from './db/schema';
 import { EingabeFehler } from './fehler';
+import { stroeme_schliessen } from './live';
 
 export const BEREICHE = ['melden', 'lesen', 'haushalt'] as const;
 export type SchluesselBereich = (typeof BEREICHE)[number];
@@ -62,11 +63,12 @@ export async function schluessel_liste() {
 
 export const absender_kennung = (schluessel_id: string) => `schluessel:${schluessel_id}`;
 
-/** Widerruft einen Schlüssel. Was sein Absender noch feuern ließ, endet still: Es käme nie mehr eine Entwarnung. */
+/** Widerruft einen Schlüssel. Wer damit gerade zuhört, hört nichts mehr. Was sein Absender noch feuern ließ, endet still: Es käme nie mehr eine Entwarnung. */
 export async function schluessel_widerrufen(id: string): Promise<boolean> {
 	if (!ist_uuid(id)) return false;
 	const weg = await db.delete(apiSchluessel).where(eq(apiSchluessel.id, id)).returning({ id: apiSchluessel.id });
 	if (weg.length === 0) return false;
+	stroeme_schliessen(absender_kennung(id));
 	await beenden(eq(alarm.absender, absender_kennung(id)));
 	return true;
 }

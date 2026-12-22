@@ -5,6 +5,8 @@ declare global {
 	namespace App {
 		interface Locals {
 			benutzer?: Benutzer;
+			/** Hash der Sitzung, mit der jemand hereinkam. Fehlt bei Schlüsseln und der Schein-Anmeldung. */
+			sitzung?: string;
 			/** Gesetzt, wenn die Anfrage mit einem Schlüssel kam (/api/, /eingang). */
 			schluessel?: Treffer;
 		}

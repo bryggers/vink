@@ -7,10 +7,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { db } from './db';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { benutzer, einladung, type Einladung } from './db/schema';
 
 export const EINLADUNG_TAGE = 7;
 const MUSTER = /^[A-Za-z0-9_-]{32}$/;
+
+/**
+ * Bedingung: Wer den Link erzeugt hat, gehört noch dazu. Beim Entfernen wird
+ * zwar alles Offene gelöscht, aber eine Anfrage, die da schon an der
+ * Anmeldung vorbei war, kann danach noch einen anlegen.
+ */
+export const urheber_dabei = (von: AnyPgColumn) => sql`not exists (select 1 from benutzer u where u.id = ${von} and u.entfernt_am is not null)`;
 
 export const token_hash = (token: string) => createHash('sha256').update(token).digest('hex');
 export const ist_token = (t: string) => MUSTER.test(t);
@@ -56,7 +64,7 @@ export async function einladung_lesen(
 	verbindung: Pick<typeof db, 'select'> = db
 ): Promise<{ stand: EinladungsStand; einladung?: Einladung }> {
 	if (!ist_token(token)) return { stand: 'unbekannt' };
-	const [e] = await verbindung.select().from(einladung).where(eq(einladung.tokenHash, token_hash(token))).limit(1);
+	const [e] = await verbindung.select().from(einladung).where(and(eq(einladung.tokenHash, token_hash(token)), urheber_dabei(einladung.angelegtVon))).limit(1);
 	if (!e) return { stand: 'unbekannt' };
 	if (e.eingeloestAm) return { stand: 'benutzt', einladung: e };
 	if (e.laeuftAbAm.getTime() <= Date.now()) return { stand: 'abgelaufen', einladung: e };
@@ -88,7 +96,8 @@ export async function einladung_einloesen(
 			and(
 				eq(einladung.tokenHash, token_hash(token)),
 				isNull(einladung.eingeloestAm),
-				gt(einladung.laeuftAbAm, sql`now()`)
+				gt(einladung.laeuftAbAm, sql`now()`),
+				urheber_dabei(einladung.angelegtVon)
 			)
 		)
 		.returning({ id: einladung.id });

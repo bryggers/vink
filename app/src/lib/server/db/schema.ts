@@ -123,6 +123,7 @@ export const passwortLink = pgTable('passwort_link', {
 export const sitzung = pgTable(
 	'sitzung',
 	{
+		/** SHA-256 der Sitzung (lib/server/auth.ts). Sie selbst steht nur im Cookie. */
 		id: text('id').primaryKey(),
 		benutzerId: uuid('benutzer_id')
 			.notNull()

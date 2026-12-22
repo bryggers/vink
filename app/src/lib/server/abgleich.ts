@@ -22,6 +22,7 @@ import { benutzer, benutzerBild, sitzung } from './db/schema';
 import type { Benutzer } from './db/schema';
 import { ansprueche_lesen, hole_konfiguration } from './auth';
 import { anmeldung_konfig } from './anmeldung_konfig';
+import { sitzungen_verstummen } from './live';
 
 export const ABGLEICH_ABSTAND_MS = 24 * 60 * 60 * 1000;
 /** Nach einem gescheiterten Abgleich so lange warten. */
@@ -249,6 +250,7 @@ export async function sitzungen_aufraeumen(): Promise<number> {
 		.delete(sitzung)
 		.where(lt(sitzung.laeuftAbAm, new Date()))
 		.returning({ id: sitzung.id });
+	sitzungen_verstummen(weg);
 	if (weg.length > 0) console.log(`[sitzung] ${weg.length} abgelaufene Sitzung(en) gelöscht.`);
 	return weg.length;
 }

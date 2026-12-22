@@ -122,19 +122,53 @@ export function wartezeit_text(ms: number): string {
 	return `${Math.round(min / 60)} Stunden`;
 }
 
+/**
+ * Prüft hinter der Bremse. Gesperrt wird vor dem Hash, damit eine Sperre
+ * nicht auch noch Rechenzeit kostet.
+ *
+ * Auch gezählt wird vorher, und bei Erfolg zurückgenommen: Zählte ein
+ * Versuch erst nach dem Hash, kämen hundert gleichzeitige alle an der
+ * Sperre vorbei. Wirft `pruefen`, weil die Datenbank nicht antwortet, war
+ * das kein falsches Passwort und zählt auch nicht.
+ */
+async function gebremst(
+	name: string,
+	adresse: string | null,
+	jetzt: number,
+	pruefen: () => Promise<boolean>
+): Promise<{ ok: true } | { ok: false; warten_ms: number }> {
+	const k_name = `name:${name}`;
+	const k_adresse = adresse === null ? null : `adresse:${adresse}`;
+	const sperre = () => Math.max(gesperrt(k_name, jetzt), k_adresse ? gesperrt(k_adresse, jetzt) : 0);
+	const warten = sperre();
+	if (warten > 0) return { ok: false, warten_ms: warten };
+
+	const name_zurueck = fehlversuch(k_name, GRENZE_NAME, jetzt);
+	const adresse_zurueck = k_adresse ? fehlversuch(k_adresse, GRENZE_ADRESSE, jetzt) : null;
+	let stimmt: boolean;
+	try {
+		stimmt = await pruefen();
+	} catch (f) {
+		name_zurueck();
+		adresse_zurueck?.();
+		throw f;
+	}
+	if (!stimmt) return { ok: false, warten_ms: sperre() };
+	zaehler.delete(k_name);
+	adresse_zurueck?.();
+	return { ok: true };
+}
+
+/** Das eigene Passwort noch einmal abfragen, etwa vor dem Ändern: dieselbe Bremse wie beim Anmelden. */
+export const eigenes_passwort_pruefen = (benutzername: string, passwort: string, hash: string, jetzt = Date.now()) =>
+	gebremst(benutzername.trim().toLowerCase(), null, jetzt, () => passwort_pruefen(passwort.slice(0, HOECHSTLAENGE), hash));
+
 export type AnmeldeErgebnis =
 	| { ok: true; benutzer: Benutzer }
 	| { ok: false; grund: 'falsch' }
 	| { ok: false; grund: 'gesperrt'; warten_ms: number };
 
-/**
- * Benutzername und Passwort prüfen. Gesperrt wird vor dem Hash, damit
- * eine Sperre nicht auch noch Rechenzeit kostet.
- *
- * Auch gezählt wird vorher, und bei Erfolg zurückgenommen: Zählte ein
- * Versuch erst nach dem Hash, kämen hundert gleichzeitige alle an der
- * Sperre vorbei.
- */
+/** Benutzername und Passwort prüfen. */
 export async function lokal_anmelden(
 	name: string,
 	passwort: string,
@@ -142,40 +176,28 @@ export async function lokal_anmelden(
 	jetzt = Date.now()
 ): Promise<AnmeldeErgebnis> {
 	const n = name.trim().toLowerCase();
-	const k_name = `name:${n}`;
-	const k_adresse = `adresse:${adresse}`;
-	const warten = Math.max(gesperrt(k_name, jetzt), gesperrt(k_adresse, jetzt));
-	if (warten > 0) return { ok: false, grund: 'gesperrt', warten_ms: warten };
-	fehlversuch(k_name, GRENZE_NAME, jetzt);
-	const adresse_zuruecknehmen = fehlversuch(k_adresse, GRENZE_ADRESSE, jetzt);
-
-	const [b] =
-		n && passwort.length <= HOECHSTLAENGE
-			? await db
-					.select()
-					.from(benutzer)
-					.where(
-						and(
-							sql`lower(${benutzer.benutzername}) = ${n}`,
-							isNotNull(benutzer.passwortHash),
-							// Entfernt: wie ein unbekannter Name.
-							isNull(benutzer.entferntAm)
-						)
+	let b: Benutzer | undefined;
+	const r = await gebremst(n, adresse, jetzt, async () => {
+		if (n && passwort.length <= HOECHSTLAENGE) {
+			[b] = await db
+				.select()
+				.from(benutzer)
+				.where(
+					and(
+						sql`lower(${benutzer.benutzername}) = ${n}`,
+						isNotNull(benutzer.passwortHash),
+						// Entfernt: wie ein unbekannter Name.
+						isNull(benutzer.entferntAm)
 					)
-					.limit(1)
-			: [];
-	const stimmt = await passwort_pruefen(passwort.slice(0, HOECHSTLAENGE), b?.passwortHash ?? (await blind()));
-
-	if (!b || !stimmt) {
-		const jetzt_gesperrt = Math.max(gesperrt(k_name, jetzt), gesperrt(k_adresse, jetzt));
-		return jetzt_gesperrt > 0
-			? { ok: false, grund: 'gesperrt', warten_ms: jetzt_gesperrt }
-			: { ok: false, grund: 'falsch' };
-	}
-	zaehler.delete(k_name);
-	adresse_zuruecknehmen();
-	await db.update(benutzer).set({ zuletztGesehenAm: new Date(jetzt) }).where(eq(benutzer.id, b.id));
-	return { ok: true, benutzer: b };
+				)
+				.limit(1);
+		}
+		const stimmt = await passwort_pruefen(passwort.slice(0, HOECHSTLAENGE), b?.passwortHash ?? (await blind()));
+		return b !== undefined && stimmt;
+	});
+	if (!r.ok) return r.warten_ms > 0 ? { ok: false, grund: 'gesperrt', warten_ms: r.warten_ms } : { ok: false, grund: 'falsch' };
+	await db.update(benutzer).set({ zuletztGesehenAm: new Date(jetzt) }).where(eq(benutzer.id, b!.id));
+	return { ok: true, benutzer: b! };
 }
 
 /** Benutzernamen lokaler Konten: Buchstaben, Ziffern, Punkt, Strich. */

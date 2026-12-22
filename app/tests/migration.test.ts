@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it } from 'vitest';
+import { sitzungs_hash } from '#lib/server/auth';
 
 const ORDNER = './drizzle';
 const dateien = readdirSync(ORDNER)
@@ -47,6 +48,25 @@ describe('Migration 0004', () => {
 		await pg.query(`insert into benutzer (benutzername, anzeigename, passwort_hash) values ('ben', 'Ben', 'h')`);
 		await expect(pg.query(`insert into benutzer (benutzername, anzeigename, passwort_hash) values ('BEN', 'B', 'h')`)).rejects.toThrow();
 		await expect(pg.query(`insert into benutzer (oidc_sub, benutzername, anzeigename) values ('sub-anna', 'x', 'X')`)).rejects.toThrow();
+		await pg.close();
+	});
+});
+
+describe('Migration 0007', () => {
+	it('rechnet Sitzungen so um, dass alle angemeldet bleiben', async () => {
+		const pg = new PGlite();
+		for (const d of dateien.filter((d) => d < '0007')) await einspielen(pg, d);
+		const im_cookie = ['0b0f5c1e-7c55-4a3e-9d0b-3d1f0a5f7a110f8b6c1e5a524c1e9d0b3d1f0a5f7a11', 'kurz'];
+		const {
+			rows: [{ id }]
+		} = await pg.query<{ id: string }>(`insert into benutzer (oidc_sub, benutzername, anzeigename) values ('sub-anna', 'anna', 'Anna') returning id`);
+		for (const s of im_cookie) await pg.query(`insert into sitzung (id, benutzer_id, laeuft_ab_am, refresh_token) values ($1, $2, now() + interval '90 days', 'rt')`, [s, id]);
+
+		await einspielen(pg, dateien.find((d) => d.startsWith('0007'))!);
+
+		const { rows } = await pg.query<{ id: string; refresh_token: string }>(`select id, refresh_token from sitzung`);
+		expect(rows.map((r) => r.id).sort()).toEqual(im_cookie.map(sitzungs_hash).sort());
+		expect(rows.every((r) => r.refresh_token === 'rt')).toBe(true);
 		await pg.close();
 	});
 });

@@ -13,7 +13,7 @@ import { bremse_zuruecksetzen, lokal_anmelden, passwort_hashen, SPERRE_MS } from
 import { erstes_konto_anlegen, konto_mit_einladung, KontoFehler, oidc_zulassen } from '#lib/server/konten';
 import { einladung_anlegen } from '#lib/server/einladung';
 import { AnmeldeFehler } from '#lib/server/anmeldefehler';
-import { ansprueche_lesen, hole_konfiguration, weiter_lesen } from '#lib/server/auth';
+import { ansprueche_lesen, hole_konfiguration, sitzungs_hash, weiter_lesen } from '#lib/server/auth';
 import { fehler_text, grund_von } from '#lib/server/anmeldefehler';
 import { actions as anmelde_aktionen, load as anmelden_laden } from '../src/routes/anmelden/+page.server';
 import { load as einrichten_laden } from '../src/routes/einrichten/+page.server';
@@ -258,13 +258,13 @@ describe('Passwort ändern', () => {
 	it('braucht das alte Passwort und meldet die anderen Geräte ab', async () => {
 		const anna = await lokale_person('anna');
 		for (const id of ['hier', 'handy', 'tablet']) {
-			await db.insert(sitzung).values({ id, benutzerId: anna.id, laeuftAbAm: new Date(Date.now() + 60_000) });
+			await db.insert(sitzung).values({ id: sitzungs_hash(id), benutzerId: anna.id, laeuftAbAm: new Date(Date.now() + 60_000) });
 		}
 		await expect(passwort_aendern(anna, 'falsches-passwort', 'neues-passwort-1', 'hier')).rejects.toThrow(
 			/stimmt nicht/
 		);
 		expect(await passwort_aendern(anna, PASSWORT, 'neues-passwort-1', 'hier')).toBe(2);
-		expect((await db.select().from(sitzung)).map((s) => s.id)).toEqual(['hier']);
+		expect((await db.select().from(sitzung)).map((s) => s.id)).toEqual([sitzungs_hash('hier')]);
 		expect((await lokal_anmelden('anna', 'neues-passwort-1', 'a')).ok).toBe(true);
 		expect((await lokal_anmelden('anna', PASSWORT, 'a')).ok).toBe(false);
 	});

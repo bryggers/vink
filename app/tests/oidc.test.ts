@@ -103,8 +103,10 @@ describe('Anmeldung über OpenID Connect', () => {
 		// Der Anbieter hat das Token gewechselt, gespeichert ist das neue.
 		const [s] = await db.select().from(sitzung);
 		expect(sso.refresh.has(s.refreshToken!)).toBe(true);
-		await sitzung_beenden(s.id);
+		const im_cookie = b.dose.get('vink_sitzung')!;
+		expect(await sitzung_pruefen(im_cookie)).not.toBeNull();
+		await sitzung_beenden(im_cookie);
 		expect(sso.widerrufen).toEqual([s.refreshToken]);
-		expect(await sitzung_pruefen(s.id)).toBeNull();
+		expect(await sitzung_pruefen(im_cookie)).toBeNull();
 	});
 });
