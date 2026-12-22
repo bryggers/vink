@@ -8,15 +8,17 @@
  *
  * Entfernen löscht die Person nicht, `benutzer.entfernt_am` wird gesetzt.
  * Weg sind Sitzungen (Refresh-Tokens werden beim Anbieter widerrufen),
- * Mitteilungen auf ihren Geräten und ein offener Passwort-Link. Anmelden
+ * Mitteilungen auf ihren Geräten und alle offenen Links, die sie kennen
+ * kann: der zum eigenen Passwort, Einladungen und Passwort-Links, die sie
+ * für andere erzeugt hat. Sonst käme sie damit wieder herein. Anmelden
  * geht danach weder mit Passwort (passwort.ts) noch über OIDC (konten.ts);
  * eine Einladung oder „Zurückholen“ nimmt sie wieder auf. Schlüssel für
  * Programme gehören der Instanz und bleiben.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from './db';
-import { benutzer, passwortLink, pushAnmeldung, sitzung, type Benutzer } from './db/schema';
+import { benutzer, einladung, passwortLink, pushAnmeldung, sitzung, type Benutzer } from './db/schema';
 import { sitzung_beenden } from './auth';
 import { bremse_freigeben, passwort_hashen, passwort_mangel } from './passwort';
 
@@ -53,7 +55,8 @@ export async function person_entfernen(id: string, von: string, jetzt = new Date
 	const sitzungen = await db.transaction(async (tx) => {
 		await tx.update(benutzer).set({ entferntAm: jetzt }).where(eq(benutzer.id, id));
 		await tx.delete(pushAnmeldung).where(eq(pushAnmeldung.benutzerId, id));
-		await tx.delete(passwortLink).where(eq(passwortLink.benutzerId, id));
+		await tx.delete(passwortLink).where(or(eq(passwortLink.benutzerId, id), and(eq(passwortLink.angelegtVon, id), isNull(passwortLink.eingeloestAm))));
+		await tx.delete(einladung).where(and(eq(einladung.angelegtVon, id), isNull(einladung.eingeloestAm)));
 		return tx.select({ id: sitzung.id }).from(sitzung).where(eq(sitzung.benutzerId, id));
 	});
 	// Einzeln beenden, damit die Refresh-Tokens beim Anbieter widerrufen

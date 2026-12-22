@@ -45,6 +45,9 @@ erledigen.
 - **Ohne Docker:** mit Node.js 26 in `app/` nacheinander `npm ci`,
   `npm run build`, `npm run db:migrate` und `npm start`. Alle
   Einstellungen kommen aus der Umgebung, `DATABASE_URL` schon beim Bauen.
+  Was sonst Compose und das Startskript setzen, gehört dann selbst
+  hinein: `ORIGIN` (ohne sie scheitert jedes Formular),
+  `BODY_SIZE_LIMIT=4M` und alle drei `VAPID_…`-Werte.
 
 ## HTTPS
 
@@ -115,7 +118,7 @@ Entwarnungen, Nachtruhe.
 | „Cross-site POST form submissions are forbidden“ oder ein Hinweis zur Adresse | `ORIGIN` stimmt nicht mit der Adresse im Browser überein |
 | Der Container startet nicht, im Log steht der Name einer Variable | Der Wert passt nicht, die Meldung sagt, was erwartet wird ([docs/konfiguration.md](konfiguration.md)) |
 | Der Schalter für Mitteilungen fehlt oder ist gesperrt | Kein HTTPS, oder auf dem iPhone nicht vom Home-Bildschirm geöffnet; der Text darunter sagt, was fehlt |
-| „Keine VAPID-Schlüssel, also keine Mitteilungen“ im Log | Eigene Compose-Datei ohne `/geheim`: Schlüssel mit `npx web-push generate-vapid-keys` erzeugen und eintragen |
+| „Keine Mitteilungen, es fehlt VAPID_…“ im Log | Eigene Compose-Datei ohne `/geheim`: Schlüssel mit `npx web-push generate-vapid-keys` erzeugen und mit `VAPID_SUBJECT` eintragen |
 | Quelle „antwortet nicht“ | Die Adresse gilt vom Container aus: `localhost` ist dort Vink selbst. Auf demselben Rechner `http://host.docker.internal:9093` nehmen |
 
 Das Log zeigt `docker compose logs vink`.

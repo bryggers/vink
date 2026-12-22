@@ -11,7 +11,7 @@ import { apiSchluessel, benutzer, passwortLink, pushAnmeldung, sitzung } from '#
 import { konfig_setzen } from '#lib/server/anmeldung_konfig';
 import { bremse_zuruecksetzen, lokal_anmelden, passwort_hashen } from '#lib/server/passwort';
 import { oidc_zulassen } from '#lib/server/konten';
-import { einladung_anlegen } from '#lib/server/einladung';
+import { einladung_anlegen, einladung_lesen } from '#lib/server/einladung';
 import { AnmeldeFehler } from '#lib/server/anmeldefehler';
 import { ansprueche_lesen, sitzung_pruefen } from '#lib/server/auth';
 import { schluessel_anlegen, schluessel_aufloesen } from '#lib/server/api_schluessel';
@@ -243,5 +243,25 @@ describe('Notweg aus docs/anmeldung.md', () => {
 		expect((await passwort_link_lesen(token)).stand).toBe('gueltig');
 		await passwort_neu_setzen(token, NEU);
 		expect((await lokal_anmelden('anna', NEU, 'test')).ok).toBe(true);
+	});
+});
+
+describe('Entfernen macht offene Links ungültig', () => {
+	it('auch die, die sie selbst erzeugt hat', async () => {
+		const [anna, cem] = await db
+			.insert(benutzer)
+			.values([
+				{ benutzername: 'anna', anzeigename: 'Anna', passwortHash: 'x' },
+				{ benutzername: 'cem', anzeigename: 'Cem', passwortHash: 'x' }
+			])
+			.returning();
+		const von_cem = await einladung_anlegen(cem.id);
+		const von_anna = await einladung_anlegen(anna.id);
+		// Mit einem Link für Anna käme Cem sonst in ihr Konto.
+		const fuer_anna = await passwort_link_anlegen(anna.id, cem.id);
+		await person_entfernen(cem.id, anna.id);
+		expect((await einladung_lesen(von_cem.token)).stand).not.toBe('gueltig');
+		expect((await einladung_lesen(von_anna.token)).stand).toBe('gueltig');
+		expect((await passwort_link_lesen(fuer_anna.token)).stand).toBe('unbekannt');
 	});
 });

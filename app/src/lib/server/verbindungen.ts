@@ -194,7 +194,8 @@ export async function verbinden(d: Dienst, neu: NeueVerbindung): Promise<string>
 	const werte = { url, token, link, geaendertAm: new Date() };
 	await db.insert(verbindung).values({ dienst: d, ...werte }).onConflictDoUpdate({ target: verbindung.dienst, set: werte });
 	verbindungen_vergessen();
-	console.log(`[verbindung] ${d}: ${adresse_zeigen(url)} (${befund}).`);
+	// Beim Ersatzweg steckt das Geheimnis meist im Pfad (…/api/webhook/<Kennung>).
+	console.log(`[verbindung] ${d}: ${d === 'ersatz' ? new URL(url).origin : adresse_zeigen(url)} (${befund}).`);
 	return befund;
 }
 

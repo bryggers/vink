@@ -8,7 +8,7 @@
  *
  * Zwei Fälle:
  * 1. Der Vergleich steht ganz außen: `a > 90`, `(a / b) * 100 >= 85`.
- * 2. Er steckt genau einmal tiefer drin, wie bei ZigbeeGeraetStumm:
+ * 2. Er steckt genau einmal tiefer drin, wie bei „Funkgerät stumm“:
  *    `round((lag(x[30d]) > 172800) * on(...) group_left(...) info, 60)`.
  *    Dann wird nur „> 172800“ herausgenommen, der Rest bleibt stehen.
  *
@@ -16,8 +16,7 @@
  * rechts) liefert den ganzen Ausdruck ohne Schwelle: Die Kurve zeigt dann
  * nur, wann und mit welchem Wert der Alarm feuerte.
  *
- * Reine Funktionen ohne Netz, getestet in tests/ausdruck.test.ts gegen die
- * echten Regeln.
+ * Reine Funktionen ohne Netz, getestet in tests/ausdruck.test.ts.
  */
 
 export type Vergleich = '>' | '<' | '>=' | '<=' | '==' | '!=';

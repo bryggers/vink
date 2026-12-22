@@ -91,15 +91,22 @@ function holen(schluessel: string, jetzt: number): Zaehler {
 	return z;
 }
 
-function fehlversuch(schluessel: string, grenze: number, jetzt: number) {
+/** Zählt einen Versuch als gescheitert. Zurück kommt, was ihn wieder zurücknimmt. */
+function fehlversuch(schluessel: string, grenze: number, jetzt: number): () => void {
 	const z = holen(schluessel, jetzt);
+	const stufe = z.stufe;
 	z.zuletzt = jetzt;
 	z.fehl++;
-	if (z.fehl >= grenze) {
-		z.gesperrt_bis = jetzt + SPERRE_MS * 2 ** z.stufe;
-		z.stufe = Math.min(z.stufe + 1, 6);
-		z.fehl = 0;
-	}
+	if (z.fehl < grenze) return () => void (z.fehl = Math.max(0, z.fehl - 1));
+	const bis = (z.gesperrt_bis = jetzt + SPERRE_MS * 2 ** z.stufe);
+	z.stufe = Math.min(z.stufe + 1, 6);
+	z.fehl = 0;
+	return () => {
+		if (z.gesperrt_bis !== bis) return;
+		z.gesperrt_bis = 0;
+		z.stufe = stufe;
+		z.fehl += grenze - 1;
+	};
 }
 
 /** Millisekunden, die die Sperre noch dauert, oder 0. */
@@ -123,6 +130,10 @@ export type AnmeldeErgebnis =
 /**
  * Benutzername und Passwort prüfen. Gesperrt wird vor dem Hash, damit
  * eine Sperre nicht auch noch Rechenzeit kostet.
+ *
+ * Auch gezählt wird vorher, und bei Erfolg zurückgenommen: Zählte ein
+ * Versuch erst nach dem Hash, kämen hundert gleichzeitige alle an der
+ * Sperre vorbei.
  */
 export async function lokal_anmelden(
 	name: string,
@@ -135,6 +146,8 @@ export async function lokal_anmelden(
 	const k_adresse = `adresse:${adresse}`;
 	const warten = Math.max(gesperrt(k_name, jetzt), gesperrt(k_adresse, jetzt));
 	if (warten > 0) return { ok: false, grund: 'gesperrt', warten_ms: warten };
+	fehlversuch(k_name, GRENZE_NAME, jetzt);
+	const adresse_zuruecknehmen = fehlversuch(k_adresse, GRENZE_ADRESSE, jetzt);
 
 	const [b] =
 		n && passwort.length <= HOECHSTLAENGE
@@ -154,14 +167,13 @@ export async function lokal_anmelden(
 	const stimmt = await passwort_pruefen(passwort.slice(0, HOECHSTLAENGE), b?.passwortHash ?? (await blind()));
 
 	if (!b || !stimmt) {
-		fehlversuch(k_name, GRENZE_NAME, jetzt);
-		fehlversuch(k_adresse, GRENZE_ADRESSE, jetzt);
 		const jetzt_gesperrt = Math.max(gesperrt(k_name, jetzt), gesperrt(k_adresse, jetzt));
 		return jetzt_gesperrt > 0
 			? { ok: false, grund: 'gesperrt', warten_ms: jetzt_gesperrt }
 			: { ok: false, grund: 'falsch' };
 	}
 	zaehler.delete(k_name);
+	adresse_zuruecknehmen();
 	await db.update(benutzer).set({ zuletztGesehenAm: new Date(jetzt) }).where(eq(benutzer.id, b.id));
 	return { ok: true, benutzer: b };
 }

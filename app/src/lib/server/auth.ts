@@ -290,6 +290,10 @@ export async function sitzung_beenden(sitzungs_id: string) {
  * Adresse ("//host", "/\host" wären für den Browser eine).
  */
 export function weiter_lesen(wert: string | null | undefined, standard = '/'): string {
-	if (!wert || !wert.startsWith('/') || /^\/[/\\]/.test(wert)) return standard;
-	return wert;
+	if (!wert?.startsWith('/')) return standard;
+	// So lesen, wie es der Browser täte: Aus „//x“, „/\x“ und „/<Tab>/x“ macht er einen fremden Host.
+	const hier = 'http://vink.invalid';
+	if (!URL.canParse(wert, hier)) return standard;
+	const u = new URL(wert, hier);
+	return u.origin === hier ? u.pathname + u.search + u.hash : standard;
 }

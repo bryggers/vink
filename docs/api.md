@@ -22,8 +22,8 @@ passt:
 |---|---|
 | 400 | Körper nicht lesbar oder unvollständig |
 | 401 | Schlüssel fehlt oder gilt nicht mehr |
-| 403 | Schlüssel hat den falschen Bereich |
-| 413 | Zu viele Alarme auf einmal |
+| 403 | Schlüssel hat den falschen Bereich, oder `Content-Type: application/json` fehlt |
+| 413 | Zu viele Alarme auf einmal, oder mehr als 4 MB |
 | 500 | Vink konnte es gerade nicht verarbeiten, später noch einmal versuchen |
 
 ## `PUT /api/v1/alarme`: den Stand melden
@@ -61,7 +61,8 @@ Content-Type: application/json
 | `startsAt` | Freiwillig, seit wann. Ohne Angabe gilt der Zeitpunkt, an dem Vink ihn zum ersten Mal sieht |
 | `generatorURL` | Freiwillig, wo der Alarm entstand |
 
-Höchstens 500 Alarme. Antwort `200`:
+`Content-Type: application/json` ist Pflicht; `curl -d` schickt von sich aus
+etwas anderes und bekommt 403. Höchstens 500 Alarme. Antwort `200`:
 
 ```json
 { "feuernd": 1, "neu": 1, "behoben": 0 }

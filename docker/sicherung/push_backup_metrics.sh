@@ -4,13 +4,14 @@
 # VINK_BACKUP_METRIK_URL (etwa VictoriaMetrics oder ein Pushgateway).
 # Stündlich per Cron:
 #
-#   0 * * * * root VINK_BACKUP_METRIK_URL=http://victoriametrics:8428/api/v1/import/prometheus /opt/vink/push_backup_metrics.sh
+#   0 * * * * root VINK_BACKUP_METRIK_URL=http://victoriametrics:8428/api/v1/import/prometheus /opt/vink/docker/sicherung/push_backup_metrics.sh
 #
 # Getrennt vom Sicherungslauf: Ein Skript, das nicht läuft, kann sich
 # nicht selbst als fehlend melden.
 set -u
 
-ZIEL=${VINK_BACKUP_ZIEL:-$(cd "$(dirname "$0")" && pwd)/backup}
+# Dieselbe Ablage wie in backup_run.sh.
+ZIEL=${VINK_BACKUP_ZIEL:-${VINK_DIR:-$(cd "$(dirname "$0")/.." && pwd)}/backup}
 URL=${VINK_BACKUP_METRIK_URL:?VINK_BACKUP_METRIK_URL setzen}
 
 juengste=$(find "$ZIEL" -maxdepth 1 -name 'vink-db-*.sql.gz' -printf '%T@\n' 2>/dev/null | sort -rn | head -1)

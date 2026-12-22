@@ -2,7 +2,8 @@
 
 Vink liest seine Einstellungen beim Start aus der Umgebung, mit der
 Compose-Datei also aus `.env` daneben. Mit ihr ist nur `ORIGIN` von Hand zu
-setzen. Passt ein Wert nicht, startet Vink nicht und sagt im Log, woran es
+setzen. Die Spalte „Standard“ gilt für das Abbild; ohne Docker fehlen
+`ORIGIN`, `BODY_SIZE_LIMIT` und die `VAPID_…`-Werte. Passt ein Wert nicht, startet Vink nicht und sagt im Log, woran es
 liegt. Nach einer Änderung `docker compose up -d`.
 
 Vorlage zum Kopieren: [app/.env.example](../app/.env.example).

@@ -15,18 +15,28 @@ geändert hat, steht im [Änderungsverlauf](aenderungsverlauf.md).
 
 ## Sicherung
 
-Wichtig sind zwei Dinge: die Datenbank und das Volume `geheim` mit dem
-Datenbank-Passwort und den VAPID-Schlüsseln.
+Wichtig sind zwei Dinge: die Datenbank und `/geheim` mit dem
+Datenbank-Passwort und den VAPID-Schlüsseln. Beides sichert
+[docker/sicherung/backup_run.sh](../docker/sicherung/backup_run.sh), prüft den
+Dump und räumt nach 30 Tagen auf. Per Cron, hier für ein Repo unter
+`/opt/vink`:
+
+```
+10 3 * * * root VINK_DIR=/opt/vink/docker VINK_BACKUP_ZIEL=/backup/vink /opt/vink/docker/sicherung/backup_run.sh
+```
+
+`VINK_DIR` ist der Ordner mit deiner Compose-Datei; die übrigen Einstellungen
+stehen im Kopf des Skripts.
+[push_backup_metrics.sh](../docker/sicherung/push_backup_metrics.sh) meldet
+auf Wunsch das Alter der jüngsten Sicherung an Prometheus oder
+VictoriaMetrics. Die Sicherung enthält Geheimnisse, also nicht offen
+herumliegen lassen.
+
+Von Hand, etwa vor einem Update:
 
 ```sh
 docker compose exec -T db pg_dump -U vink vink | gzip > vink-$(date +%Y%m%d).sql.gz
-docker compose exec -T vink tar czf - -C / geheim > vink-geheim.tar.gz   # einmal genügt
 ```
-
-Beides enthält Geheimnisse, also nicht offen herumliegen lassen. Für den
-täglichen Lauf per Cron gibt es im Tailscale-Beispiel ein fertiges Skript mit
-Prüfung und Aufräumen,
-[backup_run.sh](../docker/beispiele/tailscale/backup_run.sh).
 
 **Zurückspielen** in eine leere Datenbank:
 
@@ -36,6 +46,20 @@ docker compose exec -T db psql -U vink -d postgres -c 'drop database vink' -c 'c
 gunzip -c vink-20270105.sql.gz | docker compose exec -T db psql -q -U vink -d vink
 docker compose start vink
 ```
+
+**Auf einem neuen Rechner** zuerst `/geheim` zurückholen, noch bevor die
+Datenbank zum ersten Mal startet: Sie übernimmt daraus ihr Passwort, und die
+Geräte behalten ihre Mitteilungen.
+
+```sh
+docker compose run --rm -T --no-deps --user root --entrypoint tar vink xzf - -C / < geheim-20270105-031000.tar.gz
+docker compose up -d --wait db
+gunzip -c vink-db-20270105-031000.sql.gz | docker compose exec -T db psql -q -U vink -d vink
+docker compose up -d
+```
+
+Im Tailscale-Beispiel ist `geheim` ein Ordner neben der Compose-Datei, dort
+genügt für den ersten Schritt `sudo tar xzf geheim-….tar.gz`.
 
 ## Vink selbst überwachen
 
@@ -106,7 +130,7 @@ Weg, **Einstellungen** je Gerät den letzten Fehler des Push-Dienstes.
   verschlüsselt über den Push-Dienst von Apple, Google oder Mozilla; lesen
   kann sie nur das Gerät.
 - Schlüssel, Einladungen und Passwort-Links speichert Vink nur als Hash,
-  Passwörter als Argon2id. Tokens für verbundene Quellen und Refresh-Tokens
-  des Anmeldedienstes liegen im Klartext in der Datenbank, denn Vink muss sie
-  benutzen. Sie stehen damit auch in der Sicherung.
+  Passwörter als Argon2id. Sitzungen, Tokens für verbundene Quellen und
+  Refresh-Tokens des Anmeldedienstes liegen im Klartext in der Datenbank und
+  damit auch in der Sicherung. Ins Log kommt nichts davon.
 - Der Container läuft nicht als root und braucht keine besonderen Rechte.

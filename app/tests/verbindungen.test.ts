@@ -1,5 +1,5 @@
 /** Quellen verbinden (lib/server/verbindungen.ts), Regeln und Messwerte von dort lesen. */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ziel_aufteilen, adresse_zeigen, abrufen } from '#lib/server/abruf';
 import { bereich_loeschen, bereich_sichern, bereich_verschieben, eigene_bereiche } from '#lib/server/bereiche';
 import { db } from '#lib/server/db';
@@ -46,7 +46,13 @@ describe('Verbinden', () => {
 
 	it('schickt an den Ersatzweg eine Probe', async () => {
 		const g = await dienst();
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 		await verbinden('ersatz', { url: `${g.url}/hook`, token: null, link: null });
+		// Der Pfad ist beim Ersatzweg meist das Geheimnis und gehört nicht ins Log.
+		const zeilen = log.mock.calls.flat().join(' ');
+		log.mockRestore();
+		expect(zeilen).toContain(g.url);
+		expect(zeilen).not.toContain('/hook');
 		expect(JSON.parse(g.anfragen[0].koerper)).toMatchObject({ version: '4', alerts: [{ labels: { alertname: 'VinkProbe' } }] });
 	});
 

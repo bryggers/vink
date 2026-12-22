@@ -17,7 +17,8 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	const oidc_fehler = url.searchParams.get('error');
 	if (oidc_fehler) {
 		const beschreibung = url.searchParams.get('error_description') ?? '';
-		console.error('[anmeldung] Der Anbieter hat abgelehnt:', oidc_fehler, beschreibung);
+		// Kommt aus der Adresse, also von irgendwem: als eine Zeile und nicht endlos.
+		console.error('[anmeldung] Der Anbieter hat abgelehnt:', JSON.stringify(`${oidc_fehler} ${beschreibung}`.trim().slice(0, 300)));
 		zur_fehlerseite(grund_von({ error: oidc_fehler, error_description: beschreibung }));
 	}
 

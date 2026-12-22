@@ -128,6 +128,26 @@ describe('Anmelden mit lokalem Konto', () => {
 		expect((await lokal_anmelden('anna', PASSWORT, 'b', t + SPERRE_MS + 1)).ok).toBe(true);
 	});
 
+	it('zählt gleichzeitige Versuche, bevor gerechnet wird', async () => {
+		await db.insert(benutzer).values({ benutzername: 'anna', anzeigename: 'Anna', passwortHash: await passwort_hashen(PASSWORT) });
+		const t = Date.now();
+		// Zwölf auf einmal, erst der letzte stimmt: Mehr als fünf werden gar nicht geprüft.
+		const alle = await Promise.all(Array.from({ length: 12 }, (_, i) => lokal_anmelden('anna', i === 11 ? PASSWORT : `falsch-${i}-xxxxx`, `ort-${i}`, t)));
+		expect(alle.some((e) => e.ok)).toBe(false);
+		expect(alle.filter((e) => !e.ok && e.grund === 'gesperrt').length).toBeGreaterThanOrEqual(7);
+	});
+
+	it('nimmt den Versuch zurück, wenn das Passwort stimmt', async () => {
+		await db.insert(benutzer).values({ benutzername: 'anna', anzeigename: 'Anna', passwortHash: await passwort_hashen(PASSWORT) });
+		const t = Date.now();
+		// Weit mehr als die zwanzig je Adresse, alle richtig: nie eine Sperre.
+		for (let i = 0; i < 24; i++) expect((await lokal_anmelden('anna', PASSWORT, 'daheim', t + i)).ok).toBe(true);
+		// Auch der fünfte Versuch darf noch stimmen, danach ist der Zähler leer.
+		for (let i = 0; i < 4; i++) await lokal_anmelden('anna', 'falsch-falsch', 'daheim', t + 100);
+		expect((await lokal_anmelden('anna', PASSWORT, 'daheim', t + 101)).ok).toBe(true);
+		expect(await lokal_anmelden('anna', 'falsch-falsch', 'daheim', t + 102)).toEqual({ ok: false, grund: 'falsch' });
+	});
+
 	it('nennt die Wartezeit in der Meldung', async () => {
 		await lokale_person('anna');
 		const aufruf = (passwort: string) =>
@@ -283,5 +303,8 @@ describe('Fehler bei OIDC', () => {
 		expect(weiter_lesen('//boese.example')).toBe('/');
 		expect(weiter_lesen('/\\boese.example')).toBe('/');
 		expect(weiter_lesen('https://boese.example')).toBe('/');
+		// Tabs und Zeilenumbrüche wirft der Browser weg, übrig bliebe „//boese.example“.
+		expect(weiter_lesen('/\t/boese.example')).toBe('/');
+		expect(weiter_lesen('/\n\\boese.example')).toBe('/');
 	});
 });

@@ -36,9 +36,18 @@ export type AmEingang = {
 	alerts: AmAlarm[];
 };
 
-const texte = (x: unknown): Record<string, string> =>
+/**
+ * Labels oder Anmerkungen als Texte. `__proto__` fällt weg: Als Name wäre es
+ * erlaubt, aber SvelteKit gibt kein Objekt an eine Seite, das so etwas trägt,
+ * und ein einziger solcher Alarm legte die ganze Oberfläche lahm.
+ */
+export const texte = (x: unknown): Record<string, string> =>
 	x && typeof x === 'object' && !Array.isArray(x)
-		? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => [k, String(v)]))
+		? Object.fromEntries(
+				Object.entries(x)
+					.filter(([k, v]) => k !== '__proto__' && v !== null && v !== undefined)
+					.map(([k, v]) => [k, String(v)])
+			)
 		: {};
 
 /**

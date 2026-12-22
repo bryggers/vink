@@ -59,6 +59,29 @@ jobs:
           docker compose down
           docker compose up -d --wait --wait-timeout 120
           docker compose exec -T vink sha256sum /geheim/db_passwort /geheim/vapid.json | diff /tmp/vorher -
+
+      - name: Sichern und auf einem leeren Rechner zurückspielen
+        working-directory: docker
+        env:
+          VINK_BACKUP_ZIEL: /tmp/sicherung
+          VINK_BACKUP_LOG: /tmp/sicherung.log
+        run: |
+          frage() { docker compose exec -T db psql -U vink -d vink -tAc "$1"; }
+          frage "insert into benutzer (benutzername, anzeigename) values ('anna', 'Anna')"
+          sicherung/backup_run.sh
+          cat /tmp/sicherung.log
+          ls -la /tmp/sicherung
+          docker compose down -v
+          # Ab hier wie in docs/betrieb.md.
+          docker compose run --rm -T --no-deps --user root --entrypoint tar vink xzf - -C / < /tmp/sicherung/geheim-*.tar.gz
+          docker compose up -d --wait db
+          gunzip -c /tmp/sicherung/vink-db-*.sql.gz | docker compose exec -T db psql -q -U vink -d vink
+          docker compose up -d --wait --wait-timeout 120
+          test "$(frage "select anzeigename from benutzer")" = Anna
+          docker compose exec -T vink sha256sum /geheim/db_passwort /geheim/vapid.json | diff /tmp/vorher -
+          # Ohne laufende Datenbank muss das Skript scheitern, nicht „OK“ sagen.
+          docker compose stop db
+          ! sicherung/backup_run.sh
           docker compose down -v
 
       - name: Komplette Überwachung
@@ -87,7 +110,7 @@ jobs:
         run: |
           cp env.example .env && cp serve.json.example serve.json
           docker compose config --quiet
-          for f in *.sh; do bash -n "$f"; done
+          for f in *.sh ../../sicherung/*.sh; do bash -n "$f"; done
 
       - if: failure()
         run: |

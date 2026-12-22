@@ -26,6 +26,12 @@ Die erste Fassung für andere. Vorher lief Vink nur in einem Haushalt.
 | `VM_URL` | `MESSWERTE_URL` |
 | `HA_ERSATZ_URL` | `ERSATZ_URL`, dazu `ERSATZ_NAME` |
 
+`ALERTMANAGER_URL`, `REGELN_URL` und `MESSWERTE_URL` haben **keine Vorgabe
+mehr**. Wer sich auf `http://alertmanager:9093`, `http://vmalert:8880` oder
+`http://victoria-metrics:8428` verlassen hat, trägt sie ein oder verbindet sie
+in der App. Sonst fehlen Regeln, Kurven und der Abgleich, ohne dass etwas
+einen Fehler meldet.
+
 Neue Konten über OIDC brauchen jetzt eine Einladung; wie bisher geht es mit
 `OIDC_ANMELDUNG=alle`. Die Bereiche einmal unter Einstellungen › Bereiche
 anlegen.

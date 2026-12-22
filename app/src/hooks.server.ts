@@ -8,16 +8,18 @@ import { aus_kopfzeile, schluessel_aufloesen, type SchluesselBereich } from '#li
 import { SITZUNGS_COOKIE, benutzer_nach_namen, benutzer_uebernehmen, sitzung_pruefen, sitzungs_cookie_setzen } from '#lib/server/auth';
 import { db_schliessen } from '#lib/server/db';
 import { alle_stroeme_schliessen } from '#lib/server/live';
+import { log_schuetzen } from '#lib/server/protokoll';
 import { push_bereit } from '#lib/server/push';
 import { starten, stoppen } from '#lib/server/takt';
 
 let beenden_registriert = false;
 
 export const init: ServerInit = () => {
+	log_schuetzen();
 	// Wirft mit einer Anleitung, wenn niemand hineinkäme (OIDC halb eingerichtet, lokale Konten aus).
 	const a = anmeldung_konfig();
 	console.log(`Vink: Anmeldung ${[a.lokal && 'mit lokalen Konten', a.oidc && `über ${a.oidc.name} (${a.oidc.issuer})`].filter(Boolean).join(' und ')}.`);
-	if (!push_bereit()) console.warn('Vink: Keine VAPID-Schlüssel, also keine Mitteilungen.');
+	if (!push_bereit()) console.warn('Vink: Keine Mitteilungen, es fehlt VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY oder VAPID_SUBJECT.');
 	starten();
 	if (beenden_registriert) return;
 	beenden_registriert = true;

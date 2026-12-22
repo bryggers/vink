@@ -80,8 +80,9 @@ export function fehler_text(grund: FehlerGrund, u: FehlerUmfeld): { titel: strin
 		case 'verboten': {
 			const wege = [
 				u.anmeldung === 'alle' && !u.gruppen.length && !u.emails.length ? null : 'eine Einladung aus Einstellungen › Personen',
-				u.gruppen.length ? `eine dieser Gruppen: ${u.gruppen.join(', ')}` : null,
-				u.emails.length ? `eine dieser Adressen: ${u.emails.join(', ')}` : null
+				// Welche, steht nur im Log: Diese Seite sieht jeder, auch ohne Anmeldung.
+				u.gruppen.length ? 'eine freigegebene Gruppe' : null,
+				u.emails.length ? 'eine freigegebene E-Mail-Adresse' : null
 			].filter(Boolean);
 			return {
 				titel: 'Kein Zugang',

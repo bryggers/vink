@@ -1,0 +1,98 @@
+# Vink im Tailnet
+
+Vink mit HTTPS, ohne Reverse-Proxy und ohne offenen Port: Ein
+Tailscale-Container meldet sich als eigener Knoten im Tailnet an, holt das
+Zertifikat und reicht die Anfragen an Vink weiter. Vink hängt an seinem
+Netz-Namensraum (`network_mode: service:vink-ts`). Erreichbar ist es dann für
+alle Geräte im Tailnet unter `https://<TS_HOSTNAME>.<tailnet>.ts.net`, auch
+als App auf dem Home-Bildschirm mit Mitteilungen.
+
+| Container | Was |
+|---|---|
+| `vink-ts` | Tailscale-Sidecar mit `tailscale serve` auf Port 443 |
+| `vink` | Die Anwendung, Port 3000 im Namensraum des Sidecars |
+| `vink-db` | PostgreSQL 18, kein Port nach außen |
+
+## Einrichten
+
+Auf einem Linux-Host mit Docker. In der Admin-Konsole von Tailscale müssen
+MagicDNS und HTTPS-Zertifikate eingeschaltet sein (unter „DNS“).
+
+```sh
+git clone https://github.com/bryggers/vink.git
+cd vink/docker/beispiele/tailscale
+cp serve.json.example serve.json
+cp env.example .env && chmod 600 .env   # TS_HOSTNAME und ORIGIN eintragen
+mkdir -p ts-state
+```
+
+Den Knoten einmal von Hand anmelden. So liegt kein Auth-Key im Klartext auf
+der Platte; die Anmelde-Adresse bleibt gültig, bis jemand sie öffnet:
+
+```sh
+docker run -d --name vink-ts-init \
+  --device /dev/net/tun --cap-add NET_ADMIN --cap-add NET_RAW \
+  -v "$PWD/ts-state:/var/lib/tailscale" \
+  --entrypoint tailscaled tailscale/tailscale:latest \
+  --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock
+docker exec -d vink-ts-init tailscale up --hostname=vink --accept-dns=false
+docker exec    vink-ts-init tailscale status   # zeigt die Anmelde-Adresse
+docker rm -f vink-ts-init                      # erst nach der Anmeldung
+```
+
+`--hostname` muss zu `TS_HOSTNAME` passen. In der Admin-Konsole danach
+„Disable key expiry“ für den Knoten, sonst fällt er nach 180 Tagen aus dem
+Tailnet. Wer lieber einen Auth-Key nimmt, trägt `TS_AUTHKEY` in `.env` ein und
+lässt den Init-Container weg.
+
+Dann starten:
+
+```sh
+docker compose up -d --build
+curl -s https://vink.tailnet-name.ts.net/gesundheit   # ok
+```
+
+Beim ersten Start legt der Datenbank-Dienst ein Passwort in
+`./geheim/db_passwort`, Vink seine VAPID-Schlüssel in `./geheim/vapid.json`.
+`./geheim` gehört danach uid 1001 und Gruppe 70, `./postgres` uid 70. Kein
+`chown -R` über den Ordner: Gehört `./postgres` danach jemand anderem, nimmt
+Postgres keine neuen Verbindungen mehr an.
+
+## Alertmanager
+
+Läuft Alertmanager im selben Tailnet, nimmt er die Adresse von Vink wie jeder
+andere. Läuft er auf demselben Host in einem eigenen Compose-Projekt, geht es
+ohne Umweg über Tailscale: sein Netz an `vink-ts` hängen (nicht an `vink`, das
+kein eigenes Netz hat). In [docker-compose.yml](docker-compose.yml) steht das
+auskommentiert. Vink ist dann `http://vink-ts:3000/eingang`, und Vink erreicht
+Alertmanager unter dessen Containernamen.
+
+## Aktualisieren
+
+```sh
+git pull
+docker compose up -d --build --no-deps vink
+```
+
+`--no-deps` lässt den Sidecar in Ruhe. Migrationen laufen beim Start von Vink.
+
+## Wenn der Sidecar neu startet
+
+Startet `vink-ts` neu (Host-Neustart, Update), bleibt `vink` im alten
+Namensraum hängen: Beide melden `Up`, Vink ist trotzdem nicht erreichbar.
+`docker compose restart vink` behebt das.
+[sidecar_waechter.sh](sidecar_waechter.sh) erledigt das per Cron alle fünf
+Minuten von selbst:
+
+```
+*/5 * * * * root /pfad/zu/sidecar_waechter.sh
+```
+
+## Sicherung
+
+Wie bei jeder Installation mit [docker/sicherung/](../../sicherung/), siehe
+[docs/betrieb.md](../../../docs/betrieb.md#sicherung):
+
+```
+10 3 * * * root VINK_DIR=/pfad/zu/docker/beispiele/tailscale /pfad/zu/docker/sicherung/backup_run.sh
+```

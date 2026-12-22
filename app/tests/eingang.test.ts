@@ -11,7 +11,7 @@ import { db } from '#lib/server/db';
 import { alarm, meldung } from '#lib/server/db/schema';
 import { stand_lesen, stand_uebernehmen, takt, webhook_annehmen } from '#lib/server/eingang';
 import { alarm_stummschalten, aufheben, stummschaltungen, verlaengern, wiederherstellen } from '#lib/server/stummschaltungen';
-import type { AmEingang } from '#lib/server/text';
+import { eingang_lesen, type AmEingang } from '#lib/server/text';
 import { gegenstelle, leeren, verbinden } from './hilfe';
 
 type Gegenstelle = Awaited<ReturnType<typeof gegenstelle>>;
@@ -277,5 +277,22 @@ describe('aufraeumen', () => {
 		await aufraeumen();
 		expect((await db.select().from(alarm)).map((a) => a.labels.host)).toEqual(['laeuft']);
 		expect(await db.select().from(meldung).where(eq(meldung.name, 'A'))).toHaveLength(0);
+	});
+});
+
+describe('Ein Label namens __proto__', () => {
+	it('kommt nicht in die Datenbank, sonst ließe sich keine Seite mehr laden', async () => {
+		const roh = JSON.parse(
+			'{"version":"4","status":"firing","groupLabels":{"alertname":"X"},"alerts":[{"status":"firing","labels":{"alertname":"X","__proto__":"boese"},"annotations":{"__proto__":"boese","summary":"s"},"startsAt":"2026-12-20T10:00:00Z","endsAt":"","fingerprint":"p"}]}'
+		);
+		await webhook_annehmen(eingang_lesen(roh)!, JSON.stringify(roh), 'schluessel:x');
+		// Aus dem Abgleich mit Alertmanager kommt der Alarm an eingang_lesen() vorbei.
+		await eintragen({ ...roh.alerts[0], fingerprint: 'q' });
+		const zeilen = await db.select().from(alarm);
+		expect(zeilen).toHaveLength(2);
+		for (const z of zeilen) {
+			expect(Object.keys(z.labels)).toEqual(['alertname']);
+			expect(Object.keys(z.annotationen)).toEqual(['summary']);
+		}
 	});
 });

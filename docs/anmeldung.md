@@ -27,8 +27,13 @@ Ebenfalls dort:
 - **Link zum neuen Passwort**, 24 Stunden gültig, für alle, die ihres
   vergessen haben. Verschickt wird nichts, den Link gibst du selbst weiter.
 - **Entfernen:** Die Person ist überall abgemeldet, ihre Geräte bekommen
-  nichts mehr, und anmelden kann sie sich nicht mehr. „Zurückholen“ macht das
-  rückgängig.
+  nichts mehr, und anmelden kann sie sich nicht mehr. Auch Einladungen und
+  Links, die sie erzeugt hat, gelten nicht mehr. „Zurückholen“ lässt sie
+  wieder herein.
+
+Schlüssel für Programme gehören der Instanz, nicht der Person, und gelten
+weiter. Unter **Einstellungen › Schlüssel** steht, wer sie angelegt hat; wer
+jemandem den Zugang entzieht, widerruft dort, was die Person kennt.
 
 ## Lokale Konten
 
@@ -97,8 +102,9 @@ bekommt ein Konto, alle anderen brauchen eine Einladung. Gruppen liest Vink
 aus dem Anspruch `groups`; manche Anbieter schicken ihn nur mit einem
 eigenen Scope, der dann in `OIDC_SCOPES` gehört.
 
-Geprüft wird das nur beim Anlegen des Kontos. Wer später aus der Gruppe
-fällt, wird beim Anbieter gesperrt oder in Vink entfernt.
+Geprüft wird das nur beim Anlegen des Kontos. Wer später aus der Gruppe fällt
+oder beim Anbieter gesperrt wird, bleibt in Vink angemeldet. Sofort beendet
+das nur **Entfernen** in Vink.
 
 ### Name und Bild
 
@@ -109,8 +115,9 @@ bleibt stehen.
 ### Wenn die Anmeldung scheitert
 
 Vink zeigt eine eigene Seite, die sagt, woran es lag, zum Beispiel: Anbieter
-nicht erreichbar, Redirect-URI nicht eingetragen, Secret falsch, kein Konto.
-Einzelheiten stehen im Log (`docker compose logs vink`).
+nicht erreichbar, Redirect-URI nicht eingetragen, Secret falsch, kein Zugang.
+Einzelheiten stehen im Log (`docker compose logs vink`), auch Gruppen und
+Adresse einer abgewiesenen Person.
 
 ## Sitzungen
 

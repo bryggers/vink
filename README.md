@@ -163,7 +163,7 @@ deutsch.
 | Ordner | Inhalt |
 |---|---|
 | [app/](app/) | Die App: SvelteKit, Datenbankschema, Migrationen, Tests, Dockerfile |
-| [docker/](docker/) | Compose-Datei, Beispiele mit Tailscale und mit kompletter Überwachung |
+| [docker/](docker/) | Compose-Datei, Beispiele mit Tailscale und mit kompletter Überwachung, Sicherung |
 | [docs/](docs/) | Anleitungen, Architektur, API, Gestaltung |
 
 ## Verwandt

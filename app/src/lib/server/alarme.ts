@@ -16,7 +16,7 @@ import { db } from './db';
 import { alarm, meldung, stummschaltung, type Alarm } from './db/schema';
 import { melden } from './live';
 import { laufende, stumm_durch } from './stummschaltungen';
-import type { AmAlarm } from './text';
+import { texte, type AmAlarm } from './text';
 
 /** Absender von allem, was über Alertmanager kommt. */
 export const ALERTMANAGER = 'alertmanager';
@@ -65,8 +65,8 @@ export async function eintragen(a: AmAlarm, absender = ALERTMANAGER): Promise<nu
 		zustand,
 		ende,
 		schwere: normale_schwere(a.labels.severity),
-		labels: a.labels,
-		annotationen: a.annotations,
+		labels: texte(a.labels),
+		annotationen: texte(a.annotations),
 		quelle: a.generatorURL ?? null,
 		zuletztGesehenAm: new Date()
 	};
