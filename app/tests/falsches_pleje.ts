@@ -52,7 +52,9 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 		vink: null as { url: string; schluessel: string; melden: boolean } | null,
 		neuer_schluessel: 'pleje_eigener',
 		/** Läuft einmal, nachdem Pleje zugesagt hat und bevor die Antwort in Vink ankommt. */
-		unterwegs: null as (() => Promise<unknown>) | null
+		unterwegs: null as (() => Promise<unknown>) | null,
+		/** Läuft einmal, bevor Pleje ein Trennen ausführt. */
+		vor_dem_trennen: null as (() => Promise<unknown>) | null
 	};
 	const gueltig = new Set([SCHLUESSEL]);
 
@@ -97,9 +99,13 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 				await f?.();
 				return { json: { app: 'pleje', instanz_id: o.instanz ?? 'pleje-1', version: '0.2.0', link: 'https://pleje.example.net', ha_pfad: null, gegenseitig: true, ...eigener } };
 			}
-			case 'DELETE /api/v1/verbund/vink':
+			case 'DELETE /api/v1/verbund/vink': {
+				const f = welt.vor_dem_trennen;
+				welt.vor_dem_trennen = null;
+				await f?.();
 				welt.vink = null;
 				return { json: { app: 'vink', getrennt: true } };
+			}
 		}
 		return undefined;
 	});

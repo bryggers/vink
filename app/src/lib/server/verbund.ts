@@ -13,7 +13,7 @@ import { and, eq } from 'drizzle-orm';
 import { EIGENE_ADRESSE } from '$app/env/private';
 import { adresse_glatt, link_glatt, pleje_deuten, type PlejeStand } from '#lib/verbund';
 import { anfragen } from './abruf';
-import { aeltere_widerrufen, FESTER, schluessel_anlegen, schluessel_da, schluessel_fuer_loeschen, schluessel_widerrufen, verbund_schluessel_aufraeumen, type Treffer } from './api_schluessel';
+import { aeltere_loeschen, FESTER, schluessel_anlegen, schluessel_da, schluessel_fuer_loeschen, schluessel_widerrufen, verbund_schluessel_aufraeumen, verbund_sperren, verstummen, type Treffer, type Tx } from './api_schluessel';
 import { db } from './db';
 import { verbund } from './db/schema';
 import { EingabeFehler } from './fehler';
@@ -33,43 +33,47 @@ export function bei_verbund_wechsel(f: () => void) {
 	beim_wechsel.push(f);
 }
 
-async function zeile(app: VerbundApp): Promise<Zeile | undefined> {
-	return (await db.select().from(verbund).where(eq(verbund.app, app)))[0];
+/** Ändert Verbindung und Schlüssel dazu: ganz oder gar nicht, und nie zwei zugleich (api_schluessel.ts › verbund_sperren). */
+async function in_einem_zug<T>(f: (tx: Tx) => Promise<T>): Promise<T> {
+	const r = await db.transaction(async (tx) => {
+		await verbund_sperren(tx);
+		return f(tx);
+	});
+	for (const g of beim_wechsel) g();
+	return r;
 }
 
-async function sichern(app: VerbundApp, werte: Werte) {
+async function zeile(app: VerbundApp, tx: Tx = db): Promise<Zeile | undefined> {
+	return (await tx.select().from(verbund).where(eq(verbund.app, app)))[0];
+}
+
+async function sichern(app: VerbundApp, werte: Werte, tx: Tx) {
 	const neu = { ...werte, geaendertAm: new Date() };
-	await db.insert(verbund).values({ app, ...neu }).onConflictDoUpdate({ target: verbund.app, set: neu });
-	for (const f of beim_wechsel) f();
+	await tx.insert(verbund).values({ app, ...neu }).onConflictDoUpdate({ target: verbund.app, set: neu });
 }
 
 /**
  * Wie `sichern()`, aber nur, wenn noch dieselbe Verbindung dasteht: Während
  * eine Anfrage unterwegs war, kann Pleje sich selbst gemeldet oder jemand
- * getrennt haben.
+ * getrennt haben. Ohne `schluessel` genügt dieselbe Adresse.
  */
-async function ersetzen(alt: Pick<PlejeZugang, 'url' | 'schluessel'>, werte: Werte): Promise<boolean> {
-	const da = await db
+async function ersetzen(alt: { url: string; schluessel?: string }, werte: Werte, tx: Tx): Promise<boolean> {
+	const da = await tx
 		.update(verbund)
 		.set({ ...werte, geaendertAm: new Date() })
-		.where(and(eq(verbund.app, 'pleje'), eq(verbund.url, alt.url), eq(verbund.schluessel, alt.schluessel)))
+		.where(and(eq(verbund.app, 'pleje'), eq(verbund.url, alt.url), alt.schluessel === undefined ? undefined : eq(verbund.schluessel, alt.schluessel)))
 		.returning({ app: verbund.app });
-	if (da.length) for (const f of beim_wechsel) f();
 	return da.length > 0;
 }
 
-/** Gibt zurück, was dastand: Vorher zu lesen genügte nicht, dazwischen kann sich die Verbindung ändern. */
-async function loeschen(app: VerbundApp): Promise<Zeile | undefined> {
-	const [weg] = await db.delete(verbund).where(eq(verbund.app, app)).returning();
-	for (const f of beim_wechsel) f();
-	return weg;
-}
+/** Gibt zurück, was dastand. */
+const loeschen = async (app: VerbundApp, tx: Tx): Promise<Zeile | undefined> => (await tx.delete(verbund).where(eq(verbund.app, app)).returning())[0];
 
 /** Eine andere Instanz als bisher: Der Schlüssel der alten gilt nicht mehr, und was sie gemeldet hat, endet still. */
-async function abloesen(alt: Zeile | undefined, neu: { url: string; instanzId: string | null }, ausser?: string) {
-	if (!alt?.url) return;
+async function abloesen(alt: Zeile | undefined, neu: { url: string; instanzId: string | null }, tx: Tx, ausser?: string): Promise<string[]> {
+	if (!alt?.url) return [];
 	const dieselbe = alt.instanzId && neu.instanzId ? alt.instanzId === neu.instanzId : alt.url === neu.url;
-	if (!dieselbe) await schluessel_fuer_loeschen('pleje', ausser);
+	return dieselbe ? [] : schluessel_fuer_loeschen('pleje', tx, ausser);
 }
 
 const als_zugang = (z: Zeile | undefined): PlejeZugang | null => (z?.url && z.schluessel ? { url: z.url, schluessel: z.schluessel, link: z.link } : null);
@@ -150,22 +154,42 @@ export function bei_pleje_anmelden(o: Wunsch = {}): Promise<Meldung> {
  * nicht, wenn Pleje sich selbst meldet. Sonst warteten beide aufeinander.
  */
 let zuletzt: Promise<unknown> = Promise.resolve();
+/** Was gerade trennt. Trennen wartet auf kein Anmelden, aber ein Anmelden auf das Trennen. */
+let trennt: Promise<unknown> = Promise.resolve();
 
-/** Sagt Pleje, dass hier getrennt ist. Dass es nicht antwortet, hält nichts auf. */
-const absagen = (z: Pick<PlejeZugang, 'url' | 'schluessel'>) =>
-	an_pleje(z, 'DELETE', '/api/v1/verbund/vink', undefined, 5000).catch((f) => console.warn('[verbund] Pleje weiß nichts vom Trennen:', (f as Error).message));
+/** Verbindung und Schlüssel weg, wenn sie das bei gehaltener Sperre noch dürfen. Gibt zurück, was dastand. Was Pleje gemeldet hat, endet damit still. */
+async function wegnehmen(darf: (tx: Tx) => Promise<boolean>): Promise<Zeile | undefined> {
+	const r = await in_einem_zug(async (tx) => ((await darf(tx)) ? { alt: await loeschen('pleje', tx), schluessel: await schluessel_fuer_loeschen('pleje', tx) } : null));
+	await verstummen(r?.schluessel ?? []);
+	return r?.alt;
+}
+
+/**
+ * Sagt Pleje, dass hier getrennt ist. Dass es nicht antwortet, hält nichts
+ * auf. Hatte es sich im selben Moment neu angemeldet, nimmt das Trennen dort
+ * auch diese Verbindung mit. Dann gilt ihr Schlüssel nicht mehr, und sie endet
+ * auch hier.
+ */
+async function absagen(z: Pick<PlejeZugang, 'url' | 'schluessel'>) {
+	await an_pleje(z, 'DELETE', '/api/v1/verbund/vink', undefined, 5000).catch((f) => console.warn('[verbund] Pleje weiß nichts vom Trennen:', (f as Error).message));
+	const da = await pleje_zugang();
+	if (da?.url !== z.url || (await pruefen(da)).stand === 'verbunden') return;
+	await wegnehmen(async (tx) => (await zeile('pleje', tx))?.schluessel === da.schluessel);
+}
 
 async function anmelden(o: Wunsch): Promise<Meldung> {
-	const vorher = await zeile('pleje');
-	const z = als_zugang(vorher);
-	if (!z) return { gegenseitig: false, grund: 'Pleje ist nicht verbunden.' };
-	// Vermittelt hat Home Assistant, mit seinem Schlüssel: gegen einen eigenen tauschen.
-	const geliehen = vorher!.geliehen;
 	const link = eigener_link(o.link);
 	const adressen = eigene_adressen(o.vorschlag, link);
-	if (!adressen.length) return { gegenseitig: false, grund: 'Vink kennt seine eigene Adresse nicht (ORIGIN oder EIGENE_ADRESSE).' };
-
-	const { id, klartext } = await schluessel_anlegen({ name: 'Pleje', bereich: 'melden', fuer: 'pleje' });
+	const { vorher, mitgabe } = await in_einem_zug(async (tx) => {
+		const vorher = await zeile('pleje', tx);
+		return { vorher, mitgabe: als_zugang(vorher) && adressen.length ? await schluessel_anlegen({ name: 'Pleje', bereich: 'melden', fuer: 'pleje' }, tx) : null };
+	});
+	const z = als_zugang(vorher);
+	if (!z) return { gegenseitig: false, grund: 'Pleje ist nicht verbunden.' };
+	if (!mitgabe) return { gegenseitig: false, grund: 'Vink kennt seine eigene Adresse nicht (ORIGIN oder EIGENE_ADRESSE).' };
+	const { id, klartext } = mitgabe;
+	// Vermittelt hat Home Assistant, mit seinem Schlüssel: gegen einen eigenen tauschen.
+	const geliehen = vorher!.geliehen;
 	let grund = 'Pleje erreicht Vink nicht.';
 	try {
 		for (const url of adressen) {
@@ -185,27 +209,29 @@ async function anmelden(o: Wunsch): Promise<Meldung> {
 			);
 			if (r.ok) {
 				const eigener = geliehen ? als_schluessel(r.daten?.schluessel) : null;
-				const werte = {
+				const neu = {
 					schluessel: eigener ?? z.schluessel,
 					geliehen: geliehen && !eigener,
 					link: link_glatt(r.daten?.link) ?? z.link,
 					instanzId: wort(r.daten?.instanz_id) ?? vorher!.instanzId,
 					gegenseitig: true
 				};
-				if (!(await ersetzen(z, werte))) {
-					const jetzt = await pleje_zugang();
-					if (jetzt?.url !== z.url) {
-						grund = jetzt ? 'Pleje hat inzwischen eine andere Adresse.' : 'Pleje wurde inzwischen getrennt.';
-						// Dort steht Vink jetzt drin, mit einem Schlüssel, der gleich endet.
-						await absagen({ url: z.url, schluessel: werte.schluessel });
-						break;
-					}
-					// Pleje hat sich währenddessen selbst gemeldet, sein Schlüssel steht schon da. Meist gilt er; wenn nicht, der getauschte.
-					const gilt = !eigener || (await pruefen(jetzt)).stand === 'verbunden';
-					await ersetzen(jetzt, gilt ? { gegenseitig: true } : werte);
+				const fertig = await abschliessen(id, z, neu);
+				// Erst wenn Pleje vom Trennen weiß, steht fest, was davon übrig ist.
+				if (!fertig) await trennt;
+				const jetzt = await pleje_zugang();
+				if (jetzt?.url !== z.url) {
+					grund = jetzt ? 'Pleje hat inzwischen eine andere Adresse.' : 'Pleje wurde inzwischen getrennt.';
+					// Dort steht Vink jetzt drin, mit einem Schlüssel, der nicht gilt.
+					await absagen({ url: z.url, schluessel: neu.schluessel });
+					break;
 				}
-				await aeltere_widerrufen('pleje', id);
-				return { gegenseitig: true };
+				// Steht ein anderer Schlüssel da, hat Pleje sich währenddessen selbst gemeldet. Meist gilt er; wenn nicht, der, mit dem es eben ging.
+				const gilt = jetzt.schluessel === neu.schluessel || (await pruefen(jetzt)).stand === 'verbunden';
+				if (!gilt || !fertig) await in_einem_zug((tx) => ersetzen(jetzt, { ...(gilt ? {} : neu), gegenseitig: fertig }, tx));
+				if (fertig) return { gegenseitig: true };
+				// Getrennt und schon wieder verbunden: Pleje hält einen Schlüssel, den es nicht mehr gibt. Also noch einmal.
+				return anmelden(o);
 			}
 			// Ein älteres Pleje kennt den Weg nicht oder die App „vink“ nicht.
 			if (r.status === 404 || r.status === 405 || r.status === 400) {
@@ -224,6 +250,18 @@ async function anmelden(o: Wunsch): Promise<Meldung> {
 	return { gegenseitig: false, grund };
 }
 
+/** Pleje hat zugesagt. Gibt es den mitgegebenen Schlüssel `id` nicht mehr, hat hier inzwischen jemand getrennt. */
+async function abschliessen(id: string, z: PlejeZugang, neu: Werte): Promise<boolean> {
+	const abgeloest = await in_einem_zug(async (tx) => {
+		if (!(await schluessel_da(id, tx))) return null;
+		// Hat Pleje sich währenddessen selbst gemeldet, bleibt sein neuer Schlüssel stehen.
+		if (!(await ersetzen(z, neu, tx)) && !(await ersetzen({ url: z.url }, { gegenseitig: true }, tx))) return null;
+		return aeltere_loeschen('pleje', id, tx);
+	});
+	await verstummen(abgeloest ?? []);
+	return abgeloest !== null;
+}
+
 /**
  * Aus den Einstellungen. Ohne neuen Schlüssel gilt der alte weiter, aber
  * nur für dieselbe Adresse: Sonst bekäme ein vertippter oder fremder
@@ -236,11 +274,15 @@ export async function pleje_verbinden(eingabe: { url: string; schluessel: string
 	const schluessel = eingabe.schluessel ?? (alt && alt.url === url ? alt.schluessel : null);
 	if (!schluessel) throw new EingabeFehler(alt ? 'Für eine neue Adresse bitte auch den Schlüssel eingeben.' : 'Bitte den Schlüssel aus Pleje eingeben.');
 	const { info, ...z } = await pruefen_noetig({ url: eingabe.url, schluessel });
-	await abloesen(zuvor, { url: z.url, instanzId: info.instanz_id });
 	const werte = { ...z, link: info.link, instanzId: info.instanz_id, gegenseitig: false, geliehen: !eingabe.schluessel && zuvor!.geliehen, melden: eingabe.melden };
 	// Mit dem alten Schlüssel nur, solange er noch der aktuelle ist: Vielleicht hat Pleje inzwischen einen neuen gebracht.
-	if (eingabe.schluessel || !alt) await sichern('pleje', werte);
-	else await ersetzen(alt, werte);
+	const abgeloest = await in_einem_zug(async (tx) => {
+		const ids = await abloesen(await zeile('pleje', tx), { url: z.url, instanzId: info.instanz_id }, tx);
+		if (eingabe.schluessel || !alt) await sichern('pleje', werte, tx);
+		else await ersetzen(alt, werte, tx);
+		return ids;
+	});
+	await verstummen(abgeloest);
 	console.log(`[verbund] Mit Pleje verbunden (${z.url}).`);
 	return bei_pleje_anmelden({ link, melden: eingabe.melden });
 }
@@ -275,24 +317,22 @@ export function nur_fuer_sich(app: VerbundApp, s: Treffer | null | undefined) {
  */
 export async function pleje_annehmen(a: Angebot, eigene: string, mit?: string) {
 	const { info, ...z } = await pruefen_noetig(a);
-	const alt = await zeile('pleje');
-	const dieselbe = info.instanz_id !== null && alt?.instanzId === info.instanz_id;
-	if (alt?.url && alt.url !== z.url && !dieselbe && !a.ersetzen) {
-		throw new EingabeFehler(`Vink ist schon mit einem anderen Pleje verbunden (${alt.url}).`, 409);
-	}
-	// Wurde währenddessen getrennt, gilt sein Schlüssel nicht mehr. Dann auch nicht wieder verbinden.
-	if (mit && mit !== FESTER && !(await schluessel_da(mit))) throw new EingabeFehler('Die Verbindung wurde inzwischen getrennt.', 409);
-	await abloesen(alt, { url: z.url, instanzId: info.instanz_id }, mit);
-	await sichern('pleje', { ...z, link: link_glatt(a.link) ?? info.link, instanzId: info.instanz_id, gegenseitig: !a.leihweise, geliehen: a.leihweise, melden: a.melden });
-
-	let gegenseitig = true;
-	let eigener: string | null = null;
-	if (a.leihweise) {
-		gegenseitig = (await bei_pleje_anmelden({ vorschlag: a.deine_url, link: eigene, melden: a.melden })).gegenseitig;
-	} else if (a.brauche_schluessel) {
+	const { eigener, abgeloest } = await in_einem_zug(async (tx) => {
+		const alt = await zeile('pleje', tx);
+		const dieselbe = info.instanz_id !== null && alt?.instanzId === info.instanz_id;
+		if (alt?.url && alt.url !== z.url && !dieselbe && !a.ersetzen) {
+			throw new EingabeFehler(`Vink ist schon mit einem anderen Pleje verbunden (${alt.url}).`, 409);
+		}
+		// Wurde währenddessen getrennt, gilt sein Schlüssel nicht mehr. Dann auch nicht wieder verbinden.
+		if (mit && mit !== FESTER && !(await schluessel_da(mit, tx))) throw new EingabeFehler('Die Verbindung wurde inzwischen getrennt.', 409);
+		const abgeloest = await abloesen(alt, { url: z.url, instanzId: info.instanz_id }, tx, mit);
+		await sichern('pleje', { ...z, link: link_glatt(a.link) ?? info.link, instanzId: info.instanz_id, gegenseitig: !a.leihweise, geliehen: a.leihweise, melden: a.melden }, tx);
 		// Der bisherige gilt weiter, bis Pleje den neuen benutzt: Vielleicht kommt diese Antwort nie an.
-		eigener = (await schluessel_anlegen({ name: 'Pleje', bereich: 'melden', fuer: 'pleje' })).klartext;
-	}
+		const eigener = a.brauche_schluessel && !a.leihweise ? (await schluessel_anlegen({ name: 'Pleje', bereich: 'melden', fuer: 'pleje' }, tx)).klartext : null;
+		return { eigener, abgeloest };
+	});
+	await verstummen(abgeloest);
+	const gegenseitig = a.leihweise ? (await bei_pleje_anmelden({ vorschlag: a.deine_url, link: eigene, melden: a.melden })).gegenseitig : true;
 	console.log(`[verbund] Mit Pleje verbunden (${z.url})${gegenseitig ? '' : ', nur in einer Richtung'}.`);
 	return { ...(await antwort(eigener_link(eigene))), gegenseitig, ...(eigener ? { schluessel: eigener } : {}) };
 }
@@ -313,42 +353,42 @@ export async function ha_annehmen(a: { link: string | null; ersatz_url: string |
 		// Schickt eine Probe und wirft, wenn Vink Home Assistant so nicht erreicht.
 		await verbindung_verbinden('ersatz', { url: a.ersatz_url, token: null, link: null });
 	} else if (von_dort) await verbindung_trennen('ersatz');
-	await sichern('home_assistant', { link: a.link && adresse_glatt(a.link), gegenseitig: true, ersatzUrl: a.ersatz_url && ((await zugang('ersatz'))?.url ?? null) });
+	const ersatzUrl = a.ersatz_url && ((await zugang('ersatz'))?.url ?? null);
+	await in_einem_zug((tx) => sichern('home_assistant', { link: a.link && adresse_glatt(a.link), gegenseitig: true, ersatzUrl }, tx));
 	console.log(`[verbund] Home Assistant hat sich angemeldet${a.ersatz_url ? ' und ist der Ersatzweg' : ''}.`);
 	return { ...(await antwort(eigener_link(eigene))), gegenseitig: true };
 }
 
 /**
- * Trennt auf beiden Seiten. `von_dort`: Die andere App hat getrennt und weiß
- * es schon. Erst hier, dann Bescheid sagen: Fragt sie daraufhin zurück, ist
- * hier nichts mehr zu trennen, und es dreht sich nicht im Kreis.
+ * Trennt auf beiden Seiten. `mit`: der Schlüssel, falls es über die
+ * Schnittstelle kam. Hat Vink ihn Pleje ausgestellt, hat Pleje getrennt und
+ * weiß es schon. Sonst erfährt es das immer: Ob es Vink kennt, ist mitten in
+ * einer Anmeldung nicht sicher. Erst hier, dann Bescheid sagen: Fragt Pleje
+ * daraufhin zurück, ist hier nichts mehr zu trennen, und es dreht sich nicht
+ * im Kreis.
  */
-export async function verbund_trennen(app: VerbundApp, { von_dort = false } = {}) {
-	if (app === 'home_assistant') {
-		const z = await zeile(app);
-		if (await ersatz_von_ha(z)) await verbindung_trennen('ersatz');
-		if (!(await loeschen(app))) return;
-	} else {
-		const z = await pleje_vergessen();
-		if (!z) return;
-		const dort = als_zugang(z);
-		if (dort && z.gegenseitig && !von_dort) {
-			await absagen(dort);
-			// War Pleje gerade dabei, sich neu anzumelden, steht es jetzt wieder hier drin. Drüben ist aber getrennt.
-			if ((await pleje_zugang())?.url === dort.url) await pleje_vergessen();
-		}
-	}
-	console.log(`[verbund] ${app} getrennt.`);
+export function verbund_trennen(app: VerbundApp, mit?: Treffer | null): Promise<void> {
+	if (app === 'home_assistant') return ha_trennen();
+	const lauf = pleje_trennen(mit);
+	// Wer sich danach neu anmeldet, wartet, bis Pleje davon weiß. Sonst träfe es dort die neue Verbindung.
+	zuletzt = Promise.allSettled([zuletzt, lauf]);
+	trennt = Promise.allSettled([trennt, lauf]);
+	return lauf;
 }
 
-/**
- * Verbindung und Schlüssel weg, auch einer, der übrig blieb. Was Pleje
- * gemeldet hat, endet damit still: Es käme nie mehr eine Entwarnung.
- */
-async function pleje_vergessen() {
-	const z = await loeschen('pleje');
-	await schluessel_fuer_loeschen('pleje');
-	return z;
+async function pleje_trennen(mit?: Treffer | null) {
+	const von_dort = mit?.fuer === 'pleje';
+	// Ist der Schlüssel schon abgelöst, galt das Trennen der Verbindung davor.
+	const alt = await wegnehmen(async (tx) => !von_dort || schluessel_da(mit.id, tx));
+	if (!alt) return;
+	console.log('[verbund] Pleje getrennt.');
+	const dort = als_zugang(alt);
+	if (dort && !von_dort) await absagen(dort);
+}
+
+async function ha_trennen() {
+	if (await ersatz_von_ha(await zeile('home_assistant'))) await verbindung_trennen('ersatz');
+	if (await in_einem_zug((tx) => loeschen('home_assistant', tx))) console.log('[verbund] Home Assistant getrennt.');
 }
 
 /* ------------------------------------------------------------------ */

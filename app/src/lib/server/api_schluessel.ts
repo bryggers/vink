@@ -30,16 +30,40 @@ export const HOECHSTENS = 30;
 
 const hash = (klartext: string) => createHash('sha256').update(klartext).digest('hex');
 
-export async function schluessel_anlegen(o: { name: string; bereich: SchluesselBereich; von?: string | null; fuer?: string | null }) {
+/** Die Datenbank selbst oder eine Transaktion darin. */
+export type Tx = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete' | 'execute' | '$count'>;
+
+/** Nummer der Advisory-Sperre um den Verbund („verb“). */
+const VERBUND = 0x76657262;
+
+/**
+ * Die Verbindung zu Pleje und die Schlüssel dazu ändern sich nur zusammen und
+ * nacheinander. Sonst übersieht „Trennen“ ein Pleje, das sich im selben Moment
+ * anmeldet, und es behält einen Schlüssel zu einer Verbindung, die es nicht
+ * gibt. Die Sperre kommt in der Transaktion zuerst, und bis zu deren Ende
+ * fragt niemand Pleje: Sonst wartet einer auf den anderen.
+ */
+export const verbund_sperren = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(${VERBUND})`);
+
+export async function schluessel_anlegen(o: { name: string; bereich: SchluesselBereich; von?: string | null; fuer?: string | null }, tx: Tx = db) {
 	const name = o.name.replace(/\s+/g, ' ').trim();
 	if (!name || name.length > 60) throw new EingabeFehler('Bitte einen Namen mit höchstens 60 Zeichen angeben.');
-	if (!o.fuer && (await db.$count(apiSchluessel)) >= HOECHSTENS) {
+	if (!o.fuer && (await tx.$count(apiSchluessel)) >= HOECHSTENS) {
 		throw new EingabeFehler(`Mehr als ${HOECHSTENS} Schlüssel gehen nicht. Bitte erst einen widerrufen.`);
 	}
 	const klartext = `vink_${randomBytes(24).toString('base64url')}`;
-	const [z] = await db
+	const [z] = await tx
 		.insert(apiSchluessel)
-		.values({ name, hash: hash(klartext), anfang: klartext.slice(0, 9), bereich: o.bereich, fuer: o.fuer ?? null, angelegtVon: o.von ?? null })
+		.values({
+			name,
+			hash: hash(klartext),
+			anfang: klartext.slice(0, 9),
+			bereich: o.bereich,
+			fuer: o.fuer ?? null,
+			angelegtVon: o.von ?? null,
+			// `now()` ist der Beginn der Transaktion: Nach Warten auf die Sperre sähe der Schlüssel älter aus als einer von vorhin.
+			angelegtAm: sql`clock_timestamp()`
+		})
 		.returning({ id: apiSchluessel.id });
 	return { id: z.id, klartext };
 }
@@ -63,17 +87,25 @@ export async function schluessel_liste() {
 
 export const absender_kennung = (schluessel_id: string) => `schluessel:${schluessel_id}`;
 
-/** Widerruft einen Schlüssel. Wer damit gerade zuhört, hört nichts mehr. Was sein Absender noch feuern ließ, endet still: Es käme nie mehr eine Entwarnung. */
-export async function schluessel_widerrufen(id: string): Promise<boolean> {
-	if (!ist_uuid(id)) return false;
-	const weg = await db.delete(apiSchluessel).where(eq(apiSchluessel.id, id)).returning({ id: apiSchluessel.id });
-	if (weg.length === 0) return false;
-	stroeme_schliessen(absender_kennung(id));
-	await beenden(eq(alarm.absender, absender_kennung(id)));
-	return true;
+/** Löscht Schlüssel und gibt zurück, welche es waren. Für sie gilt danach `verstummen()`, nach dem Ende der Transaktion. */
+const weg = async (welche: SQL | undefined, tx: Tx) => (await tx.delete(apiSchluessel).where(welche).returning({ id: apiSchluessel.id })).map((s) => s.id);
+
+/** Schlüssel sind gelöscht: Wer damit gerade zuhört, hört nichts mehr. Was ihr Absender noch feuern ließ, endet still: Es käme nie mehr eine Entwarnung. */
+export async function verstummen(ids: string[]) {
+	for (const id of ids) {
+		stroeme_schliessen(absender_kennung(id));
+		await beenden(eq(alarm.absender, absender_kennung(id)));
+	}
 }
 
-export const schluessel_da = async (id: string) => (await db.$count(apiSchluessel, eq(apiSchluessel.id, id))) > 0;
+export async function schluessel_widerrufen(id: string): Promise<boolean> {
+	if (!ist_uuid(id)) return false;
+	const ids = await weg(eq(apiSchluessel.id, id), db);
+	await verstummen(ids);
+	return ids.length > 0;
+}
+
+export const schluessel_da = async (id: string, tx: Tx = db) => (await tx.$count(apiSchluessel, eq(apiSchluessel.id, id))) > 0;
 
 /*
  * Schlüssel, die der Verbund einer App ausgestellt hat (`fuer`). Kurz kann es
@@ -82,23 +114,21 @@ export const schluessel_da = async (id: string) => (await db.$count(apiSchluesse
  * erst, wenn es ihn benutzt. Deshalb endet hier nie einer, den die App noch
  * halten könnte:
  *
- * - Hat sie `id` angenommen, enden die älteren (`aeltere_widerrufen`).
+ * - Hat sie `id` angenommen, enden die älteren (`aeltere_loeschen`).
  * - Benutzt sie einen, enden die davor, außer denen von eben.
  * - Was seit einem Tag stumm ist, während ein anderer benutzt wird, endet
  *   beim täglichen Aufräumen.
  */
-async function fuer_widerrufen(welche: SQL | undefined) {
-	for (const s of await db.select({ id: apiSchluessel.id }).from(apiSchluessel).where(welche)) await schluessel_widerrufen(s.id);
-}
+const fuer_widerrufen = async (welche: SQL | undefined) => verstummen(await weg(welche, db));
 
-/** Beim Trennen und Ablösen: alle, die diese App hat, bis auf `ausser`. */
-export const schluessel_fuer_loeschen = (fuer: string, ausser?: string) => fuer_widerrufen(and(eq(apiSchluessel.fuer, fuer), ausser ? sql`${apiSchluessel.id} <> ${ausser}` : undefined));
+/** Beim Trennen und Ablösen: alle, die diese App hat, bis auf `ausser`. Danach `verstummen()`. */
+export const schluessel_fuer_loeschen = (fuer: string, tx: Tx, ausser?: string) => weg(and(eq(apiSchluessel.fuer, fuer), ausser ? sql`${apiSchluessel.id} <> ${ausser}` : undefined), tx);
 
 /** Verglichen wird in der Datenbank: Als `Date` verlöre der Zeitpunkt die Mikrosekunden. */
 const aelter_als = (id: string) => sql`${apiSchluessel.angelegtAm} < (select s.angelegt_am from api_schluessel s where s.id = ${id})`;
 
-/** Die App hat `id` angenommen: Was davor kam, hält sie nicht mehr. */
-export const aeltere_widerrufen = (fuer: string, id: string) => fuer_widerrufen(and(eq(apiSchluessel.fuer, fuer), aelter_als(id)));
+/** Die App hat `id` angenommen: Was davor kam, hält sie nicht mehr. Danach `verstummen()`. */
+export const aeltere_loeschen = (fuer: string, id: string, tx: Tx) => weg(and(eq(apiSchluessel.fuer, fuer), aelter_als(id)), tx);
 
 /** Täglich (verbund.ts): was neben einem benutzten liegen geblieben ist. */
 export const verbund_schluessel_aufraeumen = () =>

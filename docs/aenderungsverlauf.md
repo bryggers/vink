@@ -2,6 +2,10 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.3 (2026-12-22)
+
+- Trennt man Pleje genau dann, wenn sich eine Seite neu anmeldet, kennen sich danach beide oder keiner. In seltenen Fällen hielt Pleje die Verbindung bisher weiter für bestehend.
+
 ## 0.3.2 (2026-12-22)
 
 Nachgebessert rund um Konten und Schlüssel. Zu sehen ist davon nichts.

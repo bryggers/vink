@@ -12,6 +12,6 @@ export const DELETE: RequestHandler = antworten(async ({ params, locals }) => {
 	if (!ist_app(params.app)) throw new EingabeFehler('Diese App gibt es im Verbund nicht.', 404);
 	const s = locals.schluessel;
 	nur_fuer_sich(params.app, s);
-	await verbund_trennen(params.app, { von_dort: s?.fuer === params.app });
+	await verbund_trennen(params.app, s);
 	return { app: params.app, getrennt: true };
 });

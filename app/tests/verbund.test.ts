@@ -37,7 +37,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
 	vi.restoreAllMocks();
-	await verbund_trennen('pleje', { von_dort: true });
+	await verbund_trennen('pleje');
 	for (const x of offen.splice(0)) await x.zu();
 });
 
@@ -228,7 +228,7 @@ describe('Home Assistant', () => {
 
 		// Neu eingerichtet: Der eigene alte Webhook ist kein Konflikt.
 		await ha_annehmen({ link: null, ersatz_url: `${ha.url}/api/webhook/neu`, ersetzen: false }, VINK);
-		await verbund_trennen('home_assistant', { von_dort: true });
+		await verbund_trennen('home_assistant');
 		expect(await zugang('ersatz')).toBeNull();
 		expect(await db.select().from(verbund)).toEqual([]);
 	});
