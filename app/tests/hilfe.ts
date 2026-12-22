@@ -20,18 +20,19 @@ export async function verbinden(dienst: Dienst, url: string, mehr: { token?: str
 	verbindungen_vergessen();
 }
 
+type Antwort = { status?: number; json?: unknown; kopf?: Record<string, string> };
 export type Anfrage = { methode: string; pfad: string; kopf: IncomingMessage['headers']; koerper: string };
 
 /** Ein kleiner HTTP-Server für Gegenstellen; merkt sich, was ankam. */
-export async function gegenstelle(antworten: (a: Anfrage) => { status?: number; json?: unknown; kopf?: Record<string, string> } | undefined) {
+export async function gegenstelle(antworten: (a: Anfrage) => Antwort | undefined | Promise<Antwort | undefined>) {
 	const anfragen: Anfrage[] = [];
 	const server = createServer((req, res) => {
 		let b = '';
 		req.on('data', (c) => (b += c));
-		req.on('end', () => {
+		req.on('end', async () => {
 			const a = { methode: req.method ?? '', pfad: req.url ?? '', kopf: req.headers, koerper: b };
 			anfragen.push(a);
-			const r = antworten(a) ?? { status: 404 };
+			const r = (await antworten(a)) ?? { status: 404 };
 			res.writeHead(r.status ?? 200, { 'content-type': 'application/json', ...r.kopf });
 			res.end(r.json === undefined ? '' : JSON.stringify(r.json));
 		});

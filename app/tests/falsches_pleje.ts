@@ -50,11 +50,13 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 		aus: false,
 		langsam_ms: 0,
 		vink: null as { url: string; schluessel: string; melden: boolean } | null,
-		neuer_schluessel: 'pleje_eigener'
+		neuer_schluessel: 'pleje_eigener',
+		/** Läuft einmal, nachdem Pleje zugesagt hat und bevor die Antwort in Vink ankommt. */
+		unterwegs: null as (() => Promise<unknown>) | null
 	};
 	const gueltig = new Set([SCHLUESSEL]);
 
-	const g = await gegenstelle((a: Anfrage) => {
+	const g = await gegenstelle(async (a: Anfrage) => {
 		if (welt.aus) return { status: 503, json: { fehler: 'aus' } };
 		const s = a.kopf.authorization?.replace('Bearer ', '') ?? '';
 		if (!gueltig.has(s)) return { status: 401, json: { fehler: 'Dieser Schlüssel gilt nicht (mehr).' } };
@@ -90,6 +92,9 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 					gueltig.add(welt.neuer_schluessel);
 					eigener = { schluessel: welt.neuer_schluessel };
 				}
+				const f = welt.unterwegs;
+				welt.unterwegs = null;
+				await f?.();
 				return { json: { app: 'pleje', instanz_id: o.instanz ?? 'pleje-1', version: '0.2.0', link: 'https://pleje.example.net', ha_pfad: null, gegenseitig: true, ...eigener } };
 			}
 			case 'DELETE /api/v1/verbund/vink':

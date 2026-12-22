@@ -24,6 +24,17 @@ export function adresse_glatt(roh: string): string | null {
 	}
 }
 
+/** Eine Adresse für den Browser, mit Pfad (in Home Assistant hat Pleje einen). Alles andere als http(s) fällt weg: Sie wird zum Link. */
+export function link_glatt(roh: unknown): string | null {
+	if (typeof roh !== 'string') return null;
+	try {
+		const u = new URL(roh.trim());
+		return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? u.origin + u.pathname.replace(/\/+$/, '') : null;
+	} catch {
+		return null;
+	}
+}
+
 const fehler = (text: string): PlejeStand => ({ stand: 'fehler', fehler: text });
 const text = (w: unknown) => (typeof w === 'string' && w ? w : null);
 
@@ -36,5 +47,5 @@ export function pleje_deuten(status: number, daten: unknown): PlejeStand {
 	const d = daten && typeof daten === 'object' ? (daten as Record<string, unknown>) : null;
 	if (status !== 200 || d?.app !== 'pleje') return fehler('Unter dieser Adresse antwortet kein Pleje.');
 	const funktionen = (d.funktionen ?? {}) as Record<string, unknown>;
-	return { stand: 'verbunden', version: text(d.version), instanz_id: text(d.instanz_id), link: text(d.link), styr: funktionen.styr === true };
+	return { stand: 'verbunden', version: text(d.version), instanz_id: text(d.instanz_id), link: link_glatt(d.link), styr: funktionen.styr === true };
 }

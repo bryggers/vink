@@ -2,6 +2,17 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.1 (2026-12-22)
+
+Die Verbindung zu Pleje hält jetzt auch, wenn sich beide im selben Moment
+melden oder jemand währenddessen trennt.
+
+- Meldeten sich Vink und Pleje zugleich, konnte einer am Ende einen Schlüssel haben, der nicht mehr galt.
+- Vermittelt Home Assistant und klappt es nicht gleich, tauscht Vink den geliehenen Schlüssel beim nächsten Versuch. Bisher behielt es ihn für immer.
+- Trennt Home Assistant oder ein Skript die Verbindung, erfährt es auch Pleje.
+- Pleje darf seine Verbindung mit dem eigenen Schlüssel erneuern. Bisher bekam es 403 und zeigte Vink als „nur in eine Richtung“.
+- Ein Link, der keine Webadresse ist, wird nicht mehr gespeichert.
+
 ## 0.3.0 (2026-12-22)
 
 - **Pleje verbinden** (Einstellungen › Apps): Am Alarm steht, welche Batterie ein Gerät braucht, ob sie im Vorrat ist und wann sie zuletzt gewechselt wurde, oder welche Aufgabe überfällig ist. „Batterie gewechselt“, „Als erledigt eintragen“ und „Auf die Einkaufsliste“ gehen gleich dort, mit Rückgängig. Zelle und Vorrat stehen auch in der Mitteilung und in „Aktiv“. Umgekehrt kann Pleje Überfälliges als Alarm melden. Vorrat und Einkaufsliste kommen aus Styr ([verbindungen.md](verbindungen.md)).

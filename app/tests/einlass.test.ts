@@ -56,11 +56,13 @@ describe('Schlüssel', () => {
 		expect(await status('POST', '/eingang', { status: 'firing', alerts: [] })).toEqual({ melden: 200, lesen: 403, haushalt: 200, fest: 200 });
 		const nur = { lesen: { melden: 403, lesen: 200, haushalt: 200, fest: 403 }, voll: { melden: 403, lesen: 403, haushalt: 200, fest: 403 } };
 		for (const pfad of ['/api/v1/stumm', '/api/v1/ereignisse', '/api/v1/verbund', '/api/v1/alarme/1']) expect(await status('GET', pfad), pfad).toEqual(nur.lesen);
-		for (const [methode, pfad] of [['POST', '/api/v1/stumm'], ['DELETE', '/api/v1/stumm/x'], ['POST', '/api/v1/wartung'], ['DELETE', '/api/v1/wartung'], ['POST', '/api/v1/verbund']]) {
+		for (const [methode, pfad] of [['POST', '/api/v1/stumm'], ['DELETE', '/api/v1/stumm/x'], ['POST', '/api/v1/wartung'], ['DELETE', '/api/v1/wartung']]) {
 			expect(await status(methode, pfad), `${methode} ${pfad}`).toEqual(nur.voll);
 		}
-		// Eine verbundene App meldet sich mit ihrem Schlüssel selbst ab; wen sie trennen darf, prüft der Weg (api.test.ts).
-		expect(await status('DELETE', '/api/v1/verbund/pleje')).toEqual({ melden: 200, lesen: 403, haushalt: 200, fest: 200 });
+		// Eine verbundene App erneuert und trennt ihre Verbindung mit dem eigenen Schlüssel; ob es ihre ist, prüft der Weg (api.test.ts).
+		for (const [methode, pfad] of [['POST', '/api/v1/verbund'], ['DELETE', '/api/v1/verbund/pleje']]) {
+			expect(await status(methode, pfad), `${methode} ${pfad}`).toEqual({ melden: 200, lesen: 403, haushalt: 200, fest: 200 });
+		}
 		// Was noch dazukommt, darf erst einmal nur der volle Zugriff.
 		expect(await status('POST', '/api/v1/neues')).toEqual({ melden: 403, lesen: 403, haushalt: 200, fest: 403 });
 	});

@@ -216,6 +216,10 @@ Damit sich zwei Apps gegenseitig kennen, genügt eine Eingabe
 Schlüssel (Bereich `haushalt`) bei der anderen und stellt ihr dabei einen
 eigenen aus. Pleje und Styr sprechen dasselbe Protokoll.
 
+Der Schlüssel, den Vink für Pleje ausstellt, hat den Bereich `melden`. Er darf
+außerdem Plejes eigene Verbindung erneuern und trennen, eine andere nicht
+(**403**).
+
 **`POST /api/v1/verbund`** für Pleje:
 
 ```json
@@ -225,17 +229,17 @@ eigenen aus. Pleje und Styr sprechen dasselbe Protokoll.
 | Feld | |
 |---|---|
 | `url`, `schluessel` | wie der Server von Vink Pleje erreicht |
-| `link` | Adresse für Browser, freiwillig |
-| `brauche_schluessel` | `true`: Der Absender hat sich mit einem geliehenen Schlüssel angemeldet. Die Antwort enthält einen eigenen für ihn (`schluessel`, Bereich `melden`) |
-| `leihweise` | `true`: `schluessel` gehört jemand anderem, Home Assistant vermittelt. Vink meldet sich damit bei Pleje an und lässt sich einen eigenen geben |
+| `link` | Adresse für Browser, freiwillig. Nur `http(s)`, anderes fällt weg |
+| `brauche_schluessel` | `true`: Der Absender hat sich mit einem geliehenen Schlüssel angemeldet. Die Antwort enthält einen eigenen für ihn (`schluessel`, Bereich `melden`). Ein früherer gilt weiter, bis der neue zum ersten Mal benutzt wird; `GET /api/v1/info` zählt nicht |
+| `leihweise` | `true`: `schluessel` gehört jemand anderem, Home Assistant vermittelt. Vink meldet sich damit bei Pleje an und lässt sich einen eigenen geben. Klappt das nicht gleich, versucht Vink es jeden Tag wieder |
 | `deine_url` | nur mit `leihweise`: unter welcher Adresse der Absender Vink erreicht. Vink nennt sie Pleje als seine |
 | `melden` | nur mit `leihweise`: ob Pleje Überfälliges als Alarm hierher meldet |
 | `ersetzen` | `true`: ein anderes, schon verbundenes Pleje ablösen |
 
 Vink fragt unter `url` nach und speichert nur, wenn dort Pleje antwortet →
 `{ "app": "vink", "instanz_id", "version", "link", "ha_pfad", "gegenseitig": true }`.
-**409**, wenn schon ein anderes Pleje verbunden ist, **422**, wenn unter `url`
-keines antwortet. Auf `brauche_schluessel` folgt nie ein Rückruf, sonst riefen
+**409**, wenn schon ein anderes Pleje verbunden ist oder inzwischen getrennt
+wurde, **422**, wenn unter `url` keines antwortet. Auf `brauche_schluessel` folgt nie ein Rückruf, sonst riefen
 sich zwei Apps im Kreis.
 
 **Für Home Assistant** meldet sich die Integration:
@@ -252,9 +256,9 @@ es trotzdem.
 
 - **`GET /api/v1/verbund`** → `{ "pleje": { "stand", "url", "gegenseitig", "melden" }, "home_assistant": { "stand", "url", "ersatzweg" } }`; `stand` ist `verbunden`, `aus` oder `fehler`.
 - **`DELETE /api/v1/verbund/{app}`** trennt → `{ "app": "pleje", "getrennt": true }`.
-  Mit einem Schlüssel gerufen, kommt es von der anderen App, dann sagt Vink
-  dort nicht noch einmal Bescheid. Der Schlüssel, den Vink einer App
-  ausgestellt hat, darf nur ihre eigene Verbindung trennen.
+  Mit dem Schlüssel, den Vink der App ausgestellt hat, kommt es von ihr
+  selbst, dann sagt Vink dort nicht noch einmal Bescheid. Mit jedem anderen
+  erfährt sie es.
 
 ## `POST /eingang`: Webhook
 

@@ -43,6 +43,13 @@
       "when": 1797903614063,
       "tag": "0005_verbund",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797911542437,
+      "tag": "0006_verbund_geliehen",
+      "breakpoints": true
     }
   ]
 }

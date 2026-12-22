@@ -62,9 +62,9 @@ function verlangt(pfad: string, methode: string): SchluesselBereich[] | null {
 	if (pfad === '/metrics') return ['lesen', 'haushalt'];
 	if (!unter(pfad, '/api')) return null;
 	if (pfad === '/api/v1/info') return ['melden', 'lesen', 'haushalt'];
-	// Eine verbundene App darf sich selbst abmelden, was genau, prüft der Weg.
-	if (unter(pfad, '/api/v1/verbund') && methode === 'DELETE') return ['melden', 'haushalt'];
 	if (methode === 'GET' || methode === 'HEAD') return ['lesen', 'haushalt'];
+	// Eine verbundene App darf ihre eigene Verbindung erneuern und trennen. Ob es ihre ist, prüft der Weg.
+	if (unter(pfad, '/api/v1/verbund')) return ['melden', 'haushalt'];
 	return pfad === '/api/v1/alarme' && methode === 'PUT' ? ['melden', 'haushalt'] : ['haushalt'];
 }
 
@@ -82,7 +82,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (programm) {
 		const klartext = aus_kopfzeile(event.request.headers.get('authorization'));
 		if (klartext) {
-			const treffer = await schluessel_aufloesen(klartext);
+			const treffer = await schluessel_aufloesen(klartext, { probe: pfad === '/api/v1/info' });
 			if (!treffer) return json({ fehler: 'Dieser Schlüssel gilt nicht (mehr).' }, { status: 401 });
 			if (!programm.includes(treffer.bereich)) {
 				return json({ fehler: `Dafür braucht es einen Schlüssel mit dem Bereich ${programm.map((b) => BEREICH_TEXT[b]).join(' oder ')}.` }, { status: 403 });

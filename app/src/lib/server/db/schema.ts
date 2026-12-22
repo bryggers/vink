@@ -293,6 +293,8 @@ export const verbund = pgTable('verbund', {
 	url: text('url'),
 	/** Liegt im Klartext hier: Vink muss ihn vorzeigen können. */
 	schluessel: text('schluessel'),
+	/** Er gehört Home Assistant, das vermittelt hat. Beim nächsten Anmelden tauscht Vink ihn gegen einen eigenen. */
+	geliehen: boolean('geliehen').notNull().default(false),
 	/** Adresse der App im Browser. */
 	link: text('link'),
 	/** Kennung der Gegenseite, damit sie nach einem Umzug wiedererkannt wird. */

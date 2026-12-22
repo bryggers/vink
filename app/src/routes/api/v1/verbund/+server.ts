@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 import { antworten, ja_nein, objekt, text_feld } from '#lib/server/api_v1';
 import { EingabeFehler } from '#lib/server/fehler';
-import { ha_annehmen, ha_stand, ist_app, pleje_annehmen, pleje_stand } from '#lib/server/verbund';
+import { ha_annehmen, ha_stand, ist_app, nur_fuer_sich, pleje_annehmen, pleje_stand } from '#lib/server/verbund';
 
 export const GET: RequestHandler = antworten(async () => {
 	const [p, h] = await Promise.all([pleje_stand(), ha_stand()]);
@@ -12,9 +12,10 @@ export const GET: RequestHandler = antworten(async () => {
 });
 
 /** Eine andere App meldet sich (Pleje, Home Assistant) oder Home Assistant vermittelt sie (docs/api.md, „Verbund“). */
-export const POST: RequestHandler = antworten(async ({ request, url: eigene }) => {
+export const POST: RequestHandler = antworten(async ({ request, url: eigene, locals }) => {
 	const d = await objekt(request);
 	if (!ist_app(d.app)) throw new EingabeFehler('„app“ kennt nur pleje und home_assistant.');
+	nur_fuer_sich(d.app, locals.schluessel);
 	const link = text_feld(d.link, 'link');
 	const ersetzen = ja_nein(d.ersetzen, 'ersetzen') ?? false;
 	if (d.app === 'home_assistant') return ha_annehmen({ link, ersatz_url: text_feld(d.ersatz_url, 'ersatz_url', 1000), ersetzen }, eigene.origin);
@@ -32,6 +33,7 @@ export const POST: RequestHandler = antworten(async ({ request, url: eigene }) =
 			ersetzen,
 			melden: ja_nein(d.melden, 'melden')
 		},
-		eigene.origin
+		eigene.origin,
+		locals.schluessel?.id
 	);
 });

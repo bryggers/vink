@@ -1,0 +1,1 @@
+ALTER TABLE "verbund" ADD COLUMN "geliehen" boolean DEFAULT false NOT NULL;

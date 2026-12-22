@@ -1,5 +1,5 @@
 /** Die Schnittstelle für Programme (docs/api.md): Alarme, Stummschalten, Wartung, Ereignisse. */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { GET as alarme, PUT as alarme_melden } from '../src/routes/api/v1/alarme/+server';
 import { GET as ein_alarm } from '../src/routes/api/v1/alarme/[id]/+server';
@@ -12,6 +12,8 @@ import { GET as verbund, POST as verbinden } from '../src/routes/api/v1/verbund/
 import { DELETE as verbund_trennen } from '../src/routes/api/v1/verbund/[app]/+server';
 import { schluessel_anlegen, schluessel_aufloesen, type SchluesselBereich, type Treffer } from '#lib/server/api_schluessel';
 import { stand_uebernehmen } from '#lib/server/eingang';
+import { pleje_zugang } from '#lib/server/verbund';
+import { falsches_pleje, SCHLUESSEL } from './falsches_pleje';
 import { leeren } from './hilfe';
 
 const VINK = 'https://vink.example.net';
@@ -204,6 +206,41 @@ describe('Info und Verbund', () => {
 		expect((await ruf(verbund_trennen, { params: { app: 'pleje' }, als: fremd })).status).toBe(200);
 		expect((await ruf(verbund_trennen, { params: { app: 'home_assistant' } })).daten).toEqual({ app: 'home_assistant', getrennt: true });
 		expect((await ruf(verbund)).daten.home_assistant.stand).toBe('aus');
+	});
+
+	describe('wer Plejes Verbindung ändern darf', () => {
+		let p: Awaited<ReturnType<typeof falsches_pleje>>;
+		beforeEach(async () => {
+			p = await falsches_pleje();
+			// Home Assistant vermittelt, wie es seine Integration tut.
+			expect((await ruf(verbinden, { koerper: { app: 'pleje', url: p.url, schluessel: SCHLUESSEL, leihweise: true, melden: false } })).daten).toMatchObject({ gegenseitig: true });
+		});
+		afterEach(() => p.zu());
+		const plejes = async () => (await schluessel_aufloesen(p.welt.vink!.schluessel))!;
+		const abgemeldet = () => p.anfragen.filter((a) => a.methode === 'DELETE').length;
+
+		it('Pleje selbst, mit dem Schlüssel, den Vink ihm gab, aber nur seine eigene', async () => {
+			const s = await plejes();
+			p.gueltig.add('pleje_neu');
+			const neu = { app: 'pleje', url: p.url, schluessel: 'pleje_neu' };
+			expect((await ruf(verbinden, { als: s, koerper: neu })).daten).toMatchObject({ app: 'vink', gegenseitig: true });
+			expect((await pleje_zugang())!.schluessel).toBe('pleje_neu');
+			expect((await ruf(verbinden, { als: s, koerper: { app: 'home_assistant', link: 'https://ha.example.net' } })).status).toBe(403);
+			// Der Schlüssel von Alertmanager darf auch nur melden, gehört aber niemandem im Verbund.
+			expect(await ruf(verbinden, { als: await schluessel('Alertmanager', 'melden'), koerper: neu })).toMatchObject({ status: 403, daten: { fehler: 'Dieser Schlüssel darf nur seine eigene Verbindung ändern.' } });
+		});
+
+		it('trennt jemand anderes, erfährt es Pleje', async () => {
+			expect((await ruf(verbund_trennen, { params: { app: 'pleje' } })).daten).toEqual({ app: 'pleje', getrennt: true });
+			expect(abgemeldet()).toBe(1);
+			expect(p.welt.vink).toBeNull();
+		});
+
+		it('trennt Pleje selbst, gibt es keinen Rückruf', async () => {
+			await ruf(verbund_trennen, { params: { app: 'pleje' }, als: await plejes() });
+			expect(abgemeldet()).toBe(0);
+			expect(await pleje_zugang()).toBeNull();
+		});
 	});
 
 	it('gibt den Stand eines Absenders nicht als fremden aus', async () => {

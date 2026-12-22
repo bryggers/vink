@@ -11,7 +11,7 @@
  *   Integration in Home Assistant.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { EINGANG_SCHLUESSEL } from '$app/env/private';
 import { ist_uuid } from '#lib/uuid';
 import { beenden } from './alarme';
@@ -71,11 +71,41 @@ export async function schluessel_widerrufen(id: string): Promise<boolean> {
 	return true;
 }
 
-/** Schlüssel, die der Verbund einer App ausgestellt hat, bis auf `ausser`. */
-export async function schluessel_fuer_loeschen(fuer: string, ausser?: string) {
-	const alte = await db.select({ id: apiSchluessel.id }).from(apiSchluessel).where(eq(apiSchluessel.fuer, fuer));
-	for (const s of alte) if (s.id !== ausser) await schluessel_widerrufen(s.id);
+export const schluessel_da = async (id: string) => (await db.$count(apiSchluessel, eq(apiSchluessel.id, id))) > 0;
+
+/*
+ * Schlüssel, die der Verbund einer App ausgestellt hat (`fuer`). Kurz kann es
+ * mehrere geben: Vink meldet sich bei Pleje an und gibt einen mit, und im
+ * selben Moment holt sich Pleje selbst einen. Welchen es behält, erfährt Vink
+ * erst, wenn es ihn benutzt. Deshalb endet hier nie einer, den die App noch
+ * halten könnte:
+ *
+ * - Hat sie `id` angenommen, enden die älteren (`aeltere_widerrufen`).
+ * - Benutzt sie einen, enden die davor, außer denen von eben.
+ * - Was seit einem Tag stumm ist, während ein anderer benutzt wird, endet
+ *   beim täglichen Aufräumen.
+ */
+async function fuer_widerrufen(welche: SQL | undefined) {
+	for (const s of await db.select({ id: apiSchluessel.id }).from(apiSchluessel).where(welche)) await schluessel_widerrufen(s.id);
 }
+
+/** Beim Trennen und Ablösen: alle, die diese App hat, bis auf `ausser`. */
+export const schluessel_fuer_loeschen = (fuer: string, ausser?: string) => fuer_widerrufen(and(eq(apiSchluessel.fuer, fuer), ausser ? sql`${apiSchluessel.id} <> ${ausser}` : undefined));
+
+/** Verglichen wird in der Datenbank: Als `Date` verlöre der Zeitpunkt die Mikrosekunden. */
+const aelter_als = (id: string) => sql`${apiSchluessel.angelegtAm} < (select s.angelegt_am from api_schluessel s where s.id = ${id})`;
+
+/** Die App hat `id` angenommen: Was davor kam, hält sie nicht mehr. */
+export const aeltere_widerrufen = (fuer: string, id: string) => fuer_widerrufen(and(eq(apiSchluessel.fuer, fuer), aelter_als(id)));
+
+/** Täglich (verbund.ts): was neben einem benutzten liegen geblieben ist. */
+export const verbund_schluessel_aufraeumen = () =>
+	fuer_widerrufen(
+		and(
+			isNotNull(apiSchluessel.fuer),
+			sql`coalesce(${apiSchluessel.zuletztBenutztAm}, ${apiSchluessel.angelegtAm}) < (select max(s.zuletzt_benutzt_am) from api_schluessel s where s.fuer = ${apiSchluessel.fuer}) - interval '1 day'`
+		)
+	);
 
 export type Treffer = { id: string; name: string; bereich: SchluesselBereich; fuer: string | null };
 
@@ -88,14 +118,19 @@ function gleich(a: string, b: string) {
 /** Der feste Schlüssel aus der Umgebung heißt überall so. */
 export const FESTER = 'umgebung';
 
-/** Gilt der Schlüssel? Vermerkt höchstens einmal je Minute, wann er zuletzt benutzt wurde. */
-export async function schluessel_aufloesen(klartext: string): Promise<Treffer | null> {
+/**
+ * Gilt der Schlüssel? Vermerkt höchstens einmal je Minute, wann er zuletzt
+ * benutzt wurde. `probe`: Die andere App fragt nur nach, ob er gilt, bevor
+ * sie ihn speichert; das heißt noch nicht, dass sie ihn behält.
+ */
+export async function schluessel_aufloesen(klartext: string, { probe = false } = {}): Promise<Treffer | null> {
 	if (EINGANG_SCHLUESSEL && gleich(klartext, EINGANG_SCHLUESSEL)) return { id: FESTER, name: 'EINGANG_SCHLUESSEL', bereich: 'melden', fuer: null };
 	if (!MUSTER.test(klartext)) return null;
 	const [s] = await db.select().from(apiSchluessel).where(eq(apiSchluessel.hash, hash(klartext)));
 	if (!s) return null;
 	if (Date.now() - (s.zuletztBenutztAm?.getTime() ?? 0) > 60_000) {
 		await db.update(apiSchluessel).set({ zuletztBenutztAm: new Date() }).where(eq(apiSchluessel.id, s.id));
+		if (s.fuer && !probe) await fuer_widerrufen(and(eq(apiSchluessel.fuer, s.fuer), aelter_als(s.id), sql`${apiSchluessel.angelegtAm} < now() - interval '2 minutes'`));
 	}
 	return { id: s.id, name: s.name, bereich: ist_bereich(s.bereich) ? s.bereich : 'lesen', fuer: s.fuer };
 }

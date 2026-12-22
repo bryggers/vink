@@ -12,7 +12,7 @@ import { EingabeFehler } from '#lib/server/fehler';
 import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, batterie_zusaetze, pleje_karte, zuruecknehmen } from '#lib/server/pleje';
 import { bei_pleje_anmelden, ha_annehmen, ha_stand, pleje_annehmen, pleje_stand, pleje_verbinden, pleje_zugang, verbund_nachholen, verbund_trennen } from '#lib/server/verbund';
 import { verbinden as verbindung_verbinden, zugang } from '#lib/server/verbindungen';
-import { adresse_glatt, pleje_deuten } from '../src/lib/verbund';
+import { adresse_glatt, link_glatt, pleje_deuten } from '../src/lib/verbund';
 import { tag_schluessel } from '../src/lib/zeit';
 import { falsches_pleje, MELDER, SCHLUESSEL } from './falsches_pleje';
 import { gegenstelle, leeren } from './hilfe';
@@ -187,6 +187,14 @@ describe('Nachholen und ablösen', () => {
 		expect(await schluessel_aufloesen(schluessel)).not.toBeNull();
 		await pleje_annehmen({ ...angebot, url: (await pleje({ instanz: 'pleje-2' })).url, ersetzen: true }, VINK);
 		expect(await schluessel_aufloesen(schluessel)).toBeNull();
+	});
+
+	it('meldet sich Pleje nach einem Neuaufsetzen mit dem alten Schlüssel, behält es ihn', async () => {
+		await verbinden();
+		const { id } = (await schluessel_aufloesen(p.welt.vink!.schluessel))!;
+		const neu = await pleje({ instanz: 'pleje-2' });
+		await pleje_annehmen({ url: neu.url, schluessel: SCHLUESSEL, link: null, deine_url: null, leihweise: false, brauche_schluessel: false, ersetzen: true, melden: null }, VINK, id);
+		expect(await schluessel_aufloesen(p.welt.vink!.schluessel)).not.toBeNull();
 	});
 });
 
@@ -394,6 +402,13 @@ describe('Kleinteile', () => {
 		expect(adresse_glatt('pleje.example.net/faellig?x=1')).toBe('https://pleje.example.net');
 		expect(adresse_glatt(' http://pleje:3000/ ')).toBe('http://pleje:3000');
 		for (const x of ['', 'kein ort', 'ftp://x', 'https://wer:was@pleje.example.net']) expect(adresse_glatt(x)).toBeNull();
+	});
+
+	it('ein Link, der keiner ist, wird nicht gespeichert; in Home Assistant hat er einen Pfad', async () => {
+		for (const x of ['javascript:alert(1)//', 'data:text/html,x', 'pleje', 'https://wer:was@pleje.example.net', '', null]) expect(link_glatt(x)).toBeNull();
+		expect(link_glatt('https://ha.example.net/app/pleje/?x=1#y')).toBe('https://ha.example.net/app/pleje');
+		await pleje_annehmen({ url: p.url, schluessel: SCHLUESSEL, link: 'javascript:alert(1)//', deine_url: null, leihweise: false, brauche_schluessel: false, ersetzen: false, melden: null }, VINK);
+		expect((await pleje_zugang())!.link).toBe('https://pleje.example.net');
 	});
 
 	it('Antworten deuten', () => {

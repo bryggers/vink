@@ -99,6 +99,13 @@ genügt: Beim Eintragen stellt Vink der anderen App einen eigenen Schlüssel aus
 und meldet sich dort an. Pleje und Styr sprechen dasselbe Protokoll
 ([api.md](api.md#verbund)).
 
+**Zwei Apps, die sich gegenseitig anrufen, überholen sich.** Während Vinks
+Anfrage unterwegs ist, kann Pleje sich selbst melden oder jemand trennen.
+Deshalb schreibt Vink eine Antwort nur, wenn noch dieselbe Verbindung dasteht,
+meldet sich nie zweimal zugleich an und löscht erst, dann sagt es Bescheid. Ein
+ausgestellter Schlüssel endet nicht, solange Pleje ihn noch halten könnte. Das
+spielt `tests/wettlauf.test.ts` durch.
+
 **Pleje ist Beiwerk, der Alarm die Hauptsache.** Welche Batterie gemeint ist,
 liest Vink an den Labels ab (`lib/pleje.ts`). Die Liste liegt im Speicher und
 wird alle zehn Minuten aufgefrischt, damit eine Mitteilung nicht auf Pleje
