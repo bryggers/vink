@@ -1,0 +1,78 @@
+# Oberfläche
+
+Vink folgt den Human Interface Guidelines (HIG) von Apple: große Titel,
+gruppierte Listen mit Einzug, eine schwebende Tab-Kapsel am iPhone, ab
+768 × 500 pt eine feste Seitenleiste. Farben, Größen und Abstände stehen als
+Variablen in `app/src/app.css`, jede Farbe hell und dunkel. Namen wie
+`tab-bars.md` in Kommentaren meinen die gleichnamige Seite der HIG.
+
+## Ansichten
+
+| Ansicht | Inhalt |
+|---|---|
+| Aktiv | Nach Alarmname gruppiert, das Schlimmste zuerst; darunter „Stummgeschaltet“ und „Kürzlich behoben“ (3 Stunden). Bänder für eine laufende oder nahe Wartung und für „Alertmanager antwortet nicht“. Feuert nichts: Gruß, „Ruhig seit“, „Ohne kritischen Alarm“. Vor dem ersten Alarm: erste Schritte |
+| Alarm | Beschreibung, Verlaufskurve, seit wann, Häufigkeit in 30 Tagen, Stummschalten, Labels, Verweise, frühere Male. Oben rechts Teilen |
+| Verlauf | Segmente Alarme und Mitteilungen, nach Tagen, mit Suche, Filter nach Schwere und „Alarme je Tag“. Bei Mitteilungen der Weg: „An 2 Geräte“, Ersatzweg, still, stummgeschaltet, nicht zugestellt |
+| Stumm | „Wartung jetzt“, „Wartung planen“, darunter Geplantes und Laufendes mit Restzeit |
+| Regeln | „Bahnt sich an“, Bereiche mit Zähler, „Am lautesten · 30 Tage“, Suche. Darunter Bereich und Regel. Nur, wenn Regeln verbunden sind |
+| Einstellungen | Mitteilungen auf diesem Gerät, eigene Geräte, Quellen, Schlüssel, Bereiche, Personen, Profil |
+
+Die Einstellungen hängen am Profilbild, nicht an einem Tab: am iPhone als
+Blatt, das vom Bild aus herunterfährt, auf breiten Schirmen als Seite.
+
+## Farbe
+
+Der Akzent ist Graphit. Rot, Orange, Blau und Grün sind die Schweren, Indigo
+ist alles Stumme (wie der Fokus-Modus von iOS). So tragen nur die Alarme
+Farbe. Farbe steht nie allein: Jede Schwere hat ihr eigenes Symbol und steht
+als Wort im Vorlesetext.
+
+## Bedienung
+
+- **Wischen:** in „Aktiv“ nach links „1 Std. stumm“, in „Stumm“ nach rechts
+  „+1 Std.“ und nach links „Aufheben“. Danach ein Hinweis mit Rückgängig.
+  Alles geht auch ohne Wischen: über die Seite des Alarms, die Tastatur und
+  das Kontextmenü.
+- **Langer Druck** (am Mac Rechtsklick): Kontextmenü mit allen Dauern.
+- **Herunterziehen** aktualisiert. Nötig ist es selten, offene Seiten laden
+  bei jedem Alarm selbst nach.
+- **Tasten:** 1 bis 4 oder ⌘1 bis ⌘4 für die Bereiche, `/` und ⌘F für die
+  Suche, ctrl ⌘ S für die Seitenleiste.
+- **Tabs** springen beim Tippen sofort um. Ein zweiter Tipp führt nach oben
+  oder zurück an den Anfang. Der Bereich darunter schiebt sich ein und wieder
+  hinaus wie in einer iOS-Navigation.
+
+## Entscheidungen
+
+- **Kein Zähler am Tab „Stumm“.** Plaketten sind für das, was Aufmerksamkeit
+  verlangt.
+- **Kritisches bleibt in einer Wartung laut**, solange es niemand ausdrücklich
+  mit abschaltet. „Wartung jetzt“ bietet das gar nicht erst an.
+- **Eine Wartung dauert höchstens sieben Tage** und beginnt höchstens 30 Tage
+  im Voraus. Was länger stumm sein soll, ist eine Regel, die geändert gehört.
+- **Das Band „Keine Live-Verbindung“ kommt erst nach fünf Sekunden**, sonst
+  blitzte es bei jeder Rückkehr aus dem Hintergrund auf.
+- **Ab fünf Alarmen klappt eine Gruppe auf drei ein.**
+- **Beschreibungen mit Vorlagen** (`{{ $labels… }}`) zeigt die Seite einer
+  Regel nicht; die gefüllten Texte stehen an den einzelnen Alarmen.
+- **Eine Quelle wird erst gesichert, wenn drüben das Richtige antwortet.**
+  Sonst steht im Blatt, woran es liegt. Tokens kommen nie zurück in den
+  Browser.
+- **Fertige Einträge statt einer Anleitung:** Beim Anlegen eines Schlüssels
+  steht der Eintrag für Alertmanager, Grafana oder ein Skript gleich mit
+  Adresse und Schlüssel da.
+
+## Barrierefreiheit
+
+Dynamic Type auf iPhone und iPad, erhöhter Kontrast, reduzierte Bewegung und
+reduzierte Transparenz gelten überall. Kurven und Streifen sind für VoiceOver
+ein Bild mit einer Zusammenfassung in Worten. Schrift hat mindestens 4,5:1
+Kontrast, auch auf grauen Flächen.
+
+## Symbole und Startbilder
+
+- `app/werkzeuge/symbole.ts` holt die Symbole aus Framework7 Icons und
+  schreibt `src/lib/symbole.ts`. Ein neues Symbol wird dort eingetragen,
+  nicht als eigenes `<svg>` in einer Seite.
+- `app/werkzeuge/symbol-erzeugen.sh` macht aus `static/symbol.svg` die PNGs,
+  `startbilder-erzeugen.py` die Startbilder für iPhone und iPad.

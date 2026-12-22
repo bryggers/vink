@@ -1,0 +1,731 @@
+/*
+ * Vink – Gestaltungsgrundlage
+ *
+ * Begruendung und Nachweise: ../../docs/oberflaeche.md
+ * Kurz: Akzent Graphit, Groessen nach den Human Interface Guidelines (HIG),
+ * Dynamic Type ueber `font: -apple-system-body`, nur auf iOS und iPadOS.
+ *
+ * Regel aus color.md > Best practices: "Make sure all your app's colors
+ * work well in light, dark, and increased contrast contexts."
+ * Jede Farbe hat deshalb eine helle und eine dunkle Fassung.
+ */
+
+:root {
+	/* --- Flaechen (hell) ------------------------------------------- */
+	--flaeche-tief: #f2f2f7; /* Seitenhintergrund, gruppierte Listen */
+	--flaeche: #ffffff; /* Karten, Listenzeilen */
+	--flaeche-hoch: #ffffff; /* Sheets, Popover – vorn liegend */
+	--flaeche-gedrueckt: #e5e5ea; /* Zeile unter dem Finger */
+
+	/* --- Schrift (hell) --------------------------------------------- */
+	--text: #1c1c1e; /* 16.1:1 auf --flaeche */
+	/* 4,5:1 auch auf den grauen Flaechen (--ruhend, --seitengrund,
+	   --flaeche-gedrueckt); #6c6c70 haette dort nur 4,32:1. */
+	--text-zweit: #66666a; /* 5.7:1 auf --flaeche, 5.1:1 auf --flaeche-tief */
+	--text-dritt: #8e8e93; /* 3.5:1 – nur ab 18px oder fett */
+	--text-auf-akzent: #ffffff; /* 11.6:1 auf --akzent */
+
+	/* --- Linien ------------------------------------------------------ */
+	--linie: #d1d1d6;
+	--linie-stark: #c6c6c8;
+
+	/* --- Ruhende Bedienelemente -------------------------------------- */
+	/* Ein deaktivierter Knopf wird grau, nicht blass-blau. Ein blasser
+	   Akzent sieht nach defektem Knopf aus statt nach "noch nichts zu
+	   tun" – und der Kontrast reicht fuer das Symbol nicht. */
+	--ruhend: #e9e9ee;
+	--ruhend-inhalt: #8e8e93;
+
+	/* --- Akzent: Graphit ----------------------------------------------- */
+	/* Rot, Orange, Blau und Gruen sind die Schweren, Indigo das Stumme;
+	   Graphit laesst die Farbe den Alarmen. Der gewaehlte Tab hebt sich
+	   durch Linse und gefuelltes Symbol ab. */
+	--akzent: #3a3a3c; /* 11.6:1 auf weiss, 10.3:1 auf --flaeche-tief */
+	--akzent-leise: #e5e5ea; /* Flaeche hinter aktiven Elementen, Akzent darauf 9.4:1 */
+	/* Die eine kraeftige Flaeche je Ansicht: gewaehlter Eintrag der
+	   Seitenleiste, Hauptknopf. Auch im Dunkeln die
+	   gesaettigte Fassung – der helle Akzent leuchtet dort als Flaeche
+	   zu grell. Schrift darauf immer --text-auf-voll. */
+	--akzent-voll: #3a3a3c;
+	--text-auf-voll: #ffffff;
+
+	/* --- Signale ----------------------------------------------------- */
+	/* Nie allein tragend. color.md > Inclusive color: "Avoid relying
+	   solely on color to differentiate between objects, indicate
+	   interactivity, or communicate essential information." */
+	--signal-gut: #17541f; /* 8.1:1 – in Ordnung */
+	--signal-knapp: #8a4200; /* 6.1:1 – Achtung */
+	--signal-leer: #9b1c1c; /* 7.5:1 – Fehler */
+	--signal-gut-flaeche: #2f9e44;
+	--signal-knapp-flaeche: #e57000;
+	--signal-leer-flaeche: #d13438;
+	/* Schrift auf den Flächen. Grau darauf wäre kaum lesbar. Knapp
+	   5.4:1, leer 4.9:1. */
+	--text-auf-knapp: #1c1c1e;
+	--text-auf-leer: #ffffff;
+	/* Grund zerstörender Aktionen (Wischen → Löschen), Schrift weiß:
+	   4.9:1. Gilt auch im Dunkeln – das hellere Rot der Signale trüge
+	   Weiß dort nur mit 2.8:1. */
+	--zerstoerend: #d13438;
+
+	/* --- Abstaende ---------------------------------------------------- */
+	/* Vierer-Raster. Der Seitenrand 16px entspricht dem iOS-Standard. */
+	--raum-1: 4px;
+	--raum-2: 8px;
+	--raum-3: 12px;
+	--raum-4: 16px;
+	--raum-5: 24px;
+	--raum-6: 32px;
+	--raum-7: 48px;
+	--seitenrand: 16px;
+	/* Oberer Rand der Seiten: unter der Statusleiste, mindestens 16 px
+	   (Seite, Seitenkopf, ZurueckLeiste). Ausnahme weiter unten. */
+	--rand-oben: max(var(--raum-4), env(safe-area-inset-top));
+
+	/* --- Radien -------------------------------------------------------- */
+	--radius-klein: 8px;
+	--radius: 12px;
+	--radius-gross: 18px;
+	--radius-rund: 999px;
+
+	/* --- Schatten ------------------------------------------------------ */
+	--schatten-schwebend: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.1);
+
+	/* --- Treffflaechen -------------------------------------------------- */
+	/* accessibility.md: Standard 44x44pt auf Mobilgeraeten. */
+	--treffflaeche: 44px;
+	--treffflaeche-eng: 28px;
+
+	/* --- Schrift --------------------------------------------------------- */
+	--schrift: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui,
+		sans-serif;
+	/* ui-rounded liefert auf Apple-Geraeten SF Pro Rounded, fuer grosse
+	   Zahlen (Messwert, Kacheln). */
+	--schrift-menge: ui-rounded, -apple-system, 'SF Pro Rounded', system-ui, sans-serif;
+
+	/* Grundschrift 17 px, der Standard aus typography.md. Auf iPhone und
+	   iPad ersetzt sie der @supports-Block unten durch Dynamic Type. Alle
+	   Groessen unten sind Vielfache davon, nicht feste Pixel. */
+	font: -apple-system-body;
+	font-family: var(--schrift);
+	font-size: 17px;
+
+	--gross-titel: 2em;
+	--titel-1: 1.65em;
+	--titel-2: 1.3em;
+	--titel-3: 1.18em;
+	--kopfzeile: 1em;
+	--koerper: 1em;
+	--hinweis: 0.94em;
+	--unterzeile: 0.88em;
+	--fussnote: 0.76em;
+	--bildunterschrift: 0.7em;
+
+	color-scheme: light dark;
+	accent-color: var(--akzent);
+}
+
+/*
+ * Dynamic Type. Auf iOS und iPadOS liefert -apple-system-body die
+ * Textgroesse aus den Einstellungen (Standard „Gross“ = 17 pt). Nur
+ * hier, weil macOS-Safari mit demselben Wert 13 px liefert und Vink am
+ * Mac kleiner wuerde. -webkit-touch-callout kennt
+ * nur WebKit auf iOS und iPadOS, auch in der Desktop-Ansicht am iPad.
+ */
+@supports (-webkit-touch-callout: none) {
+	:root {
+		font: -apple-system-body;
+		font-family: var(--schrift);
+	}
+}
+
+/*
+ * Dunkle Fassung. dark-mode.md > Best practices: "Avoid offering an
+ * app-specific appearance setting." Vink folgt deshalb nur dem System.
+ * dark-mode.md > Text: "Soften the color of white backgrounds" – der
+ * Haupttext ist #F2F2F7, nicht reines Weiss.
+ */
+@media (prefers-color-scheme: dark) {
+	:root {
+		--flaeche-tief: #000000; /* base */
+		--flaeche: #1c1c1e; /* elevated */
+		--flaeche-hoch: #2c2c2e;
+		--flaeche-gedrueckt: #3a3a3c;
+
+		--text: #f2f2f7; /* 15.0:1 auf --flaeche */
+		--text-zweit: #98989f; /* 5.9:1 auf --flaeche */
+		--text-dritt: #8e8e93; /* 5.2:1 */
+		--text-auf-akzent: #1c1c1e; /* 12.6:1 auf --akzent */
+
+		--linie: #38383a;
+		--linie-stark: #48484a;
+
+		/* Helles Graphit. Als Flaeche ein mittleres Grau, sonst
+		   verschwaende die gefuellte Zeile neben --flaeche-gedrueckt. */
+		--akzent: #d1d1d6; /* 12.6:1 auf --flaeche, 10.6:1 auf --flaeche-hoch */
+		--akzent-leise: #2c2c2e; /* Akzent darauf 10.6:1 */
+		--akzent-voll: #636366; /* Weiss darauf 6.0:1 */
+
+		--ruhend: #2c2c2e;
+		--ruhend-inhalt: #8e8e93;
+
+		--signal-gut: #6fd97e;
+		--signal-knapp: #ffab4d;
+		--signal-leer: #ff6b6b;
+		/* Die Flaechen (Fuellstandsbalken) brauchen im Dunkeln mehr
+		   Helligkeit als auf Weiss, sonst verschwinden sie im Grund. */
+		--signal-gut-flaeche: #51cf66;
+		--signal-knapp-flaeche: #ff922b;
+		--signal-leer-flaeche: #ff6b6b;
+		--text-auf-knapp: #1c1c1e; /* 7.6:1 */
+		--text-auf-leer: #1c1c1e; /* 6.1:1 */
+
+		--schatten-schwebend: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.5);
+	}
+}
+
+/* Erhoehter Kontrast: color.md verlangt fuer jede eigene Farbe eine
+   Fassung mit deutlich groesserem Unterschied. */
+@media (prefers-contrast: more) {
+	:root {
+		--text-zweit: #48484a;
+		--text-dritt: #48484a;
+		--linie: #8e8e93;
+		--akzent: #1c1c1e; /* 17.0:1 auf weiss */
+		--akzent-voll: #1c1c1e;
+		--zerstoerend: #a4262c; /* Weiß darauf 7.3:1 */
+	}
+	@media (prefers-color-scheme: dark) {
+		:root {
+			--text-zweit: #d1d1d6;
+			--text-dritt: #d1d1d6;
+			--linie: #8e8e93;
+			--akzent: #f2f2f7; /* 15.0:1 auf --flaeche */
+			--akzent-voll: #f2f2f7;
+			--text-auf-voll: #1c1c1e;
+		}
+	}
+}
+
+/*
+ * App vom Home-Bildschirm, iPhone hochkant: Seit iOS 26.1 hält iOS die Statusleiste dort
+ * teils selbst frei, die App beginnt erst darunter und bekommt
+ * `safe-area-inset-top` 0 (WebKit-Bug 301994, auch iOS 27.2). Dann kamen
+ * die 16 px Mindestabstand zu den 59 pt von iOS dazu. Hochkant steht dort
+ * immer eine Statusleiste, der Mindestabstand ist nie nötig. Liefert iOS
+ * den Rand wieder richtig, ändert sich nichts.
+ */
+@media (display-mode: standalone) and (orientation: portrait) and (max-width: 767px) {
+	:root {
+		--rand-oben: env(safe-area-inset-top);
+	}
+}
+
+/* --- Glas ---------------------------------------------------------------- */
+/* Die schwebende Bedienebene in der Form von iOS 26: Tab-Kapsel,
+   Knöpfe über dem Inhalt, kleine Blätter, Menüs – nur am iPhone, ab
+   768 px ist alles deckend (weiter unten). Ohne
+   Brechung – die kann Safari nicht (docs/oberflaeche.md, „Glas“).
+   materials.md: Glas nur auf der Bedienebene, nie im Inhalt. */
+:root {
+	--glas: rgb(255 255 255 / 0.64);
+	/* materials.md › regular: deckender, wo viel Text steht
+	   (Menüs, Blätter). */
+	--glas-dick: rgb(249 249 251 / 0.8);
+	/* Die Linse hinter dem gewählten Tab: neutral, nicht im Akzent.
+	   color.md › Liquid Glass color: Farbe sparsam, das Symbol trägt sie. */
+	--linse: rgb(118 118 128 / 0.15);
+	/* Grund der Seitenleiste ab 768 px, eine Stufe neben der Seite. */
+	--seitengrund: #e9e9ef;
+	/* Grau hinter der gewählten Zeile einer Liste, die zum Inhalt daneben
+	   führt (Rezeptspalte am iPad). focus-and-selection.md: ohne Fokus
+	   „standard text color and a gray background highlight“, den Akzent
+	   bekommt die Zeile erst, wenn die Liste den Fokus hat. */
+	--auswahl: rgb(118 118 128 / 0.2);
+	/* Lichtkante: Glanz oben, Gegenglanz unten, außen eine hauchfeine Kante. */
+	--glanz: rgb(255 255 255 / 1);
+	--glanz-leise: rgb(255 255 255 / 0.45);
+	--woelbung: rgb(255 255 255 / 0.18);
+	--glas-kante: rgb(0 0 0 / 0.07);
+	--schatten-glas: 0 8px 26px rgb(0 0 0 / 0.11), 0 1px 3px rgb(0 0 0 / 0.07);
+	/* Randeffekt oben (scroll-views.md › automatic): fast deckend, damit
+	   der kleine Titel auch über Bildern ruhig steht, dann ein kurzer
+	   Auslauf statt einer Haarlinie. */
+	--kopfgrund: color-mix(in srgb, var(--flaeche-tief) 90%, transparent);
+	--rand-auslauf: 14px;
+	/* Tab-Kapsel am iPhone: 58 px hoch, Radius 29. Mit dem Abstand zum
+	   unteren Rand wird sie konzentrisch zur Bildschirmecke. Über dem
+	   Home-Indikator 18 px (34 − 16), ohne ihn 16 px. */
+	--kapsel-hoehe: 58px;
+	--kapsel-unten: max(16px, calc(env(safe-area-inset-bottom) - 16px));
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--glas: rgb(44 44 48 / 0.6);
+		--glas-dick: rgb(30 30 32 / 0.8);
+		--linse: rgb(255 255 255 / 0.13);
+		--seitengrund: #141416;
+		--auswahl: rgb(255 255 255 / 0.17);
+		--glanz: rgb(255 255 255 / 0.45);
+		--glanz-leise: rgb(255 255 255 / 0.1);
+		--woelbung: rgb(255 255 255 / 0.06);
+		--glas-kante: rgb(0 0 0 / 0.5);
+		--schatten-glas: 0 8px 26px rgb(0 0 0 / 0.6);
+		--kopfgrund: rgb(0 0 0 / 0.86);
+	}
+}
+
+/* Ohne Glas (iPad und Mac, ohne Transparenz): Der Rand oben endet an
+   einer Linie. */
+@media (min-width: 768px) and (min-height: 500px), (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	:root {
+		--rand-auslauf: 0px;
+	}
+}
+
+/* --- Grundlagen ---------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html {
+	-webkit-text-size-adjust: 100%;
+	height: 100%;
+}
+
+/* Grund einer Leiste über scrollendem Inhalt, als Randeffekt: die
+   schmale Titelleiste oben. Fast
+   deckend, unten ein kurzer Auslauf über `--rand-auslauf` statt der
+   Haarlinie. Reicht seitlich bis an den Rand von main (dort
+   `overflow-x: clip`). scroll-views.md: nur, wo Inhalt unter einer
+   schwebenden Bedienung durchläuft. */
+.leisten-grund {
+	position: absolute;
+	top: 0;
+	bottom: calc(-1 * var(--rand-auslauf));
+	left: -100vw;
+	right: -100vw;
+	background: var(--kopfgrund);
+	-webkit-backdrop-filter: saturate(150%) blur(12px);
+	backdrop-filter: saturate(150%) blur(12px);
+	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--rand-auslauf) - 6px), transparent);
+	mask-image: linear-gradient(to bottom, #000 calc(100% - var(--rand-auslauf) - 6px), transparent);
+}
+
+/*
+ * Wer Glas trägt, bekommt die Klasse `glas` und
+ * stellt Abweichungen nur über Variablen ein, nie über `background`:
+ * `--glas-grund` (Farbe), `--glas-unschaerfe`, `--glas-deckend` (die
+ * Fläche ohne Transparenz). So greift der deckende Ersatz unten immer.
+ */
+.glas {
+	background-color: var(--glas-grund, var(--glas));
+	background-image: linear-gradient(to bottom, var(--woelbung), transparent 45%);
+	-webkit-backdrop-filter: blur(var(--glas-unschaerfe, 16px)) saturate(170%);
+	backdrop-filter: blur(var(--glas-unschaerfe, 16px)) saturate(170%);
+	box-shadow: var(--schatten-glas), 0 0 0 0.5px var(--glas-kante);
+}
+
+:where(.glas) {
+	position: relative;
+}
+
+/* Lichtkante: ein Ring aus einem Verlauf, innen ausgestanzt. */
+.glas::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	padding: 1px;
+	pointer-events: none;
+	background: linear-gradient(
+		176deg,
+		var(--glanz) 0%,
+		var(--glanz-leise) 22%,
+		transparent 50%,
+		transparent 70%,
+		var(--glanz-leise) 100%
+	);
+	-webkit-mask:
+		linear-gradient(#000 0 0) content-box,
+		linear-gradient(#000 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#000 0 0) content-box exclude,
+		linear-gradient(#000 0 0);
+}
+
+/* Deckend, in zwei Fällen:
+   - iPad und Mac (ab 768 px): Glas lebt davon, dass Inhalt darunter
+     durchläuft. Auf breiten Schirmen läge es über leerem Grund und
+     wäre nur Rahmen. Was schwebt (Menüs, Dialoge, Karten), ist dort
+     eine Fläche mit weichem Schatten.
+   - „Transparenz reduzieren“. Safari kennt dieses Merkmal nicht
+     (WebKit-Bug 175497, Stand Safari 27); auf iPhone und iPad greift
+     deshalb zusätzlich „Kontrast erhöhen“ (prefers-contrast: more). */
+@media (min-width: 768px) and (min-height: 500px), (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	.leisten-grund {
+		background: var(--flaeche-tief);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		-webkit-mask-image: none;
+		mask-image: none;
+		box-shadow: 0 0.5px 0 var(--linie);
+	}
+
+	.glas {
+		background-color: var(--glas-deckend, var(--flaeche-hoch));
+		background-image: none;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		box-shadow: var(--schatten-glas), 0 0 0 0.5px var(--linie);
+	}
+
+	.glas::after {
+		display: none;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	.glas {
+		box-shadow: var(--schatten-glas), 0 0 0 1px var(--linie);
+	}
+}
+
+/* --- Schwere eines Alarms ---------------------------------------- */
+/* Nie allein tragend: Jede Schwere hat dazu ihr eigenes Symbol
+   (Achteck, Dreieck, Kreis) und steht als Wort im Vorlesetext. */
+:root {
+	/* Stummschalten, Indigo wie der Fokus-Modus von iOS; Weiß darauf 5.6:1. */
+	--stumm: #5856d6;
+	--schwere-kritisch: #c4161c; /* 6.0:1 auf weiss */
+	--schwere-warnung: #a14d00; /* 5.6:1 */
+	--schwere-info: #0a5cad; /* 6.6:1 */
+	--schwere-behoben: #17541f; /* 8.1:1 */
+	--schwere-kritisch-leise: #fde8e8;
+	--schwere-warnung-leise: #fdf0e1;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--stumm: #5e5ce6; /* Weiß darauf 5.1:1 */
+		--schwere-kritisch: #ff6961;
+		--schwere-warnung: #ffb340;
+		--schwere-info: #70b4ff;
+		--schwere-behoben: #6fd97e;
+		--schwere-kritisch-leise: #3a1517;
+		--schwere-warnung-leise: #3a2810;
+	}
+}
+
+body {
+	margin: 0;
+	min-height: 100%;
+	background: var(--flaeche-tief);
+	color: var(--text);
+	font-family: var(--schrift);
+	line-height: 1.4;
+	-webkit-font-smoothing: antialiased;
+	overscroll-behavior-y: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3,
+p {
+	margin: 0;
+}
+
+a {
+	color: var(--akzent);
+}
+
+button {
+	font: inherit;
+	color: inherit;
+}
+
+/* Sichtbarer Fokus für Tastatur (Mac), nicht für Finger. */
+/* Nur für die Tastatur: Öffnet
+   sich ein Blatt, setzt der Browser den Fokus auf den ersten Knopf, und
+   Safari zeichnet am iPhone den Ring auch nach einem Tipp. `zeiger`
+   setzt das Layout beim Tippen und nimmt es bei Tab und Pfeiltasten
+   wieder weg. Textfelder behalten ihren. */
+html.zeiger :focus-visible:not(input, textarea, select) {
+	outline: none;
+}
+
+:focus-visible {
+	outline: 3px solid var(--akzent);
+	outline-offset: 2px;
+}
+
+.nur-vorlesen {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* --- Gruppierte Listen (lists-and-tables.md, Stil „inset grouped“) --- */
+.gruppe {
+	margin: 0 0 var(--raum-5);
+}
+
+.gruppe > h2,
+.gruppenkopf {
+	font-size: var(--fussnote);
+	font-weight: 400;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+	color: var(--text-zweit);
+	padding: 0 var(--raum-4) var(--raum-2);
+	margin: 0;
+}
+
+.gruppe > .fuss {
+	font-size: var(--fussnote);
+	color: var(--text-zweit);
+	padding: var(--raum-2) var(--raum-4) 0;
+}
+
+.liste {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	background: var(--flaeche);
+	border-radius: var(--radius);
+	overflow: hidden;
+}
+
+.liste > li + li > .zeile::before,
+.liste > li + li > form > .zeile::before,
+.liste > li + li > .huelle > .inhalt > .zeile::before {
+	content: '';
+	position: absolute;
+	top: 0;
+	right: 0;
+	left: var(--trenner-links, var(--raum-4));
+	border-top: 0.5px solid var(--linie);
+}
+
+.zeile {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: var(--raum-3);
+	min-height: var(--treffflaeche);
+	padding: var(--raum-3) var(--raum-4);
+	color: inherit;
+	text-decoration: none;
+	width: 100%;
+	border: 0;
+	background: none;
+	text-align: left;
+	box-sizing: border-box;
+}
+
+a.zeile:active,
+button.zeile:active {
+	background: var(--flaeche-gedrueckt);
+}
+
+/* Am Mac: Zeilen heben sich unter dem Zeiger leicht ab,
+   und der Tastaturfokus liegt innen, sonst schnitte ihn die gerundete
+   Liste ab. Am iPhone greift beides nicht (kein Hover, kein Fokusring). */
+@media (hover: hover) and (pointer: fine) {
+	a.zeile:hover,
+	button.zeile:not(:disabled):hover {
+		background: color-mix(in srgb, var(--text) 4%, transparent);
+	}
+}
+
+.zeile:focus-visible {
+	outline-offset: -3px;
+	border-radius: inherit;
+}
+
+.zeile .inhalt {
+	flex: 1;
+	min-width: 0;
+}
+
+.zeile > .haupt {
+	flex: 1;
+	min-width: 0;
+}
+
+.zeile .haupt {
+	font-size: var(--koerper);
+	overflow-wrap: anywhere;
+}
+
+.zeile .neben {
+	font-size: var(--unterzeile);
+	color: var(--text-zweit);
+	overflow-wrap: anywhere;
+}
+
+.zeile .wert {
+	color: var(--text-zweit);
+	font-size: var(--koerper);
+	text-align: right;
+	flex: none;
+	max-width: 60%;
+	overflow-wrap: anywhere;
+}
+
+.zeile .winkel {
+	color: var(--text-dritt);
+	flex: none;
+}
+
+/* Knopf in einer Liste, mittig (Abmelden, Probe). */
+.zeile.knopf {
+	justify-content: center;
+	color: var(--akzent);
+	cursor: pointer;
+}
+
+.zeile.knopf.zerstoerend {
+	color: var(--zerstoerend);
+}
+
+.zeile.knopf:disabled {
+	color: var(--ruhend-inhalt);
+}
+
+/* Hinweisband oben (Alertmanager nicht erreichbar, kein Gerät). */
+.band {
+	display: flex;
+	gap: var(--raum-3);
+	align-items: flex-start;
+	padding: var(--raum-3) var(--raum-4);
+	margin: 0 0 var(--raum-5);
+	border-radius: var(--radius);
+	background: var(--flaeche);
+	font-size: var(--unterzeile);
+	color: var(--text);
+}
+
+.band.warnung {
+	background: var(--schwere-warnung-leise);
+}
+
+.band.kritisch {
+	background: var(--schwere-kritisch-leise);
+}
+
+.band a {
+	font-weight: 600;
+}
+
+/* Segmentierte Steuerung (segmented-controls.md). */
+.segmente {
+	display: flex;
+	padding: 2px;
+	border-radius: 9px;
+	background: var(--ruhend);
+	margin: 0 0 var(--raum-5);
+}
+
+.segmente > * {
+	flex: 1;
+	min-width: 0;
+	min-height: 32px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+	border: 0;
+	background: none;
+	color: var(--text);
+	font-size: var(--hinweis);
+	font-weight: 500;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.segmente > [aria-current='page'],
+.segmente > [aria-pressed='true'] {
+	background: var(--flaeche-hoch);
+	box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+	font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+	.segmente > [aria-current='page'],
+	.segmente > [aria-pressed='true'] {
+		background: #636366;
+	}
+}
+
+/* --- Bewegung --------------------------------------------------------- */
+
+/* Solange das Einstellungsblatt offen ist, steht die Seite darunter still. */
+html.blatt-offen,
+html.blatt-offen body,
+html.einstellungen-offen,
+html.einstellungen-offen body {
+	overflow: hidden;
+}
+
+/* Schieben wie in einer iOS-Navigation (lib/uebergang.ts). Die Tab-Kapsel
+   bleibt stehen (eigener Name), nur die Seite bewegt sich. Ohne View
+   Transitions oder bei reduzierter Bewegung greift nichts davon. */
+.kapsel {
+	view-transition-name: kapsel;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	html[data-richtung]::view-transition-old(root),
+	html[data-richtung]::view-transition-new(root) {
+		animation-duration: 0.38s;
+		animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1);
+		animation-fill-mode: both;
+		mix-blend-mode: normal;
+	}
+
+	html[data-richtung='vor']::view-transition-old(root) {
+		animation-name: seite-weicht;
+	}
+	html[data-richtung='vor']::view-transition-new(root) {
+		animation-name: seite-kommt;
+	}
+	html[data-richtung='zurueck']::view-transition-old(root) {
+		animation-name: seite-geht;
+		z-index: 1;
+	}
+	html[data-richtung='zurueck']::view-transition-new(root) {
+		animation-name: seite-kehrt-wieder;
+	}
+}
+
+@keyframes seite-weicht {
+	to {
+		transform: translateX(-30%);
+		filter: brightness(0.92);
+	}
+}
+@keyframes seite-kommt {
+	from {
+		transform: translateX(100%);
+	}
+}
+@keyframes seite-geht {
+	to {
+		transform: translateX(100%);
+	}
+}
+@keyframes seite-kehrt-wieder {
+	from {
+		transform: translateX(-30%);
+		filter: brightness(0.92);
+	}
+}

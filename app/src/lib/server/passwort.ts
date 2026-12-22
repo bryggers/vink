@@ -1,0 +1,188 @@
+/**
+ * Lokale Konten: Passwörter mit Argon2id und eine Bremse gegen Raten.
+ *
+ * - Argon2id mit den Mindestwerten von OWASP (19 MiB, zwei Durchläufe,
+ *   ein Faden), 16 Byte Zufallssalz, gespeichert im PHC-Format
+ *   (`$argon2id$v=19$m=19456,t=2,p=1$…`). Steigen die Werte später, gelten
+ *   alte Hashes weiter; die Parameter stehen in jedem Hash.
+ * - Ein unbekannter Name kostet so viel Zeit wie ein falsches Passwort
+ *   (Vergleich gegen einen festen Hash), sonst verriete die Antwortzeit,
+ *   welche Namen es gibt.
+ * - Fehlversuche zählt der Server im Speicher, je Benutzername und je
+ *   Adresse. Nach fünf (je Adresse zwanzig) ist 15 Minuten Pause, jede
+ *   weitere Sperre dauert doppelt so lang. Ein Neustart setzt das zurück;
+ *   für einen Haushalt oder ein kleines Team genügt das.
+ */
+import { randomBytes } from 'node:crypto';
+import { argon2Verify, argon2id } from 'hash-wasm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { db } from './db';
+import { benutzer, type Benutzer } from './db/schema';
+
+export const MINDESTLAENGE = 10;
+/** Mehr nimmt Argon2 zwar an, aber niemand tippt das; schützt vor Riesenanfragen. */
+export const HOECHSTLAENGE = 1024;
+
+export async function passwort_hashen(passwort: string): Promise<string> {
+	return argon2id({
+		password: passwort.normalize('NFC'),
+		salt: randomBytes(16),
+		parallelism: 1,
+		iterations: 2,
+		memorySize: 19456,
+		hashLength: 32,
+		outputType: 'encoded'
+	});
+}
+
+export async function passwort_pruefen(passwort: string, hash: string): Promise<boolean> {
+	try {
+		return await argon2Verify({ password: passwort.normalize('NFC'), hash });
+	} catch {
+		return false;
+	}
+}
+
+/** Was an einem neuen Passwort nicht passt, sonst `null`. */
+export function passwort_mangel(passwort: string): string | null {
+	if (passwort.length < MINDESTLAENGE) return `Das Passwort braucht mindestens ${MINDESTLAENGE} Zeichen.`;
+	if (passwort.length > HOECHSTLAENGE) return 'Das Passwort ist zu lang.';
+	return null;
+}
+
+let blindhash: Promise<string> | undefined;
+/** Fester Hash für unbekannte Namen, einmal je Prozess erzeugt. */
+const blind = () => (blindhash ??= passwort_hashen(randomBytes(18).toString('base64')));
+
+/* ------------------------------------------------------------------ */
+/* Bremse                                                              */
+/* ------------------------------------------------------------------ */
+
+type Zaehler = { fehl: number; gesperrt_bis: number; stufe: number; zuletzt: number };
+
+export const SPERRE_MS = 15 * 60 * 1000;
+const GRENZE_NAME = 5;
+const GRENZE_ADRESSE = 20;
+/** So lange ohne Fehlversuch, dann ist alles vergessen. */
+const VERGESSEN_MS = 24 * 60 * 60 * 1000;
+
+const zaehler = new Map<string, Zaehler>();
+
+/** Nach einem neu gesetzten Passwort gilt keine Sperre mehr für den Namen. */
+export function bremse_freigeben(name: string) {
+	zaehler.delete(`name:${name.trim().toLowerCase()}`);
+}
+
+/** Für Tests. */
+export function bremse_zuruecksetzen() {
+	zaehler.clear();
+}
+
+function holen(schluessel: string, jetzt: number): Zaehler {
+	let z = zaehler.get(schluessel);
+	if (z && jetzt - z.zuletzt > VERGESSEN_MS && z.gesperrt_bis < jetzt) {
+		zaehler.delete(schluessel);
+		z = undefined;
+	}
+	if (!z) {
+		z = { fehl: 0, gesperrt_bis: 0, stufe: 0, zuletzt: jetzt };
+		zaehler.set(schluessel, z);
+	}
+	return z;
+}
+
+function fehlversuch(schluessel: string, grenze: number, jetzt: number) {
+	const z = holen(schluessel, jetzt);
+	z.zuletzt = jetzt;
+	z.fehl++;
+	if (z.fehl >= grenze) {
+		z.gesperrt_bis = jetzt + SPERRE_MS * 2 ** z.stufe;
+		z.stufe = Math.min(z.stufe + 1, 6);
+		z.fehl = 0;
+	}
+}
+
+/** Millisekunden, die die Sperre noch dauert, oder 0. */
+function gesperrt(schluessel: string, jetzt: number): number {
+	const z = zaehler.get(schluessel);
+	return z && z.gesperrt_bis > jetzt ? z.gesperrt_bis - jetzt : 0;
+}
+
+/** "einer Minute", "15 Minuten", "2 Stunden" – für „Bitte in … noch einmal versuchen“. */
+export function wartezeit_text(ms: number): string {
+	const min = Math.ceil(ms / 60_000);
+	if (min < 90) return min === 1 ? 'einer Minute' : `${min} Minuten`;
+	return `${Math.round(min / 60)} Stunden`;
+}
+
+export type AnmeldeErgebnis =
+	| { ok: true; benutzer: Benutzer }
+	| { ok: false; grund: 'falsch' }
+	| { ok: false; grund: 'gesperrt'; warten_ms: number };
+
+/**
+ * Benutzername und Passwort prüfen. Gesperrt wird vor dem Hash, damit
+ * eine Sperre nicht auch noch Rechenzeit kostet.
+ */
+export async function lokal_anmelden(
+	name: string,
+	passwort: string,
+	adresse: string,
+	jetzt = Date.now()
+): Promise<AnmeldeErgebnis> {
+	const n = name.trim().toLowerCase();
+	const k_name = `name:${n}`;
+	const k_adresse = `adresse:${adresse}`;
+	const warten = Math.max(gesperrt(k_name, jetzt), gesperrt(k_adresse, jetzt));
+	if (warten > 0) return { ok: false, grund: 'gesperrt', warten_ms: warten };
+
+	const [b] =
+		n && passwort.length <= HOECHSTLAENGE
+			? await db
+					.select()
+					.from(benutzer)
+					.where(
+						and(
+							sql`lower(${benutzer.benutzername}) = ${n}`,
+							isNotNull(benutzer.passwortHash),
+							// Entfernt: wie ein unbekannter Name.
+							isNull(benutzer.entferntAm)
+						)
+					)
+					.limit(1)
+			: [];
+	const stimmt = await passwort_pruefen(passwort.slice(0, HOECHSTLAENGE), b?.passwortHash ?? (await blind()));
+
+	if (!b || !stimmt) {
+		fehlversuch(k_name, GRENZE_NAME, jetzt);
+		fehlversuch(k_adresse, GRENZE_ADRESSE, jetzt);
+		const jetzt_gesperrt = Math.max(gesperrt(k_name, jetzt), gesperrt(k_adresse, jetzt));
+		return jetzt_gesperrt > 0
+			? { ok: false, grund: 'gesperrt', warten_ms: jetzt_gesperrt }
+			: { ok: false, grund: 'falsch' };
+	}
+	zaehler.delete(k_name);
+	await db.update(benutzer).set({ zuletztGesehenAm: new Date(jetzt) }).where(eq(benutzer.id, b.id));
+	return { ok: true, benutzer: b };
+}
+
+/** Benutzernamen lokaler Konten: Buchstaben, Ziffern, Punkt, Strich. */
+export function benutzername_mangel(name: string): string | null {
+	if (!/^[\p{L}\p{N}._-]{2,40}$/u.test(name)) {
+		return 'Der Benutzername braucht 2 bis 40 Zeichen: Buchstaben, Ziffern, Punkt, Binde- oder Unterstrich.';
+	}
+	return null;
+}
+
+/** Ist der Name schon von einem lokalen Konto belegt? */
+export async function benutzername_vergeben(
+	name: string,
+	verbindung: Pick<typeof db, 'select'> = db
+): Promise<boolean> {
+	const [b] = await verbindung
+		.select({ id: benutzer.id })
+		.from(benutzer)
+		.where(and(sql`lower(${benutzer.benutzername}) = ${name.toLowerCase()}`, isNotNull(benutzer.passwortHash)))
+		.limit(1);
+	return !!b;
+}

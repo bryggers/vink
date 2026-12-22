@@ -1,0 +1,273 @@
+<script lang="ts">
+	/**
+	 * Eine Seite mit großem Titel (navigation-bars.md › Large titles) und
+	 * einer Leiste darüber: links „‹ …“ auf Unterseiten, rechts Knöpfe
+	 * (Profilbild, Teilen).
+	 *
+	 * Die Leiste klebt oben (toolbars.md, großer Titel;
+	 * status-bars.md: Inhalt unter der Statusleiste gehört hinter
+	 * einen unscharfen Rand). Läuft Inhalt darunter, bekommt sie den Grund
+	 * `.leisten-grund` (app.css). Ist der große Titel darunter
+	 * verschwunden, steht er klein in der Mitte. Passt er nicht zwischen
+	 * die Knöpfe, füllt er die Lücke und wird gekürzt (`anordnen()`).
+	 * Seiten, die ihren Titel selbst setzen (Alarm, Regel), geben
+	 * keinen `titel`; dann gilt die erste Überschrift `h1` der Seite.
+	 */
+	import type { Snippet } from 'svelte';
+	import { onMount } from 'svelte';
+	import Symbol from './Symbol.svelte';
+	import { verlauf } from '#lib/verlauf.svelte';
+	import { zurueck_per_knopf } from '#lib/uebergang';
+
+	let {
+		titel,
+		zurueck,
+		rechts,
+		children
+	}: {
+		titel?: string;
+		zurueck?: { href: string; text: string };
+		rechts?: Snippet;
+		children: Snippet;
+	} = $props();
+
+	/** Kam man von genau dort? Dann zurück im Verlauf: Liste bleibt, wo sie war. */
+	function zurueck_tippen(e: MouseEvent) {
+		if (!zurueck || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+		const davor = verlauf.davor?.split('?')[0];
+		if (davor !== zurueck.href.split('?')[0]) return;
+		e.preventDefault();
+		zurueck_per_knopf();
+		history.back();
+	}
+
+	const mit_leiste = $derived(!!(titel || zurueck || rechts));
+
+	let haupt: HTMLElement | undefined = $state();
+	let leiste: HTMLElement | undefined = $state();
+	let links_el: HTMLElement | undefined = $state();
+	let rechts_el: HTMLElement | undefined = $state();
+	let klein: HTMLElement | undefined = $state();
+
+	/** Der Text der schmalen Leiste: `titel` oder die erste Überschrift der Seite. */
+	let kurztitel = $state('');
+	let kompakt = $state(false);
+	let gescrollt = $state(false);
+
+	onMount(() => {
+		if (!mit_leiste) return;
+		let rahmen = 0;
+		const messen = () => {
+			rahmen = 0;
+			const h1 = haupt?.querySelector<HTMLElement>('h1');
+			kurztitel = titel ?? h1?.textContent?.trim() ?? '';
+			const grenze = leiste?.getBoundingClientRect().bottom ?? 0;
+			kompakt = !!h1 && h1.getBoundingClientRect().bottom <= grenze + 2;
+			gescrollt = window.scrollY > 1;
+		};
+		const pruefen = () => {
+			if (!rahmen) rahmen = requestAnimationFrame(messen);
+		};
+		messen();
+		window.addEventListener('scroll', pruefen, { passive: true });
+		window.addEventListener('resize', pruefen);
+		// Inhalt, der nachkommt (gestreamte Daten, ein anderer Alarm), ändert den Titel.
+		const beobachter = new MutationObserver(pruefen);
+		if (haupt) beobachter.observe(haupt, { childList: true, subtree: true, characterData: true });
+		return () => {
+			window.removeEventListener('scroll', pruefen);
+			window.removeEventListener('resize', pruefen);
+			beobachter.disconnect();
+			cancelAnimationFrame(rahmen);
+		};
+	});
+
+	/*
+	 * Der kleine Titel steht mittig, solange er zwischen die Knöpfe passt.
+	 * Sonst füllt er die Lücke zwischen links und rechts und wird dort
+	 * gekürzt, statt in „‹ Speicher“ zu laufen.
+	 */
+	const ABSTAND = 8;
+	let luecke: { l: number; r: number } | null = $state(null);
+	function anordnen() {
+		if (!leiste || !klein) return;
+		const l = links_el?.offsetWidth ?? 0;
+		const r = rechts_el?.offsetWidth ?? 0;
+		const frei_mittig = leiste.clientWidth - 2 * (Math.max(l, r) + ABSTAND);
+		luecke = klein.scrollWidth <= frei_mittig ? null : { l: l + ABSTAND, r: r + ABSTAND };
+	}
+	onMount(() => {
+		if (!leiste) return;
+		const beobachter = new ResizeObserver(anordnen);
+		for (const el of [leiste, links_el, rechts_el]) if (el) beobachter.observe(el);
+		return () => beobachter.disconnect();
+	});
+	$effect(() => {
+		void kurztitel;
+		luecke = null;
+		const bild = requestAnimationFrame(anordnen);
+		return () => cancelAnimationFrame(bild);
+	});
+</script>
+
+<main bind:this={haupt}>
+	{#if mit_leiste}
+		<div class="leiste" class:gescrollt bind:this={leiste}>
+			<span class="leisten-grund"></span>
+			<!-- Nur fürs Auge; vorgelesen wird der große Titel. -->
+			<span
+				class="klein"
+				class:sichtbar={kompakt}
+				class:zwischen={luecke !== null}
+				style:--l={luecke ? `${luecke.l}px` : null}
+				style:--r={luecke ? `${luecke.r}px` : null}
+				bind:this={klein}
+				aria-hidden="true">{kurztitel}</span
+			>
+			{#if zurueck}
+				<a class="zurueck" href={zurueck.href} onclick={zurueck_tippen} bind:this={links_el}>
+					<Symbol name="winkel-links" groesse="1.3em" />
+					<span class="wohin">{zurueck.text}</span>
+				</a>
+			{:else}
+				<span></span>
+			{/if}
+			<div class="rechts" bind:this={rechts_el}>{#if rechts}{@render rechts()}{/if}</div>
+		</div>
+	{/if}
+	{#if titel}<h1>{titel}</h1>{/if}
+	{@render children()}
+</main>
+
+<style>
+	main {
+		max-width: 720px;
+		margin: 0 auto;
+		padding: var(--rand-oben) var(--seitenrand)
+			calc(var(--kapsel-hoehe) + var(--kapsel-unten) + var(--raum-6));
+		min-height: 100dvh;
+		display: flex;
+		flex-direction: column;
+	}
+
+	/*
+	 * Klebt oben. Sie beginnt am oberen Rand der Seite; der Innenabstand
+	 * der Seite wird zu ihrem eigenen, so steht alles wie vorher. In Ruhe
+	 * sind nur die Knöpfe zu sehen.
+	 */
+	.leiste {
+		--oben: var(--rand-oben);
+		position: sticky;
+		top: 0;
+		z-index: 18;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--raum-2);
+		min-height: calc(var(--oben) + var(--treffflaeche));
+		margin: calc(-1 * var(--oben)) calc(-1 * var(--raum-2)) 0;
+		padding: var(--oben) var(--raum-2) 0;
+	}
+
+	.leiste > :not(.leisten-grund) {
+		position: relative;
+	}
+
+	.leiste .leisten-grund {
+		opacity: 0;
+		transition: opacity 0.15s ease-out;
+	}
+
+	.leiste.gescrollt .leisten-grund {
+		opacity: 1;
+	}
+
+	.klein {
+		position: absolute !important;
+		left: 50%;
+		bottom: 0;
+		max-width: 60%;
+		transform: translate(-50%, 4px);
+		line-height: var(--treffflaeche);
+		font-size: var(--koerper);
+		font-weight: 600;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		opacity: 0;
+		pointer-events: none;
+		transition:
+			opacity 0.15s ease-out,
+			transform 0.15s ease-out;
+	}
+
+	.klein.sichtbar {
+		opacity: 1;
+		transform: translate(-50%, 0);
+	}
+
+	.klein.zwischen {
+		left: var(--l);
+		right: var(--r);
+		max-width: none;
+		text-align: center;
+		transform: translateY(4px);
+	}
+
+	.klein.zwischen.sichtbar {
+		transform: none;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.leiste .leisten-grund,
+		.klein {
+			transition: none;
+		}
+	}
+
+	.zurueck {
+		-webkit-tap-highlight-color: transparent;
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 60%;
+		min-height: var(--treffflaeche);
+		padding: 0 var(--raum-2) 0 0;
+		color: var(--akzent);
+		text-decoration: none;
+		font-size: var(--koerper);
+	}
+
+	.wohin {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.zurueck:active {
+		opacity: 0.55;
+	}
+
+	.rechts {
+		display: flex;
+		flex: 0 0 auto;
+		gap: var(--raum-2);
+	}
+
+	h1 {
+		font-size: var(--gross-titel);
+		font-weight: 700;
+		letter-spacing: 0.01em;
+		line-height: 1.2;
+		margin: var(--raum-1) 0 var(--raum-4);
+	}
+
+	/* iPad und Mac: Seitenleiste links, unten schwebt nichts. */
+	@media (min-width: 768px) and (min-height: 500px) {
+		main {
+			padding-bottom: var(--raum-7);
+		}
+	}
+</style>

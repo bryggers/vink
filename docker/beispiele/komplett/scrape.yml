@@ -1,0 +1,10 @@
+# Wen VictoriaMetrics nach Messwerten fragt (Format wie bei Prometheus).
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  - job_name: node
+    static_configs:
+      # Weitere Rechner: dort node_exporter starten und hier eintragen.
+      - targets: ['node-exporter:9100']
+        labels: { host: dieser-rechner }

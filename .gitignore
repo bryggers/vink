@@ -1,0 +1,16 @@
+# Persönliches für Claude: kann Tokens und Adressen enthalten
+.claude/settings.local.json
+CLAUDE.local.md
+
+.DS_Store
+
+# Geheimnisse und Daten einer Instanz
+.env
+/docker/**/geheim/
+/docker/**/postgres/
+/docker/**/ts-state/
+/docker/**/backup/
+/docker/**/serve.json
+
+# Sicherungen bleiben lokal
+*.bak-*

@@ -1,0 +1,39 @@
+# Vink selbst überwachen. Die Zahlen schreibt Vink jede Minute an
+# METRIK_URL; wer /metrics abfragt, nimmt dieselben Regeln (dann statt
+# der ersten besser `up{job="vink"} == 0`).
+#
+# Diese Alarme am besten nicht nur an Vink schicken: Eine App, die nicht
+# läuft, kann das nicht melden. Siehe alertmanager.yml.
+groups:
+  - name: vink
+    rules:
+      - alert: VinkMeldetKeineZahlen
+        expr: absent_over_time(vink_metriken_zeitstempel[15m])
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Vink meldet keine Zahlen mehr
+          description: Seit 15 Minuten kein Lebenszeichen. Alarme kommen eventuell nicht aufs Handy.
+
+      - alert: VinkOhneAlertmanager
+        expr: last_over_time(vink_abgleich_ok[5m]) == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Vink erreicht Alertmanager nicht
+          description: Neue Alarme kommen weiter an, aber die Liste und das Stummschalten stimmen nicht mehr.
+
+      - alert: VinkErsatzwegGestoert
+        expr: increase(vink_ersatz_fehler_total[15m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: Alarm nirgends zugestellt
+          description: Weder ein Gerät noch der Ersatzweg hat den letzten Alarm angenommen.
+
+      - alert: VinkOhneGeraet
+        expr: last_over_time(vink_geraete[5m]) == 0
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: Kein Gerät für Mitteilungen angemeldet
+          description: Vink zeigt Alarme an, meldet sie aber niemandem.

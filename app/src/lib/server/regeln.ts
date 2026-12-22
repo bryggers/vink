@@ -1,0 +1,135 @@
+/**
+ * Alarmregeln mit Zustand aus vmalert oder Prometheus, für den Bereich
+ * „Regeln“, die Wartung und den Weg vom Alarm zur Regel.
+ *
+ * Der Zustand muss frisch sein: „bahnt sich an“ kommt nie bei
+ * Alertmanager an, nur die Quelle weiß es. Darum nur zehn Sekunden
+ * Zwischenspeicher – genug, damit Liste, Bereich und Detail beim
+ * Durchtippen nicht dreimal fragen.
+ */
+import { NIE_STUMM_GRUPPEN } from '#lib/bereiche';
+import { regeln_lesen, type Regel, type RegelKurz, type Regelwerk } from '#lib/regeln';
+import { json_abrufen } from './abruf';
+import { laufende, passt, type Stummschaltung } from './stummschaltungen';
+import { bei_wechsel, zugang, type Zugang } from './verbindungen';
+
+export type { Regel } from '#lib/regeln';
+
+const FRISCH_MS = 10_000;
+let speicher: { am: number; werk: Regelwerk } | null = null;
+bei_wechsel(() => (speicher = null));
+
+/** Ohne eigene Verbindung liest Vink die Regeln dort, wo auch die Messwerte liegen. */
+const regeln_zugang = async (): Promise<Zugang | null> => (await zugang('regeln')) ?? (await zugang('messwerte'));
+
+export const regeln_verbunden = async () => (await regeln_zugang()) !== null;
+
+/** Regelwerk mit Zustand. Wirft, wenn die Quelle fehlt oder nicht antwortet. */
+export async function regelwerk(hoechstens_alt = FRISCH_MS): Promise<Regelwerk> {
+	const z = await regeln_zugang();
+	if (!z) throw new Error('Keine Quelle für Regeln verbunden.');
+	if (speicher && Date.now() - speicher.am < hoechstens_alt) return speicher.werk;
+	const werk = regeln_lesen(await json_abrufen(z, '/api/v1/rules'));
+	speicher = { am: Date.now(), werk };
+	return werk;
+}
+
+export const LEERES_WERK: Regelwerk = { art: 'prometheus', regeln: [] };
+
+/** Dasselbe, aber leer statt Fehler, wo die Regeln nur helfen. */
+export async function regelwerk_wenn_da(hoechstens_alt = 60_000): Promise<Regelwerk> {
+	try {
+		return (await regeln_verbunden()) ? await regelwerk(hoechstens_alt) : LEERES_WERK;
+	} catch {
+		return speicher?.werk ?? LEERES_WERK;
+	}
+}
+
+/** Wie die Quelle in Sätzen heißt. */
+export const quelle_name = (art: Regelwerk['art']) => (art === 'vmalert' ? 'vmalert' : 'Prometheus');
+
+/**
+ * Die Labels, die jeder Alarm dieser Regel sicher trägt. Eine
+ * Stummschaltung, die darauf passt, trifft die ganze Regel.
+ */
+export function regel_labels(r: Pick<Regel, 'name' | 'gruppe' | 'labels'>, art: Regelwerk['art']): Record<string, string> {
+	const fest = Object.fromEntries(Object.entries(r.labels).filter(([, v]) => !v.includes('{{')));
+	return { ...fest, alertname: r.name, ...(art === 'vmalert' ? { alertgroup: r.gruppe } : {}) };
+}
+
+/** Die Abgleicher, die genau diese Regel stumm schalten. */
+export function regel_abgleicher(r: Regel, werk: Regelwerk) {
+	const l = regel_labels(r, werk.art);
+	const doppelt = werk.regeln.some((x) => x !== r && x.name === r.name && x.gruppe === r.gruppe && x.labels.severity !== r.labels.severity);
+	return [
+		{ name: 'alertname', value: l.alertname, isRegex: false },
+		// Gleichnamige Regeln anderer Gruppen bleiben laut, wo sich das unterscheiden lässt.
+		...(l.alertgroup ? [{ name: 'alertgroup', value: l.alertgroup, isRegex: false }] : []),
+		// Dieselbe Regel in zwei Stufen: nur diese Stufe.
+		...(doppelt && l.severity ? [{ name: 'severity', value: l.severity, isRegex: false }] : [])
+	];
+}
+
+/** Die Regeln über Vink selbst bleiben immer laut. */
+export const stummbar = (r: Pick<Regel, 'gruppe'>) => !NIE_STUMM_GRUPPEN.has(r.gruppe);
+
+/** Laufende Stummschaltungen; `null`, wenn sie sich nicht lesen lassen. */
+export const laufende_wenn_da = () => laufende().catch(() => null);
+
+/** Die laufenden Stummschaltungen, die die ganze Regel treffen. */
+export function stumm_fuer(r: Regel, art: Regelwerk['art'], laufend: Stummschaltung[] | null): Stummschaltung[] {
+	const l = regel_labels(r, art);
+	return (laufend ?? []).filter((s) => passt(s.matchers, l));
+}
+
+/** Für Listen: ohne Ausdruck, Vorlagen und einzelne Alarme. */
+export function kurz(r: Regel, art: Regelwerk['art'], laufend: Stummschaltung[] | null = null): RegelKurz {
+	const stumm = stumm_fuer(r, art, laufend);
+	return {
+		stumm_bis: stumm.length ? stumm.map((s) => s.endsAt).sort().at(-1)! : null,
+		gruppe: r.gruppe,
+		name: r.name,
+		nr: r.nr,
+		titel: r.titel,
+		schwere: r.schwere,
+		zustand: r.zustand,
+		feuernd: r.feuernd,
+		anstehend: r.anstehend,
+		wartezeit: r.wartezeit,
+		seit: r.seit,
+		fehler: r.fehler
+	};
+}
+
+/* ------------------------------------------------------------------ */
+/* Links in die Oberfläche der Quelle                                   */
+/* ------------------------------------------------------------------ */
+
+/** Link auf die Regel dort, wenn eine Adresse für den Browser bekannt ist. */
+export async function regel_link(r: Regel, art: Regelwerk['art']): Promise<string | null> {
+	const basis = (await regeln_zugang())?.link;
+	if (!basis) return null;
+	return art === 'vmalert'
+		? `${basis}/vmalert/rule?group_id=${encodeURIComponent(r.gruppe_id)}&rule_id=${encodeURIComponent(r.id)}`
+		: `${basis}/graph?g0.expr=${encodeURIComponent(r.ausdruck)}&g0.tab=0`;
+}
+
+/**
+ * Link zur Quelle eines Alarms (`generatorURL`). Oft steht dort nur der
+ * Name des Containers, den kein Handy auflöst. Mit bekannter Adresse
+ * tauscht Vink den Host aus, sonst zeigt es den Link nur, wenn der Host
+ * wie eine erreichbare Adresse aussieht (mit Punkt).
+ */
+export async function quelle_link(quelle: string | null, absender: string): Promise<string | null> {
+	if (!quelle) return null;
+	let u: URL;
+	try {
+		u = new URL(quelle);
+	} catch {
+		return null;
+	}
+	if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+	const basis = absender === 'alertmanager' ? (await regeln_zugang())?.link : null;
+	if (basis) return `${basis}${u.pathname}${u.search}`;
+	return u.hostname.includes('.') ? u.href : null;
+}

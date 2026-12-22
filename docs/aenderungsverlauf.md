@@ -1,0 +1,37 @@
+# Änderungsverlauf
+
+Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
+
+## 0.2.0 (2026-12-22)
+
+Die erste Fassung für andere. Vorher lief Vink nur in einem Haushalt.
+
+- **Lokale Konten:** Anmeldung mit Benutzername und Passwort, erstes Konto beim ersten Öffnen, weitere Personen per Einladungslink, Link zum neuen Passwort. OpenID Connect geht weiter, allein oder daneben, mit Regeln, wer ein Konto bekommt.
+- **Quellen in der App verbinden** (Einstellungen › Quellen): Alertmanager, Regeln aus vmalert oder Prometheus, Messwerte, Ersatzweg. Vink prüft beim Verbinden, ob dort das Richtige antwortet. Alles ist freiwillig.
+- **Grafana** als Absender, über einen Contact Point „Webhook“.
+- **Eigene Apps und Skripte** melden ihren Stand mit `PUT /api/v1/alarme`; lesen geht mit `GET /api/v1/alarme` und `GET /api/v1/info` ([api.md](api.md)).
+- **Schlüssel** für Absender und Programme (Einstellungen › Schlüssel), mit dem fertigen Eintrag zum Kopieren.
+- **Stummschalten ohne Alertmanager:** Ist keiner verbunden, führt Vink die Schaltungen selbst.
+- **Eigene Bereiche** (Einstellungen › Bereiche) statt fest eingebauter. Ohne eigene ist jede Regelgruppe ein Bereich.
+- **`/metrics`** für Prometheus, zusätzlich zum Schicken an `METRIK_URL`.
+- Docker-Compose-Datei, die ohne Vorbereitung startet, und Beispiele mit Tailscale und mit kompletter Überwachung.
+
+**Beim Update von 0.1:** Die Migration benennt `benutzer.authentik_sub` in
+`oidc_sub` um und läuft von selbst. Umbenannte Variablen:
+
+| Alt | Neu |
+|---|---|
+| `VMALERT_URL` | `REGELN_URL` |
+| `VMALERT_OEFFENTLICH` | `REGELN_OEFFENTLICH` |
+| `VM_URL` | `MESSWERTE_URL` |
+| `HA_ERSATZ_URL` | `ERSATZ_URL`, dazu `ERSATZ_NAME` |
+
+Neue Konten über OIDC brauchen jetzt eine Einladung; wie bisher geht es mit
+`OIDC_ANMELDUNG=alle`. Die Bereiche einmal unter Einstellungen › Bereiche
+anlegen.
+
+## 0.1.0 (2026-12-18)
+
+Die erste Fassung für den eigenen Haushalt: Alarme aus Alertmanager per Web
+Push, Ansicht, Verlauf, Stummschalten, geplante Wartung, Regeln aus vmalert,
+Verlaufskurve, „Schwelle ausprobieren“ und Nachtruhe.

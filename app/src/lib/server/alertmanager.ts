@@ -1,0 +1,54 @@
+/**
+ * Die API von Alertmanager (v2): aktive Alarme lesen, Stummschaltungen
+ * lesen, anlegen und aufheben.
+ */
+import type { Abgleicher } from '#lib/wartung';
+import { json_abrufen } from './abruf';
+import { zugang } from './verbindungen';
+
+export type AmAktiv = {
+	fingerprint: string;
+	labels: Record<string, string>;
+	annotations: Record<string, string>;
+	startsAt: string;
+	endsAt: string;
+	updatedAt: string;
+	generatorURL?: string;
+	status: { state: 'active' | 'suppressed' | 'unprocessed'; silencedBy: string[]; inhibitedBy: string[] };
+};
+
+export type Stummschaltung = {
+	id: string;
+	matchers: Abgleicher[];
+	startsAt: string;
+	endsAt: string;
+	updatedAt: string;
+	createdBy: string;
+	comment: string;
+	status: { state: 'active' | 'pending' | 'expired' };
+};
+
+export async function am_verbunden(): Promise<boolean> {
+	return (await zugang('alertmanager')) !== null;
+}
+
+async function holen<T>(pfad: string, init?: { method: string; body?: string }): Promise<T> {
+	const z = await zugang('alertmanager');
+	if (!z) throw new Error('Alertmanager ist nicht verbunden.');
+	return json_abrufen<T>(z, `/api/v2${pfad}`, { ...init, headers: { 'content-type': 'application/json' } });
+}
+
+/** Alle Alarme, die Alertmanager gerade kennt, auch stummgeschaltete. */
+export const aktive_alarme = () => holen<AmAktiv[]>('/alerts?active=true&silenced=true&inhibited=true&unprocessed=true');
+
+/** Ablage für Stummschaltungen, solange Alertmanager verbunden ist (stummschaltungen.ts). */
+export const am_ablage = {
+	liste: () => holen<Stummschaltung[]>('/silences'),
+	eine: (id: string) => holen<Stummschaltung>(`/silence/${id}`),
+	/** Mit `id` ändert Alertmanager die alte, notfalls als neue mit neuer Kennung. */
+	sichern: async (s: { id?: string; matchers: Abgleicher[]; startsAt: string; endsAt: string; createdBy: string; comment: string }) =>
+		(await holen<{ silenceID: string }>('/silences', { method: 'POST', body: JSON.stringify(s) })).silenceID,
+	aufheben: async (id: string) => {
+		await holen<void>(`/silence/${id}`, { method: 'DELETE' });
+	}
+};

@@ -1,0 +1,31 @@
+# Alertmanager bündelt, was vmalert meldet, und schickt es an Vink.
+route:
+  receiver: vink
+  # Ein Alarm auf drei Geräten wird eine Mitteilung.
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  # So oft erinnert er an etwas, das weiter feuert.
+  repeat_interval: 12h
+  # Fällt Vink selbst aus, kann es das nicht melden. Mit einem zweiten
+  # Empfänger (hier E-Mail) kommen diese Alarme trotzdem an:
+  # routes:
+  #   - matchers: [ 'alertname=~"Vink.+"' ]
+  #     receiver: ersatz
+
+receivers:
+  - name: vink
+    webhook_configs:
+      - url: http://vink:3000/eingang
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /schluessel/eingang
+  # - name: ersatz
+  #   email_configs:
+  #     - to: admin@example.org
+  #       from: alarm@example.org
+  #       smarthost: mail.example.org:587
+  #       auth_username: alarm@example.org
+  #       auth_password: ...

@@ -1,0 +1,47 @@
+# Ein Anfang für die üblichen Sorgen. `summary` wird in Vink der Titel,
+# `description` der Text darunter, `severity` (critical, warning, info)
+# die Farbe und was nachts durchkommt.
+groups:
+  - name: server
+    rules:
+      - alert: ServerWeg
+        expr: up{job="node"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Server antwortet nicht
+          description: '{{ $labels.host }} liefert keine Messwerte mehr.'
+
+      - alert: ArbeitsspeicherKnapp
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Arbeitsspeicher knapp
+          description: '{{ $labels.host }} nutzt {{ $value | printf "%.0f" }} % des Speichers.'
+
+      - alert: LastHoch
+        expr: node_load5 / on (host) group_left () count by (host) (node_cpu_seconds_total{mode="idle"}) > 2
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: Last ist hoch
+          description: '{{ $labels.host }}: {{ $value | printf "%.1f" }} je Kern.'
+
+  - name: speicher
+    rules:
+      - alert: PlatteFastVoll
+        expr: 100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} / node_filesystem_size_bytes) > 85
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Platte fast voll
+          description: '{{ $labels.mountpoint }} auf {{ $labels.host }} ist zu {{ $value | printf "%.0f" }} % voll.'
+
+      - alert: PlatteFastVoll
+        expr: 100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} / node_filesystem_size_bytes) > 95
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Platte fast voll
+          description: '{{ $labels.mountpoint }} auf {{ $labels.host }} ist zu {{ $value | printf "%.0f" }} % voll.'

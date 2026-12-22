@@ -1,0 +1,490 @@
+<script lang="ts">
+	/**
+	 * Ein Alarm: was, seit wann, alle Labels, frühere Male – und
+	 * Stummschalten über Alertmanager, für diesen einen oder für alle
+	 * seiner Art. Kommt man über eine Mitteilung, landet man hier.
+	 */
+	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
+	import Seite from '#lib/components/Seite.svelte';
+	import Symbol from '#lib/components/Symbol.svelte';
+	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
+	import Blatt from '#lib/components/Blatt.svelte';
+	import TageStreifen from '#lib/components/TageStreifen.svelte';
+	import Verlaufskurve from '#lib/components/Verlaufskurve.svelte';
+	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { tick } from '#lib/haptik';
+	import { anmerkung_name, ist_adresse, LEISE_LABELS, ueberschrift, zeile } from '#lib/alarm';
+	import { SCHWERE, schwere } from '#lib/schwere';
+	import { DAUERN } from '#lib/stumm';
+	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
+	import { dauer, tag_ausgeschrieben, uhrzeit, zeitpunkt } from '#lib/zeit';
+
+	let { data, form } = $props();
+	const a = $derived(data.alarm);
+	const feuert = $derived(a.zustand === 'feuert');
+	// Woher: Aktiv, Verlauf oder eine Regel; nur eigene Pfade.
+	const von = $derived.by(() => {
+		const v = page.url.searchParams.get('von') ?? '';
+		return v === '/verlauf' || v.startsWith('/regeln/regel/') ? v : '/aktiv';
+	});
+	const von_text = $derived(von === '/verlauf' ? 'Verlauf' : von.startsWith('/regeln/') ? 'Regel' : 'Aktiv');
+	const regel = $derived(a.regel);
+
+	let blatt_offen = $state(false);
+	let umfang = $state<'dieser' | 'alle'>('dieser');
+	let sendet = $state(false);
+
+	const labels = $derived(Object.entries(a.labels).filter(([k]) => !LEISE_LABELS.has(k)));
+	const weitere = $derived(
+		Object.entries(a.annotationen)
+			.filter(([k, v]) => !['summary', 'description', 'title', 'message'].includes(k) && anmerkung_name(k) && v)
+			.map(([k, v]) => ({ k, name: anmerkung_name(k), v }))
+	);
+	// „Feuert seit“ läuft mit, auch ohne neue Daten.
+	let jetzt = $state(Date.now());
+	$effect(() => {
+		jetzt = new Date(data.jetzt).getTime();
+		const t = setInterval(() => (jetzt = Date.now()), 30_000);
+		return () => clearInterval(t);
+	});
+	const laenge = $derived((a.ende ? new Date(a.ende).getTime() : jetzt) - new Date(a.beginn).getTime());
+	let beenden_fragen = $state(false);
+	let beenden_form: HTMLFormElement | undefined = $state();
+
+	async function kopieren(wert: string) {
+		tick();
+		try {
+			await navigator.clipboard.writeText(wert);
+			hinweis_zeigen({ text: `„${wert.length > 40 ? wert.slice(0, 39) + '…' : wert}“ kopiert` });
+		} catch {
+			hinweis_zeigen({ text: 'Kopieren ging nicht.' });
+		}
+	}
+
+	/** Teilen-Blatt von iOS (Nachricht an jemanden, Notiz); sonst kopieren. */
+	async function teilen() {
+		tick();
+		const text = [
+			`${feuert ? SCHWERE[schwere(a.schwere)].wort : 'Behoben'}: ${ueberschrift(a)}`,
+			zeile(a),
+			`${feuert ? 'Feuert seit' : 'Dauerte'} ${dauer(laenge)} (Beginn ${zeitpunkt(a.beginn, new Date(jetzt))})`
+		].join('\n');
+		const url = `${location.origin}/alarm/${a.id}`;
+		if (navigator.share) {
+			try {
+				await navigator.share({ title: ueberschrift(a), text, url });
+			} catch {
+				/* abgebrochen */
+			}
+			return;
+		}
+		try {
+			await navigator.clipboard.writeText(`${text}\n${url}`);
+			hinweis_zeigen({ text: 'In die Zwischenablage kopiert' });
+		} catch {
+			hinweis_zeigen({ text: 'Kopieren ging nicht.' });
+		}
+	}
+</script>
+
+<svelte:head><title>{ueberschrift(a)} – Vink</title></svelte:head>
+
+<Seite zurueck={{ href: von, text: von_text }}>
+	{#snippet rechts()}
+		<button class="teilen" type="button" onclick={teilen} aria-label="Teilen">
+			<Symbol name="teilen" groesse="1.35em" />
+		</button>
+	{/snippet}
+	<header class="kopf">
+		<SchwereSymbol schwere={feuert ? a.schwere : 'behoben'} groesse="2.6em" />
+		<div>
+			<p class="art">
+				{feuert ? SCHWERE[schwere(a.schwere)].wort : 'Behoben'}{#if a.unterdrueckt}{' · stumm'}{/if}
+			</p>
+			<h1>{ueberschrift(a)}</h1>
+		</div>
+	</header>
+
+	<p class="beschreibung">{zeile(a)}</p>
+
+	{#if form?.fehler}
+		<div class="band kritisch" role="alert">
+			<SchwereSymbol schwere="critical" groesse="1.3em" />
+			<p>{form.fehler}</p>
+		</div>
+	{/if}
+
+	{#if (regel && von !== regel) || a.quelle}
+		<p class="verweise">
+			{#if regel && von !== regel}
+				<a class="verweis" href={regel}>Zur Regel <Symbol name="winkel-rechts" groesse="0.85em" /></a>
+			{/if}
+			{#if a.quelle}
+				<a class="verweis" href={a.quelle.link} target="_blank" rel="noreferrer">
+					In {a.quelle.name} ansehen <Symbol name="winkel-rechts" groesse="0.85em" />
+				</a>
+			{/if}
+		</p>
+	{/if}
+
+	{#await data.kurve then k}
+		{#if k}
+			<section class="gruppe">
+				<h2>Verlauf</h2>
+				<Verlaufskurve
+					id={a.id}
+					anfang={k}
+					beginn={a.beginn}
+					ende={a.ende}
+					farbe={feuert ? SCHWERE[schwere(a.schwere)].farbe : 'var(--schwere-behoben)'}
+				/>
+				<p class="fuss">
+					Der Messwert der Regel{#if k.schwelle !== null}, gestrichelt ihre Schwelle{/if}. Getönt:
+					{feuert ? 'seit wann der Alarm feuert' : 'solange der Alarm feuerte'}.
+				</p>
+			</section>
+		{/if}
+	{/await}
+
+	<section class="gruppe">
+		<ul class="liste">
+			<li>
+				<div class="zeile">
+					<span class="haupt">{feuert ? 'Feuert seit' : 'Dauerte'}</span>
+					<span class="wert">{dauer(laenge)}</span>
+				</div>
+			</li>
+			<li>
+				<div class="zeile">
+					<span class="haupt">Beginn</span>
+					<span class="wert">{zeitpunkt(a.beginn, new Date(jetzt))}</span>
+				</div>
+			</li>
+			{#if a.ende}
+				<li>
+					<div class="zeile">
+						<span class="haupt">Behoben</span>
+						<span class="wert">{zeitpunkt(a.ende, new Date(jetzt))}</span>
+					</div>
+				</li>
+			{/if}
+			<li>
+				<div class="zeile">
+					<span class="haupt">In 30 Tagen</span>
+					<span class="wert">{data.haeufigkeit}-mal gefeuert</span>
+				</div>
+			</li>
+			{#if data.haeufigkeit > 1}
+				<li>
+					<TageStreifen
+						je_tag={data.je_tag}
+						jetzt={data.jetzt}
+						farbe={feuert ? SCHWERE[schwere(a.schwere)].farbe : 'var(--text-zweit)'}
+						beschriftung="{ueberschrift(a)} in 30 Tagen"
+					/>
+				</li>
+			{/if}
+		</ul>
+	</section>
+
+	{#if feuert}
+		<section class="gruppe">
+			{#if data.stumm === null}
+				<p class="fuss">Alertmanager ist gerade nicht erreichbar, Stummschalten geht nicht.</p>
+			{:else if data.stumm.length > 0}
+				<ul class="liste">
+					{#each data.stumm as s (s.id)}
+						<li>
+							<form method="POST" action="?/aufheben" use:enhance>
+								<input type="hidden" name="id" value={s.id} />
+								<div class="zeile">
+									<span class="symbol-stumm"><Symbol name="stumm" gefuellt groesse="1.4em" /></span>
+									<div class="inhalt">
+										<div class="haupt">Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}</div>
+										<div class="neben">{s.alle ? `Alle ${a.name}` : 'Nur dieser'} · von {s.von}</div>
+									</div>
+									<button class="text-knopf">Aufheben</button>
+								</div>
+							</form>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<ul class="liste">
+					<li>
+						<button class="zeile knopf" type="button" onclick={() => (blatt_offen = true)}>
+							<Symbol name="stumm" groesse="1.2em" /> Stummschalten …
+						</button>
+					</li>
+				</ul>
+				<p class="fuss">Stumm heißt: keine Mitteilung, bis die Zeit um ist. Der Alarm bleibt sichtbar.</p>
+			{/if}
+		</section>
+	{/if}
+
+	{#if a.von_hand}
+		<section class="gruppe">
+			<ul class="liste">
+				<li>
+					<button class="zeile knopf" type="button" onclick={() => (beenden_fragen = true)}>Als behoben eintragen …</button>
+				</li>
+			</ul>
+			<p class="fuss">Sonst endet er, sobald sein Absender Entwarnung schickt.</p>
+		</section>
+		<form method="POST" action="?/beenden" use:enhance bind:this={beenden_form} hidden></form>
+	{/if}
+
+	{#if labels.length > 0}
+		<section class="gruppe">
+			<h2>Labels</h2>
+			<ul class="liste">
+				{#each labels as [k, v] (k)}
+					<li>
+						<button class="zeile knopf label" type="button" onclick={() => kopieren(v)} aria-label="{k}: {v}. Kopieren">
+							<span class="haupt schluessel">{k}</span>
+							<span class="wert">{v}</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
+			<p class="fuss">Tippen kopiert den Wert.</p>
+		</section>
+	{/if}
+
+	{#if weitere.length > 0}
+		<section class="gruppe">
+			<h2>Weitere Angaben</h2>
+			<ul class="liste">
+				{#each weitere as w (w.k)}
+					<li>
+						<div class="zeile">
+							<span class="haupt" class:schluessel={w.name === w.k}>{w.name}</span>
+							<span class="wert">{#if ist_adresse(w.v)}<a href={w.v} target="_blank" rel="noreferrer">Öffnen</a>{:else}{w.v}{/if}</span>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
+	{#if data.frueher.length > 0}
+		<section class="gruppe">
+			<h2>Frühere Male</h2>
+			<ul class="liste">
+				{#each data.frueher as f (f.id)}
+					<li>
+						<a class="zeile" href="/alarm/{f.id}?von={encodeURIComponent(von)}">
+							<div class="inhalt">
+								<div class="haupt">{tag_ausgeschrieben(f.beginn)}</div>
+								<div class="neben">
+									{uhrzeit(f.beginn)}{#if f.ende} · {dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime())}{:else} · feuert{/if}
+								</div>
+							</div>
+							<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
+	<p class="kennung">{a.name} · {a.meldungen}-mal gemeldet</p>
+</Seite>
+
+<Blatt bind:offen={blatt_offen} titel="Wie lange stumm?">
+	<div class="umfang">
+		<div class="segmente" role="group" aria-label="Was stummschalten">
+			<button type="button" aria-pressed={umfang === 'dieser'} onclick={() => (umfang = 'dieser')}>Nur dieser</button>
+			<button type="button" aria-pressed={umfang === 'alle'} onclick={() => (umfang = 'alle')}>Alle dieser Art</button>
+		</div>
+	</div>
+	<form
+		method="POST"
+		action="?/stummschalten"
+		class="wahl"
+		use:enhance={() => {
+			sendet = true;
+			return async ({ update }) => {
+				await update();
+				sendet = false;
+				blatt_offen = false;
+			};
+		}}
+	>
+		<input type="hidden" name="umfang" value={umfang} />
+		{#each DAUERN as d (d.wert)}
+			<button name="dauer" value={d.wert} disabled={sendet}>{d.text}</button>
+		{/each}
+	</form>
+</Blatt>
+
+<Aktionsblatt
+	offen={beenden_fragen}
+	nachricht="Meldet der Absender ihn noch einmal, feuert er wieder."
+	aktionen={[
+		{
+			text: 'Als behoben eintragen',
+			tun: () => {
+				beenden_fragen = false;
+				beenden_form?.requestSubmit();
+			}
+		}
+	]}
+	onabbrechen={() => (beenden_fragen = false)}
+/>
+
+<style>
+	.verweise {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--raum-4);
+		margin: calc(-1 * var(--raum-2)) 0 var(--raum-4);
+	}
+
+	.verweise .verweis {
+		margin: 0;
+	}
+
+	.verweis {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--raum-1);
+		margin: calc(-1 * var(--raum-2)) 0 var(--raum-4);
+		font-size: var(--unterzeile);
+		color: var(--akzent);
+		text-decoration: none;
+	}
+
+	.verweis:active {
+		opacity: 0.55;
+	}
+
+	.zeile.knopf.label {
+		width: 100%;
+		justify-content: flex-start;
+		text-align: left;
+		color: var(--text);
+		cursor: copy;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.zeile.knopf.label:active {
+		background: var(--flaeche-gedrueckt);
+	}
+
+	.teilen {
+		display: inline-grid;
+		place-items: center;
+		width: var(--treffflaeche);
+		height: var(--treffflaeche);
+		border: none;
+		border-radius: var(--radius-rund);
+		background: none;
+		color: var(--akzent);
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+		transition: transform 0.15s ease, opacity 0.15s ease;
+	}
+
+	.teilen:active {
+		transform: scale(0.9);
+		opacity: 0.6;
+	}
+
+	.kopf {
+		display: flex;
+		gap: var(--raum-3);
+		align-items: flex-start;
+		margin: var(--raum-2) 0 var(--raum-3);
+	}
+
+	.art {
+		font-size: var(--unterzeile);
+		font-weight: 600;
+		color: var(--text-zweit);
+		text-transform: uppercase;
+		letter-spacing: 0.03em;
+	}
+
+	h1 {
+		font-size: var(--titel-1);
+		font-weight: 700;
+		line-height: 1.2;
+		overflow-wrap: anywhere;
+	}
+
+	.beschreibung {
+		font-size: var(--koerper);
+		margin: 0 0 var(--raum-5);
+		overflow-wrap: anywhere;
+	}
+
+	.schluessel {
+		font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+		font-size: var(--unterzeile);
+		color: var(--text-zweit);
+	}
+
+	.symbol-stumm {
+		color: var(--text-zweit);
+		display: inline-flex;
+	}
+
+	.text-knopf {
+		border: 0;
+		background: none;
+		color: var(--akzent);
+		font-size: var(--koerper);
+		min-height: var(--treffflaeche);
+		padding: 0 var(--raum-2);
+		cursor: pointer;
+	}
+
+	.kennung {
+		text-align: center;
+		font-size: var(--fussnote);
+		color: var(--text-dritt);
+		margin-top: var(--raum-2);
+	}
+
+	.wahl {
+		display: flex;
+		flex-direction: column;
+		border-radius: 0 0 var(--radius-gross) var(--radius-gross);
+		overflow: hidden;
+		background: var(--flaeche-hoch);
+	}
+
+	.wahl button {
+		min-height: 56px;
+		border: 0;
+		border-top: 0.5px solid var(--linie);
+		background: none;
+		color: var(--akzent);
+		font-size: var(--titel-3);
+		cursor: pointer;
+	}
+
+	.wahl button:active {
+		background: var(--flaeche-gedrueckt);
+	}
+
+	.umfang {
+		background: var(--flaeche-hoch);
+		padding: var(--raum-2) var(--raum-3) var(--raum-3);
+		margin-bottom: calc(-1 * var(--raum-2));
+	}
+
+	.umfang .segmente {
+		margin: 0;
+	}
+
+	.umfang .segmente button {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding: 0 var(--raum-2);
+	}
+</style>

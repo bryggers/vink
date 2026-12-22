@@ -1,0 +1,1 @@
+ALTER TABLE "meldung" ADD COLUMN "still" boolean DEFAULT false NOT NULL;

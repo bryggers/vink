@@ -1,0 +1,646 @@
+<script lang="ts">
+	/**
+	 * Was gerade feuert. Je Alarmart eine Gruppe (wie die Mitteilung),
+	 * darin je betroffene Instanz eine Zeile mit „seit …“. Kritisches
+	 * zuerst, Stummgeschaltetes in einer eigenen Gruppe am Ende.
+	 *
+	 * Nach links wischen schaltet einen Alarm eine Stunde stumm, mit
+	 * Rückgängig. Langer Druck (Rechtsklick am Mac) öffnet ein Kontextmenü:
+	 * Dauer wählen, nur dieser oder alle seiner Art, Text kopieren. Feuert
+	 * nichts, grüßt die Seite und sagt, wie lange es schon ruhig ist.
+	 *
+	 * Kommt ein Alarm dazu oder geht einer, gleiten die Zeilen auf und zu
+	 * statt zu springen; ein neuer leuchtet kurz auf.
+	 *
+	 * In einem frischen Vink, bei dem noch nichts ankommen kann, stehen
+	 * hier die ersten Schritte statt „Alles ruhig“: Das wäre gelogen.
+	 */
+	import { goto } from '$app/navigation';
+	import { flip } from 'svelte/animate';
+	import { slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+	import Kontextmenue from '#lib/components/Kontextmenue.svelte';
+	import { langer_druck } from '#lib/druck';
+	import { DAUERN } from '#lib/stumm';
+	import { invalidate } from '$app/navigation';
+	import Wischzeile from '#lib/components/Wischzeile.svelte';
+	import { aktion } from '#lib/aktion';
+	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import Seite from '#lib/components/Seite.svelte';
+	import Symbol from '#lib/components/Symbol.svelte';
+	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
+	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
+	import { ueberschrift, zeile } from '#lib/alarm';
+	import { dauer, dauer_vorlesen, gruss, tage_seit, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
+	import { SCHWERE, schwere } from '#lib/schwere';
+
+	let { data } = $props();
+
+	// Die Uhr läuft weiter, auch wenn nichts Neues kommt („seit …“).
+	let jetzt = $state(Date.now());
+	$effect(() => {
+		const t = setInterval(() => (jetzt = Date.now()), 30_000);
+		return () => clearInterval(t);
+	});
+	$effect(() => {
+		jetzt = new Date(data.jetzt).getTime();
+	});
+
+	type Gruppe = { name: string; titel: string; schwere: string; stumm: boolean; alarme: typeof data.alarme };
+
+	const gruppen = $derived.by(() => {
+		const nach_name = new Map<string, Gruppe>();
+		for (const a of data.alarme) {
+			const schluessel = `${a.unterdrueckt ? 'stumm' : 'laut'}|${a.name}`;
+			let g = nach_name.get(schluessel);
+			if (!g) {
+				g = { name: a.name, titel: ueberschrift(a), schwere: a.schwere, stumm: a.unterdrueckt, alarme: [] };
+				nach_name.set(schluessel, g);
+			}
+			g.alarme.push(a);
+			if (a.schwere === 'critical') g.schwere = 'critical';
+		}
+		return [...nach_name.values()];
+	});
+	const laut = $derived(gruppen.filter((g) => !g.stumm));
+	const vorname = $derived((data.benutzer?.anzeigename ?? '').split(' ')[0]);
+	const zahl_laut = $derived(laut.reduce((n, g) => n + g.alarme.length, 0));
+	const zahl_kritisch = $derived(
+		laut.reduce((n, g) => n + g.alarme.filter((a) => a.schwere === 'critical').length, 0)
+	);
+
+	/** „Ruhig seit“: seit der letzten Entwarnung, sonst seit Beginn der Aufzeichnung. */
+	const ruhig_seit = $derived(data.ruhe.ruhig_seit ?? data.ruhe.aufzeichnung_seit);
+	const ohne_kritisch = $derived.by(() => {
+		if (data.ruhe.letzter_kritisch) {
+			const t = tage_seit(data.ruhe.letzter_kritisch, new Date(jetzt));
+			return { wert: t === 0 ? 'Heute' : t === 1 ? '1 Tag' : `${t} Tage`, heute: t === 0 };
+		}
+		if (data.ruhe.aufzeichnung_seit) {
+			return { wert: 'Noch nie', heute: false, zusatz: `seit ${tag_ausgeschrieben(data.ruhe.aufzeichnung_seit)}` };
+		}
+		return null;
+	});
+
+	type Alarm = (typeof data.alarme)[number];
+
+	/* Viele gleiche Alarme (etwa zwölf stumme Funkgeräte) verdrängen
+	   sonst alles darunter: ab fünf erst drei zeigen, der Rest auf Tipp. */
+	const ZEIGEN = 3;
+	let aufgeklappt = $state(new Set<string>());
+	const sichtbar = (g: Gruppe) =>
+		g.alarme.length > ZEIGEN + 1 && !aufgeklappt.has(`${g.stumm}|${g.name}`) ? g.alarme.slice(0, ZEIGEN) : g.alarme;
+	function aufklappen(g: Gruppe) {
+		aufgeklappt = new Set([...aufgeklappt, `${g.stumm}|${g.name}`]);
+	}
+
+	/* Neu seit dem letzten Stand: kurz hervorheben. Der erste Stand zählt nicht. */
+	let bekannt: Set<number> | null = null;
+	let neu = $state(new Set<number>());
+	$effect(() => {
+		const ids = data.alarme.map((a) => a.id);
+		if (bekannt) {
+			const frisch = ids.filter((i) => !bekannt!.has(i));
+			if (frisch.length > 0) {
+				neu = new Set([...neu, ...frisch]);
+				setTimeout(() => {
+					neu = new Set([...neu].filter((i) => !frisch.includes(i)));
+				}, 2600);
+			}
+		}
+		bekannt = new Set(ids);
+	});
+	const ruhig = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const gleiten = { duration: ruhig ? 0 : 280, easing: cubicOut };
+
+	async function stummschalten(a: Alarm, titel: string, dauer_wert = '1h', umfang: 'dieser' | 'alle' = 'dieser') {
+		const r = await aktion<{ stumm_id: string; bis: string }>('/aktiv?/stumm', {
+			id: String(a.id),
+			dauer: dauer_wert,
+			umfang
+		});
+		if (!r.ok) {
+			hinweis_zeigen({ text: r.fehler });
+			return;
+		}
+		await invalidate('app:alarme', true);
+		hinweis_zeigen({
+			text: `${umfang === 'alle' ? `Alle „${titel}“` : `„${titel}“`} stumm bis ${zeitpunkt(r.daten.bis, new Date())}`,
+			rueckgaengig: async () => {
+				const z = await aktion('/aktiv?/aufheben', { id: r.daten.stumm_id });
+				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				await invalidate('app:alarme', true);
+			}
+		});
+	}
+	const stumm = $derived(gruppen.filter((g) => g.stumm));
+
+	/* --- Kontextmenü -------------------------------------------------------- */
+
+	let menue = $state<{ a: Alarm; g: Gruppe; anker: DOMRect } | null>(null);
+	let umfang = $state<'dieser' | 'alle'>('dieser');
+
+	function menue_auf(a: Alarm, g: Gruppe, anker: DOMRect) {
+		umfang = 'dieser';
+		menue = { a, g, anker };
+	}
+
+	async function kopieren(a: Alarm, g: Gruppe) {
+		const text = `${g.titel}: ${zeile(a)} (seit ${zeitpunkt(a.beginn, new Date())})`;
+		try {
+			await navigator.clipboard.writeText(text);
+			hinweis_zeigen({ text: 'Kopiert' });
+		} catch {
+			hinweis_zeigen({ text: 'Kopieren ging nicht.' });
+		}
+	}
+
+	const menue_eintraege = $derived.by(() => {
+		if (!menue) return [];
+		const { a, g } = menue;
+		const zu = () => (menue = null);
+		const dauern = g.stumm
+			? []
+			: DAUERN.map((d) => ({
+					text: `Stumm: ${d.text}`,
+					tun: () => {
+						zu();
+						void stummschalten(a, g.titel, d.wert, umfang);
+					}
+				}));
+		return [
+			...dauern,
+			{ text: 'Details', tun: () => (zu(), void goto(`/alarm/${a.id}`)) },
+			{ text: 'Text kopieren', tun: () => (zu(), void kopieren(a, g)) }
+		];
+	});
+</script>
+
+<svelte:head><title>Aktiv – Vink</title></svelte:head>
+
+<Seite titel="Aktiv">
+	{#snippet rechts()}<EinstellungenKnopf />{/snippet}
+
+	{#if data.abgleich && !data.abgleich.ok}
+		<div class="band warnung" role="status">
+			<SchwereSymbol schwere="warning" groesse="1.3em" />
+			<p>
+				Alertmanager antwortet nicht. Die Liste zeigt den Stand von {uhrzeit(data.abgleich.am)};
+				neue Alarme kommen trotzdem an, sobald er sie schickt.
+			</p>
+		</div>
+	{/if}
+
+	{#if data.wartung}
+		<a class="band wartung-band" href="/stumm">
+			<Symbol name="stumm" gefuellt groesse="1.3em" />
+			<p>
+				<strong>Wartung bis {zeitpunkt(data.wartung.bis, new Date(jetzt))}.</strong> Nur Kritisches meldet sich.
+			</p>
+			<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+		</a>
+	{/if}
+
+	{#if data.geplant_laeuft}
+		<a class="band wartung-band" href="/stumm">
+			<Symbol name="stumm" gefuellt groesse="1.3em" />
+			<p>
+				<strong>{data.geplant_laeuft.anlass}: Wartung bis {zeitpunkt(data.geplant_laeuft.bis, new Date(jetzt))}.</strong>
+				Stumm: {data.geplant_laeuft.umfang}.
+			</p>
+			<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+		</a>
+	{:else if data.geplant_bald}
+		<a class="band wartung-band" href="/stumm">
+			<Symbol name="kalender" groesse="1.3em" />
+			<p>
+				<strong>{data.geplant_bald.anlass}: Wartung ab {zeitpunkt(data.geplant_bald.ab, new Date(jetzt))}</strong>
+				bis {zeitpunkt(data.geplant_bald.bis, new Date(data.geplant_bald.ab))}. Stumm: {data.geplant_bald.umfang}.
+			</p>
+			<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+		</a>
+	{/if}
+
+	{#if data.push_bereit && data.geraete === 0 && data.eingerichtet}
+		<div class="band" role="status">
+			<Symbol name="aktiv" groesse="1.3em" />
+			<p>
+				Noch kein Gerät bekommt Mitteilungen.
+				{#if data.ersatz}Bis dahin gehen die Alarme über den Ersatzweg ({data.ersatz}).{/if}
+				<a href="/einstellungen">Mitteilungen einschalten</a>
+			</p>
+		</div>
+	{/if}
+
+	{#if !data.eingerichtet}
+		<div class="ruhig">
+			<span class="winken"><Symbol name="aktiv" groesse="3em" /></span>
+			<h2>Willkommen{vorname ? `, ${vorname}` : ''}</h2>
+			<p>Noch kommt kein Alarm an. Drei Schritte, dann meldet sich Vink.</p>
+		</div>
+		<section class="gruppe">
+			<ol class="liste schritte">
+				<li>
+					<a class="zeile" href="/einstellungen/quellen">
+						<span class="nummer" aria-hidden="true">1</span>
+						<div class="inhalt">
+							<div class="haupt">Quellen verbinden</div>
+							<div class="neben">Alertmanager, dazu vmalert oder Prometheus für die Regeln. Wer keinen Alertmanager hat, lässt das aus.</div>
+						</div>
+						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+					</a>
+				</li>
+				<li>
+					<a class="zeile" href="/einstellungen/schluessel">
+						<span class="nummer" aria-hidden="true">2</span>
+						<div class="inhalt">
+							<div class="haupt">Schlüssel anlegen</div>
+							<div class="neben">Damit schicken Alertmanager, Grafana oder eine App ihre Alarme. Der fertige Eintrag steht gleich dabei.</div>
+						</div>
+						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+					</a>
+				</li>
+				<li>
+					<a class="zeile" href="/einstellungen">
+						<span class="nummer" aria-hidden="true">3</span>
+						<div class="inhalt">
+							<div class="haupt">Mitteilungen einschalten</div>
+							<div class="neben">Auf jedem Gerät einzeln. Am iPhone Vink vorher zum Home-Bildschirm hinzufügen.</div>
+						</div>
+						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+					</a>
+				</li>
+			</ol>
+		</section>
+	{:else if laut.length === 0}
+		<div class="ruhig">
+			<!-- Ein Haken, der sich einmal zeichnet – nur beim Aufrufen, nicht
+			     bei jedem Nachladen (die Animation hängt am ersten Zeichnen). -->
+			<svg class="haken" viewBox="0 0 64 64" aria-hidden="true">
+				<circle cx="32" cy="32" r="29" />
+				<path d="M19 33.5l9 9 18-20" />
+			</svg>
+			<h2>Alles ruhig</h2>
+			<p>
+				{gruss(new Date(jetzt))}{vorname ? `, ${vorname}` : ''}. Kein Alarm feuert.
+			</p>
+		</div>
+
+		{#if ruhig_seit || ohne_kritisch}
+			<div class="kacheln">
+				{#if ruhig_seit}
+					<div class="kachel">
+						<span class="kachel-titel">Ruhig seit</span>
+						<span class="kachel-wert">{dauer(jetzt - new Date(ruhig_seit).getTime())}</span>
+						<span class="kachel-neben">{data.ruhe.ruhig_seit ? `letzte Entwarnung ${uhrzeit(ruhig_seit)}` : 'seit Beginn der Aufzeichnung'}</span>
+					</div>
+				{/if}
+				{#if ohne_kritisch}
+					<div class="kachel">
+						<span class="kachel-titel">Ohne kritischen Alarm</span>
+						<span class="kachel-wert" class:serie={!ohne_kritisch.heute}>{ohne_kritisch.wert}</span>
+						<span class="kachel-neben">
+							{ohne_kritisch.zusatz ?? (data.ruhe.letzter_kritisch ? `zuletzt ${zeitpunkt(data.ruhe.letzter_kritisch, new Date(jetzt))}` : '')}
+						</span>
+					</div>
+				{/if}
+			</div>
+		{/if}
+		{#if data.abgleich?.ok}
+			<p class="abgeglichen">Mit Alertmanager abgeglichen {vor(data.abgleich.am, new Date(jetzt)).replace(/\.$/, "")}.</p>
+		{/if}
+	{:else}
+		<p class="zusammenfassung" role="status">
+			{zahl_laut === 1 ? 'Ein Alarm feuert' : `${zahl_laut} Alarme feuern`}{#if zahl_kritisch > 0}, <strong
+					>{zahl_kritisch === zahl_laut && zahl_laut > 1 ? 'alle' : zahl_kritisch} kritisch</strong
+				>{/if}.
+		</p>
+	{/if}
+
+	{#each laut as g (g.name)}
+		<div animate:flip={gleiten}>{@render gruppe(g)}</div>
+	{/each}
+
+	{#if stumm.length > 0}
+		<h2 class="zwischentitel">Stummgeschaltet</h2>
+		{#each stumm as g (g.name)}
+			<div animate:flip={gleiten}>{@render gruppe(g)}</div>
+		{/each}
+	{/if}
+
+	{#if data.behoben.length > 0}
+		<section class="gruppe behoben" transition:slide={gleiten}>
+			<h2>Kürzlich behoben</h2>
+			<ul class="liste" style:--trenner-links="52px">
+				{#each data.behoben as a (a.id)}
+					<li animate:flip={gleiten} transition:slide={gleiten}>
+						<a class="zeile" href="/alarm/{a.id}">
+							<SchwereSymbol schwere="behoben" groesse="1.4em" />
+							<div class="inhalt">
+								<div class="haupt">{ueberschrift(a)}</div>
+								<div class="neben">
+									{zeile(a)}
+								</div>
+							</div>
+							<span class="zeit">{a.ende ? uhrzeit(a.ende) : ''}</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+</Seite>
+
+<Kontextmenue
+	offen={menue !== null}
+	anker={menue?.anker ?? null}
+	titel={menue ? zeile(menue.a) : undefined}
+	eintraege={menue_eintraege}
+	auswahl={menue && !menue.g.stumm
+		? {
+				frage: 'Stummschalten für',
+				optionen: [
+					{ text: 'Nur diesen', an: umfang === 'dieser', tun: () => (umfang = 'dieser') },
+					{ text: 'Alle dieser Art', an: umfang === 'alle', tun: () => (umfang = 'alle') }
+				]
+			}
+		: undefined}
+	onschliessen={() => (menue = null)}
+/>
+
+{#snippet gruppe(g: Gruppe)}
+	<section class="gruppe" aria-label="{SCHWERE[schwere(g.schwere)].wort}: {g.titel}" transition:slide={gleiten}>
+		<div class="kopf">
+			<SchwereSymbol schwere={g.schwere} leise={g.stumm} groesse="1.25em" />
+			<h2>{g.titel}</h2>
+			{#if g.alarme.length > 1}<span class="anzahl">{g.alarme.length}</span>{/if}
+		</div>
+		<ul class="liste">
+			{#each sichtbar(g) as a (a.id)}
+				{@const ms = jetzt - new Date(a.beginn).getTime()}
+				<li
+					use:langer_druck={(r) => menue_auf(a, g, r)}
+					class:neu={neu.has(a.id)}
+					animate:flip={gleiten}
+					transition:slide={gleiten}
+				>
+					<Wischzeile
+						rechts={g.stumm
+							? null
+							: {
+									beschriftung: '1 Std. stumm',
+									vorlesen: `Eine Stunde stummschalten: ${zeile(a)}`,
+									farbe: 'var(--stumm)',
+									ausfuehren: () => void stummschalten(a, g.titel)
+								}}
+					>
+					<a class="zeile" href="/alarm/{a.id}">
+						<div class="inhalt">
+							<div class="haupt">{zeile(a)}</div>
+							<div class="neben">
+								<span aria-hidden="true">seit {dauer(ms)}</span>
+								<span class="nur-vorlesen">seit {dauer_vorlesen(ms)}</span>
+							</div>
+						</div>
+						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+					</a>
+					</Wischzeile>
+				</li>
+			{/each}
+			{#if sichtbar(g).length < g.alarme.length}
+				<li transition:slide={gleiten}>
+					<button class="zeile knopf mehr" type="button" onclick={() => aufklappen(g)}>
+						{g.alarme.length - ZEIGEN} weitere anzeigen
+					</button>
+				</li>
+			{/if}
+		</ul>
+	</section>
+{/snippet}
+
+<style>
+	.wartung-band {
+		color: inherit;
+		text-decoration: none;
+		align-items: center;
+		background: color-mix(in srgb, var(--stumm) 14%, var(--flaeche));
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.wartung-band :global(svg) {
+		color: var(--stumm);
+	}
+
+	.wartung-band p {
+		flex: 1;
+	}
+
+	.wartung-band .winkel {
+		color: var(--text-dritt);
+	}
+
+	.behoben .neben {
+		display: -webkit-box;
+		-webkit-line-clamp: 1;
+		line-clamp: 1;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+
+	.behoben .zeit {
+		align-self: flex-start;
+		font-size: var(--unterzeile);
+		color: var(--text-zweit);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.zeile.knopf.mehr {
+		justify-content: flex-start;
+		font-size: var(--unterzeile);
+	}
+
+	/* Langer Druck gehört dem Kontextmenü, nicht der Link-Vorschau von Safari. */
+	/* Ein neuer Alarm leuchtet einmal in der Farbe der Schwere auf. */
+	.liste > li.neu :global(.zeile) {
+		animation: aufleuchten 2.4s ease-out;
+	}
+
+	@keyframes aufleuchten {
+		0%,
+		25% {
+			background-color: color-mix(in srgb, var(--akzent) 22%, var(--flaeche));
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.liste > li.neu :global(.zeile) {
+			animation: none;
+		}
+	}
+
+	.liste > li {
+		-webkit-touch-callout: none;
+		-webkit-user-select: none;
+		user-select: none;
+	}
+
+	.kopf {
+		display: flex;
+		align-items: center;
+		gap: var(--raum-2);
+		padding: 0 var(--raum-1) var(--raum-2);
+	}
+
+	.kopf h2 {
+		flex: 1;
+		font-size: var(--kopfzeile);
+		font-weight: 600;
+		line-height: 1.25;
+	}
+
+	.anzahl {
+		font-size: var(--unterzeile);
+		color: var(--text-zweit);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.zwischentitel {
+		font-size: var(--titel-3);
+		font-weight: 700;
+		margin: var(--raum-3) 0 var(--raum-3);
+	}
+
+	.ruhig {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		gap: var(--raum-2);
+		padding: var(--raum-6) var(--raum-4) var(--raum-5);
+	}
+
+	.winken {
+		color: var(--text-dritt);
+		display: inline-flex;
+	}
+
+	.schritte .nummer {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		border-radius: 50%;
+		align-self: flex-start;
+		background: var(--akzent-leise);
+		color: var(--akzent);
+		font-size: var(--unterzeile);
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.haken {
+		width: 72px;
+		height: 72px;
+		fill: none;
+		stroke: var(--schwere-behoben);
+		stroke-width: 3.5;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	.haken circle {
+		stroke-dasharray: 183;
+		stroke-dashoffset: 183;
+		animation: zeichnen 0.7s cubic-bezier(0.65, 0, 0.35, 1) 0.1s forwards;
+	}
+
+	.haken path {
+		stroke-width: 4.5;
+		stroke-dasharray: 48;
+		stroke-dashoffset: 48;
+		animation: zeichnen 0.4s cubic-bezier(0.65, 0, 0.35, 1) 0.65s forwards;
+	}
+
+	@keyframes zeichnen {
+		to {
+			stroke-dashoffset: 0;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.haken circle,
+		.haken path {
+			animation: none;
+			stroke-dashoffset: 0;
+		}
+	}
+
+	.kacheln {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: var(--raum-3);
+		margin-bottom: var(--raum-4);
+	}
+
+	.kachel {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: var(--raum-3) var(--raum-4);
+		background: var(--flaeche);
+		border-radius: var(--radius);
+		min-width: 0;
+	}
+
+	.kachel-titel {
+		font-size: var(--fussnote);
+		color: var(--text-zweit);
+		font-weight: 600;
+	}
+
+	.kachel-wert {
+		font-size: var(--titel-2);
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.2;
+	}
+
+	.kachel-wert.serie {
+		color: var(--schwere-behoben);
+	}
+
+	.kachel-neben {
+		font-size: var(--fussnote);
+		color: var(--text-zweit);
+	}
+
+	.abgeglichen {
+		text-align: center;
+		font-size: var(--fussnote);
+		color: var(--text-zweit);
+	}
+
+	.zusammenfassung {
+		margin: calc(-1 * var(--raum-3)) 0 var(--raum-4);
+		color: var(--text-zweit);
+		font-size: var(--unterzeile);
+	}
+
+	.zusammenfassung strong {
+		color: var(--schwere-kritisch);
+		font-weight: 600;
+	}
+
+	.ruhig h2 {
+		font-size: var(--titel-2);
+		font-weight: 700;
+		margin-top: var(--raum-2);
+	}
+
+	.ruhig p {
+		color: var(--text-zweit);
+		font-size: var(--hinweis);
+	}
+</style>

@@ -1,0 +1,133 @@
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { json, redirect } from '@sveltejs/kit';
+import { dev } from '$app/env';
+import { SCHEIN_BENUTZER } from '$app/env/private';
+import { abgleich_wenn_faellig, alle_wenn_faellig } from '#lib/server/abgleich';
+import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
+import { aus_kopfzeile, schluessel_aufloesen, type SchluesselBereich } from '#lib/server/api_schluessel';
+import { SITZUNGS_COOKIE, benutzer_nach_namen, benutzer_uebernehmen, sitzung_pruefen, sitzungs_cookie_setzen } from '#lib/server/auth';
+import { db_schliessen } from '#lib/server/db';
+import { alle_stroeme_schliessen } from '#lib/server/live';
+import { push_bereit } from '#lib/server/push';
+import { starten, stoppen } from '#lib/server/takt';
+
+let beenden_registriert = false;
+
+export const init: ServerInit = () => {
+	// Wirft mit einer Anleitung, wenn niemand hineinkäme (OIDC halb eingerichtet, lokale Konten aus).
+	const a = anmeldung_konfig();
+	console.log(`Vink: Anmeldung ${[a.lokal && 'mit lokalen Konten', a.oidc && `über ${a.oidc.name} (${a.oidc.issuer})`].filter(Boolean).join(' und ')}.`);
+	if (!push_bereit()) console.warn('Vink: Keine VAPID-Schlüssel, also keine Mitteilungen.');
+	starten();
+	if (beenden_registriert) return;
+	beenden_registriert = true;
+	// Offene Ereignisströme sofort schließen, sonst wartet der Server beim Beenden 30 s auf sie.
+	process.on('SIGTERM', alle_stroeme_schliessen);
+	process.on('SIGINT', alle_stroeme_schliessen);
+	process.on('sveltekit:shutdown', () => {
+		stoppen();
+		void db_schliessen().catch((f) => console.error('Vink: Fehler beim Beenden:', f));
+	});
+};
+
+/** Wege, die ohne Anmeldung erreichbar sein müssen. */
+const offen = [
+	// Anmeldeseite, OIDC-Ablauf, Rückruf und Fehlerseite.
+	'/anmelden',
+	'/abmelden',
+	'/abgemeldet',
+	// Erstes Konto, solange niemand angelegt ist.
+	'/einrichten',
+	// Einladung und Link zum neuen Passwort: Wer sie öffnet, kommt noch nicht hinein.
+	'/einladung',
+	'/passwort',
+	'/gesundheit',
+	'/manifest.webmanifest',
+	// SvelteKit liefert den Service Worker unter diesem Namen aus. Er darf
+	// nicht in den Login umgeleitet werden, sonst gibt es keine Mitteilungen.
+	'/service-worker.js'
+];
+
+const unter = (pfad: string, wurzel: string) => pfad === wurzel || pfad.startsWith(`${wurzel}/`);
+
+/**
+ * Wege für Programme und welcher Bereich dort genügt; `haushalt` darf
+ * überall hin. `null` heißt: kein solcher Weg. Prüfen, ob sich der
+ * Schlüssel eignet, darf jeder (`GET /api/v1/info`).
+ */
+function verlangt(pfad: string, methode: string): SchluesselBereich[] | null {
+	if (pfad === '/eingang') return ['melden', 'haushalt'];
+	if (pfad === '/metrics') return ['lesen', 'haushalt'];
+	if (!unter(pfad, '/api')) return null;
+	if (pfad === '/api/v1/info') return ['melden', 'lesen', 'haushalt'];
+	if (methode === 'GET' || methode === 'HEAD') return ['lesen', 'haushalt'];
+	return pfad === '/api/v1/alarme' && methode === 'PUT' ? ['melden', 'haushalt'] : ['haushalt'];
+}
+
+const BEREICH_TEXT: Record<SchluesselBereich, string> = { melden: '„Alarme melden“', lesen: '„Nur lesen“', haushalt: '„Voller Zugriff“' };
+
+export const handle: Handle = async ({ event, resolve }) => {
+	const pfad = event.url.pathname;
+	const programm = verlangt(pfad, event.request.method);
+
+	/*
+	 * Mit Schlüssel (lib/server/api_schluessel.ts): Er gilt nur auf den
+	 * Wegen für Programme und öffnet keine Seite. Die Antworten sind JSON,
+	 * nie eine Umleitung zur Anmeldung.
+	 */
+	if (programm) {
+		const klartext = aus_kopfzeile(event.request.headers.get('authorization'));
+		if (klartext) {
+			const treffer = await schluessel_aufloesen(klartext);
+			if (!treffer) return json({ fehler: 'Dieser Schlüssel gilt nicht (mehr).' }, { status: 401 });
+			if (!programm.includes(treffer.bereich)) {
+				return json({ fehler: `Dafür braucht es einen Schlüssel mit dem Bereich ${programm.map((b) => BEREICH_TEXT[b]).join(' oder ')}.` }, { status: 403 });
+			}
+			event.locals.schluessel = treffer;
+			return resolve(event);
+		}
+		if (pfad === '/eingang' || pfad === '/metrics') {
+			return json({ fehler: 'Schlüssel fehlt (Authorization: Bearer …).' }, { status: 401, headers: { 'www-authenticate': 'Bearer' } });
+		}
+	}
+
+	const sitzungs_id = event.cookies.get(SITZUNGS_COOKIE);
+	if (dev && SCHEIN_BENUTZER) {
+		// Nur in `npm run dev`: angemeldet ohne Anmeldung. Im gebauten Server ist `dev` falsch, dort greift das nie.
+		event.locals.benutzer =
+			(await benutzer_nach_namen(SCHEIN_BENUTZER)) ??
+			(await benutzer_uebernehmen({
+				sub: `schein:${SCHEIN_BENUTZER}`,
+				benutzername: SCHEIN_BENUTZER,
+				anzeigename: SCHEIN_BENUTZER.charAt(0).toUpperCase() + SCHEIN_BENUTZER.slice(1),
+				email: null,
+				bild_url: null
+			}));
+	} else if (sitzungs_id) {
+		const ergebnis = await sitzung_pruefen(sitzungs_id);
+		if (ergebnis) {
+			event.locals.benutzer = ergebnis.benutzer;
+			// Name und Bild vom Anbieter, einmal am Tag im Hintergrund.
+			abgleich_wenn_faellig(ergebnis.benutzer);
+			alle_wenn_faellig();
+			// Rollierende Verlängerung: Wer die App benutzt, bleibt drin.
+			if (ergebnis.verlaengert_bis) sitzungs_cookie_setzen(event.cookies, event.url, sitzungs_id);
+		} else {
+			event.cookies.delete(SITZUNGS_COOKIE, { path: '/' });
+		}
+	}
+
+	if (!event.locals.benutzer && !offen.some((o) => unter(pfad, o))) {
+		if (programm) return json({ fehler: 'Schlüssel fehlt (Authorization: Bearer …).' }, { status: 401 });
+		// Datenwege der Seiten bekommen 401 statt einer Umleitung.
+		if (pfad === '/live' || unter(pfad, '/push') || event.request.headers.get('x-sveltekit-action')) {
+			return json({ fehler: 'Nicht angemeldet.' }, { status: 401 });
+		}
+		redirect(303, `/anmelden?weiter=${encodeURIComponent(pfad + event.url.search)}`);
+	}
+
+	return resolve(event, {
+		// Unter welcher Adresse Vink sich kennt; AdressHinweis.svelte vergleicht sie mit der im Browser.
+		transformPageChunk: ({ html }) => html.replace('%vink.adresse%', event.url.origin)
+	});
+};

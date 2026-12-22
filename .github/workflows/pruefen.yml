@@ -1,0 +1,95 @@
+name: Prüfen
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Wie das Abbild (app/Dockerfile: node:26-alpine).
+  NODE_VERSION: '26'
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      # src/env.ts prüft die Umgebung schon beim Bauen. Pflicht ist nur
+      # DATABASE_URL; der Wert wird beim Bauen nicht benutzt.
+      - run: npm run build
+        env:
+          DATABASE_URL: postgres://bau@bau/bau
+
+  # Baut das Abbild und startet beide Beispiele, wie es im README steht.
+  # Im zweiten läuft ein Alarm einmal durch die ganze Kette.
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Nur Vink
+        working-directory: docker
+        run: |
+          docker compose up -d --build --wait --wait-timeout 180
+          curl -fsS http://localhost:3000/gesundheit
+          # Ohne Konto führt jeder Weg zum Einrichten.
+          test "$(curl -fsS -o /dev/null -L -w '%{url_effective}' http://localhost:3000/)" = http://localhost:3000/einrichten
+          # Passwort und Schlüssel sind entstanden und überleben einen Neustart.
+          docker compose exec -T vink sha256sum /geheim/db_passwort /geheim/vapid.json > /tmp/vorher
+          docker compose down
+          docker compose up -d --wait --wait-timeout 120
+          docker compose exec -T vink sha256sum /geheim/db_passwort /geheim/vapid.json | diff /tmp/vorher -
+          docker compose down -v
+
+      - name: Komplette Überwachung
+        working-directory: docker/beispiele/komplett
+        run: |
+          docker compose up -d --build --wait --wait-timeout 180
+          docker compose exec -T alertmanager amtool alert add Probealarm severity=warning \
+            --annotation=summary='Nur eine Probe' --alertmanager.url=http://localhost:9093
+          frage() { docker compose exec -T db psql -U vink -d vink -tAc "$1"; }
+          for i in $(seq 1 60); do
+            test "$(frage "select count(*) from meldung where name = 'Probealarm'")" = 1 && break
+            sleep 2
+          done
+          frage "select name, zustand, meldungen from alarm"
+          test "$(frage "select count(*) from meldung where name = 'Probealarm' and titel = 'Nur eine Probe'")" = 1
+          # Vinks eigene Zahlen sind bei VictoriaMetrics angekommen, die Regeln bei vmalert.
+          for i in $(seq 1 45); do
+            docker compose exec -T victoriametrics wget -qO- 'http://127.0.0.1:8428/api/v1/query?query=vink_abgleich_ok&nocache=1' | grep -q '"1"\]' && break
+            sleep 2
+          done
+          docker compose exec -T victoriametrics wget -qO- 'http://127.0.0.1:8428/api/v1/query?query=vink_abgleich_ok&nocache=1' | grep '"1"\]'
+          docker compose exec -T vmalert wget -qO- http://127.0.0.1:8880/api/v1/rules | grep -o VinkOhneGeraet | head -1
+
+      - name: Tailscale-Beispiel ist gültig
+        working-directory: docker/beispiele/tailscale
+        run: |
+          cp env.example .env && cp serve.json.example serve.json
+          docker compose config --quiet
+          for f in *.sh; do bash -n "$f"; done
+
+      - if: failure()
+        run: |
+          cd docker && docker compose logs --tail 60 || true
+          cd beispiele/komplett && docker compose ps -a && docker compose logs --tail 60 || true

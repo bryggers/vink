@@ -1,0 +1,98 @@
+# Vink mit Datenbank. Start ohne weitere Vorbereitung:
+#
+#   docker compose up -d --build
+#
+# Danach läuft Vink unter http://localhost:3000, und die erste Person legt
+# ihr Konto an. Wer es über die Adresse des Servers öffnet, schreibt diese
+# vorher in eine .env daneben, etwa ORIGIN=http://192.168.1.20:3000. Sonst
+# braucht es keine .env: Das Datenbank-Passwort und die Schlüssel für
+# Mitteilungen werden beim ersten Start erzeugt und im Volume `geheim`
+# abgelegt.
+#
+# Mitteilungen und die App auf dem Home-Bildschirm brauchen HTTPS. Dafür
+# Vink hinter einen Reverse-Proxy stellen und ORIGIN auf die öffentliche
+# Adresse setzen, oder das Beispiel in beispiele/tailscale/ nehmen. Noch
+# kein Prometheus und kein Alertmanager? beispiele/komplett/ bringt alles
+# mit.
+
+name: vink
+
+services:
+  vink:
+    build: ../app
+    image: vink:lokal
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - ${VINK_PORT:-3000}:3000
+    # Alle Einstellungen aus .env, wenn es sie gibt (Vorlage: ../app/.env.example).
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Die Adresse, unter der Vink im Browser aufgerufen wird. SvelteKit
+      # lehnt Formulare von anderen Adressen ab.
+      ORIGIN: ${ORIGIN:-http://localhost:${VINK_PORT:-3000}}
+      TZ: ${TZ:-Europe/Berlin}
+      # DATABASE_URL baut start.sh aus /geheim/db_passwort. Wer eine
+      # eigene Datenbank nimmt, setzt sie in .env.
+    extra_hosts:
+      # Damit Vink auch Dienste erreicht, die auf dem Host selbst laufen,
+      # etwa http://host.docker.internal:9093 für Alertmanager.
+      - host.docker.internal:host-gateway
+    volumes:
+      - geheim:/geheim
+    logging:
+      options: { max-size: '20m', max-file: '3' }
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # Legt beim ersten Start ein Passwort in das Volume `geheim` und
+    # startet dann Postgres wie gewohnt. Lesbar nur für Postgres (uid 70)
+    # und Vink (gid 1001); Vink darf in den Ordner schreiben, um seine
+    # VAPID-Schlüssel abzulegen.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        if [ ! -s /geheim/db_passwort ]; then
+          echo "Vink: Erzeuge Datenbank-Passwort in /geheim/db_passwort."
+          tr -dc A-Za-z0-9 < /dev/urandom | head -c 40 > /geheim/db_passwort
+        fi
+        chown 1001:70 /geheim
+        chmod 750 /geheim
+        chown 70:1001 /geheim/db_passwort
+        chmod 440 /geheim/db_passwort
+        exec docker-entrypoint.sh "$$@"
+      - sh
+    command: [postgres]
+    environment:
+      POSTGRES_DB: vink
+      POSTGRES_USER: vink
+      POSTGRES_PASSWORD_FILE: /geheim/db_passwort
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      # Ab Postgres 18 gehört der Mount auf /var/lib/postgresql, nicht auf
+      # .../data: Das Image legt darunter ein Verzeichnis je Hauptversion
+      # an und verweigert sonst den Start.
+      - postgres:/var/lib/postgresql
+      - geheim:/geheim
+    # Kein Port nach außen. Über TCP geprüft, weil Postgres während der
+    # Ersteinrichtung kurz nur auf dem Socket lauscht.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U vink -d vink']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+    logging:
+      options: { max-size: '20m', max-file: '3' }
+
+volumes:
+  postgres:
+  geheim:

@@ -1,0 +1,117 @@
+# Vink im eigenen Tailnet, mit HTTPS über einen Tailscale-Sidecar.
+# Anleitung: LIESMICH.md in diesem Ordner.
+#
+# Die App hängt am Netz-Namensraum des Sidecars und ist nur im Tailnet
+# erreichbar, unter https://<TS_HOSTNAME>.<tailnet>.ts.net. Tailscale
+# holt das Zertifikat selbst. Kein Port nach außen.
+#
+# Werte in .env neben dieser Datei (Vorlage: env.example). Datenbank-
+# Passwort und VAPID-Schlüssel entstehen beim ersten Start in ./geheim.
+
+name: vink
+
+services:
+  vink-ts:
+    image: tailscale/tailscale:${TS_VERSION:-latest}
+    container_name: vink-ts
+    hostname: vink-ts
+    restart: unless-stopped
+    environment:
+      # Name im Tailnet. Ohne ihn startet containerboot `tailscale up`
+      # ohne --hostname, und nach einer Anmeldung mit Namen bricht das ab
+      # mit "requires mentioning all non-default flags".
+      TS_HOSTNAME: ${TS_HOSTNAME:-vink}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_ACCEPT_DNS: 'false'
+      # Statt der Anmeldung über den Init-Container (LIESMICH) geht auch
+      # ein Auth-Key. Er steht dann im Klartext in .env.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+    volumes:
+      - ./ts-state:/var/lib/tailscale
+      - ./serve.json:/config/serve.json:ro
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    # Vink teilt sich dieses Netz. Läuft Alertmanager in einem anderen
+    # Compose-Projekt, gehört dessen Netz hierher (nicht an `vink`):
+    # Alertmanager erreicht Vink dann unter http://vink-ts:3000/eingang.
+    # networks:
+    #   - default
+    #   - monitoring
+    logging:
+      options: { max-size: '20m', max-file: '3' }
+
+  vink:
+    build: ${VINK_QUELLEN:-../../../app}
+    image: vink:lokal
+    container_name: vink
+    restart: unless-stopped
+    # Startet der Sidecar neu, bleibt die App im alten, verwaisten
+    # Namensraum hängen und ist von außen tot, obwohl beide "Up" melden.
+    # Dagegen hilft sidecar_waechter.sh, von Hand `docker compose restart vink`.
+    network_mode: service:vink-ts
+    depends_on:
+      vink-ts:
+        condition: service_started
+      vink-db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ORIGIN: ${ORIGIN:?ORIGIN in .env setzen, z. B. https://vink.tailnet-name.ts.net}
+      TZ: ${TZ:-Europe/Berlin}
+      PORT: 3000
+      VINK_DB_HOST: vink-db
+    volumes:
+      - ./geheim:/geheim
+    logging:
+      options: { max-size: '20m', max-file: '3' }
+
+  vink-db:
+    image: postgres:18-alpine
+    container_name: vink-db
+    restart: unless-stopped
+    # Legt beim ersten Start ein Passwort nach ./geheim und startet dann
+    # Postgres wie gewohnt. Wie in docker/docker-compose.yml.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        if [ ! -s /geheim/db_passwort ]; then
+          echo "Vink: Erzeuge Datenbank-Passwort in /geheim/db_passwort."
+          tr -dc A-Za-z0-9 < /dev/urandom | head -c 40 > /geheim/db_passwort
+        fi
+        chown 1001:70 /geheim
+        chmod 750 /geheim
+        chown 70:1001 /geheim/db_passwort
+        chmod 440 /geheim/db_passwort
+        exec docker-entrypoint.sh "$$@"
+      - sh
+    command: [postgres]
+    environment:
+      POSTGRES_DB: vink
+      POSTGRES_USER: vink
+      POSTGRES_PASSWORD_FILE: /geheim/db_passwort
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      # Ab Postgres 18 auf /var/lib/postgresql, nicht auf .../data.
+      # ./postgres gehört danach uid 70: kein `chown -R` über den Ordner.
+      - ./postgres:/var/lib/postgresql
+      - ./geheim:/geheim
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U vink -d vink']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+    logging:
+      options: { max-size: '20m', max-file: '3' }
+
+# networks:
+#   monitoring:
+#     external: true

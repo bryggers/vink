@@ -1,0 +1,16 @@
+{
+  "extends": "$app/tsconfig",
+  "include": ["src", "test", "*"],
+  "exclude": ["src/service-worker.ts"],
+  "compilerOptions": {
+    "strict": true,
+    "checkJs": true,
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "types": ["node", "$app/types"],
+    "paths": {
+      "#lib": ["./src/lib"],
+      "#lib/*": ["./src/lib/*"]
+    }
+  }
+}

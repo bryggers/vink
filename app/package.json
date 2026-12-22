@@ -1,0 +1,46 @@
+{
+  "name": "vink",
+  "version": "0.2.0",
+  "description": "Alarme aus Alertmanager, Grafana und eigenen Apps als Mitteilung und Ansicht auf dem Handy",
+  "license": "AGPL-3.0-or-later",
+  "homepage": "https://github.com/bryggers/vink",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lib": "./src/lib",
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vite dev",
+    "dev:db": "pglite-server --db=./.lokal/pgdata --port=54330 --host=127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node build/index.js",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=.env --experimental-strip-types src/lib/server/db/migrate.ts",
+    "probewelt": "node --env-file-if-exists=.env werkzeuge/probewelt/server.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.16",
+    "@electric-sql/pglite-socket": "^0.2.20",
+    "@sveltejs/adapter-node": "^6.0.2",
+    "@sveltejs/kit": "^3.2.0",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@types/node": "^26.6.6",
+    "drizzle-kit": "^0.31.11",
+    "svelte": "^5.57.3",
+    "svelte-check": "^4.3.3",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "hash-wasm": "^4.13.0",
+    "openid-client": "^6.9.0",
+    "postgres": "^4.1.1",
+    "web-push": "^4.0.0"
+  }
+}

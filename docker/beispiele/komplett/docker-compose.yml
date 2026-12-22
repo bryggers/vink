@@ -1,0 +1,151 @@
+# Vink mit einer kleinen, vollständigen Überwachung: node-exporter misst,
+# VictoriaMetrics speichert, vmalert prüft die Regeln, Alertmanager
+# bündelt, Vink meldet. Anleitung: LIESMICH.md in diesem Ordner.
+#
+#   docker compose up -d --build
+
+name: vink-komplett
+
+services:
+  vink:
+    build: ../../../app
+    image: vink:lokal
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      schluessel:
+        condition: service_completed_successfully
+    ports:
+      - ${VINK_PORT:-3000}:3000
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ORIGIN: ${ORIGIN:-http://localhost:${VINK_PORT:-3000}}
+      TZ: ${TZ:-Europe/Berlin}
+      EINGANG_SCHLUESSEL_DATEI: /schluessel/eingang
+      ALERTMANAGER_URL: http://alertmanager:9093
+      REGELN_URL: http://vmalert:8880
+      MESSWERTE_URL: http://victoriametrics:8428
+      METRIK_URL: http://victoriametrics:8428/api/v1/import/prometheus
+    volumes:
+      - geheim:/geheim
+      - schluessel:/schluessel:ro
+    logging: &logging
+      options: { max-size: '20m', max-file: '3' }
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # Legt beim ersten Start ein Passwort in das Volume `geheim`, wie in
+    # docker/docker-compose.yml.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        if [ ! -s /geheim/db_passwort ]; then
+          echo "Vink: Erzeuge Datenbank-Passwort in /geheim/db_passwort."
+          tr -dc A-Za-z0-9 < /dev/urandom | head -c 40 > /geheim/db_passwort
+        fi
+        chown 1001:70 /geheim
+        chmod 750 /geheim
+        chown 70:1001 /geheim/db_passwort
+        chmod 440 /geheim/db_passwort
+        exec docker-entrypoint.sh "$$@"
+      - sh
+    command: [postgres]
+    environment:
+      POSTGRES_DB: vink
+      POSTGRES_USER: vink
+      POSTGRES_PASSWORD_FILE: /geheim/db_passwort
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - postgres:/var/lib/postgresql
+      - geheim:/geheim
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U vink -d vink']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+    logging: *logging
+
+  # Erzeugt einmal den Schlüssel, mit dem sich Alertmanager bei Vink
+  # ausweist, und beendet sich. Beide lesen ihn aus derselben Datei.
+  schluessel:
+    image: postgres:18-alpine
+    network_mode: none
+    entrypoint:
+      - sh
+      - -c
+      - |
+        [ -s /schluessel/eingang ] || tr -dc A-Za-z0-9 < /dev/urandom | head -c 40 > /schluessel/eingang
+        chmod 444 /schluessel/eingang
+    volumes:
+      - schluessel:/schluessel
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0
+    restart: unless-stopped
+    depends_on:
+      schluessel:
+        condition: service_completed_successfully
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - schluessel:/schluessel:ro
+      - alertmanager:/alertmanager
+    logging: *logging
+
+  vmalert:
+    image: victoriametrics/vmalert:v1.156.0
+    restart: unless-stopped
+    depends_on: [victoriametrics, alertmanager]
+    command:
+      - -datasource.url=http://victoriametrics:8428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -remoteRead.url=http://victoriametrics:8428
+      - -notifier.url=http://alertmanager:9093
+      - -rule=/regeln/*.yml
+      - -evaluationInterval=30s
+    volumes:
+      - ./regeln:/regeln:ro
+    logging: *logging
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.156.0
+    restart: unless-stopped
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=90d
+      - -promscrape.config=/etc/scrape.yml
+    volumes:
+      - ./scrape.yml:/etc/scrape.yml:ro
+      - messwerte:/storage
+    logging: *logging
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    restart: unless-stopped
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|run|var/lib/docker)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    logging: *logging
+
+volumes:
+  postgres:
+  geheim:
+  schluessel:
+  alertmanager:
+  messwerte:

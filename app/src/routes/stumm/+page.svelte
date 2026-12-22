@@ -1,0 +1,464 @@
+<script lang="ts">
+	/**
+	 * Alle laufenden Stummschaltungen, auch die, die in Alertmanager selbst
+	 * oder mit amtool angelegt wurden. Aufheben fragt einmal nach
+	 * (alerts.md: destruktive Aktion bestätigen).
+	 *
+	 * Per Wischen: nach rechts eine Stunde länger, nach links aufheben –
+	 * dort ohne Rückfrage, dafür mit Rückgängig (wie Löschen in Mail). Der
+	 * Ring zeigt, wie viel noch übrig ist. Langer Druck (Rechtsklick am
+	 * Mac): um 1 Stunde, 4 Stunden oder einen Tag verlängern, Aufheben.
+	 *
+	 * „Wartung jetzt …“: alles außer Kritischem für eine Weile stumm, mit
+	 * Rückgängig – für die Zeit, in der jemand an der Anlage schraubt.
+	 * „Wartung planen …“: dasselbe mit Termin und Auswahl der Bereiche,
+	 * etwa für einen angekündigten Stromausfall. Bis zum Beginn unter
+	 * „Geplant“, danach unter „Läuft“. Eine geplante Wartung können mehrere
+	 * Stummschaltungen sein (lib/wartung.ts), die Zeile handelt für alle.
+	 */
+	import WartungPlanen from '#lib/components/WartungPlanen.svelte';
+	import { WARTUNG_DAUERN } from '#lib/stumm';
+	import Kontextmenue from '#lib/components/Kontextmenue.svelte';
+	import { langer_druck } from '#lib/druck';
+	import { flip } from 'svelte/animate';
+	import { slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+	import { invalidate } from '$app/navigation';
+	import Wischzeile from '#lib/components/Wischzeile.svelte';
+	import { aktion } from '#lib/aktion';
+	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { uhrzeit, tag_schluessel, tag_name } from '#lib/zeit';
+	import Seite from '#lib/components/Seite.svelte';
+	import Symbol from '#lib/components/Symbol.svelte';
+	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
+	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
+	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
+	import { dauer, zeitpunkt } from '#lib/zeit';
+
+	let { data, form } = $props();
+	let frage = $state<{ ids: string[]; titel: string; beginn: string; bis: string; zustand: string } | null>(null);
+	let frage_offen = $state(false);
+	// Die Uhr läuft weiter, damit Ring und „noch …“ stimmen.
+	let jetzt = $state(new Date());
+	$effect(() => {
+		jetzt = new Date(data.jetzt);
+		const t = setInterval(() => (jetzt = new Date()), 30_000);
+		return () => clearInterval(t);
+	});
+
+	/** Anteil, der noch übrig ist (1 = gerade angelegt, 0 = läuft ab). */
+	function rest(s: { beginn: string; bis: string }): number {
+		const a = new Date(s.beginn).getTime();
+		const b = new Date(s.bis).getTime();
+		if (b <= a) return 0;
+		return Math.min(1, Math.max(0, (b - jetzt.getTime()) / (b - a)));
+	}
+
+	async function verlaengern(s: { ids: string[]; titel: string }, um: '1h' | '4h' | '1d' = '1h') {
+		const r = await aktion<{ bis: string }>('/stumm?/verlaengern', { id: s.ids.join(','), um });
+		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
+		await invalidate('app:alarme', true);
+		hinweis_zeigen({ text: `„${s.titel}“ stumm bis ${zeitpunkt(r.daten.bis, new Date())}` });
+	}
+
+	async function sofort_aufheben(s: { ids: string[]; titel: string; beginn: string; bis: string; zustand: string }) {
+		const r = await aktion('/stumm?/aufheben', { id: s.ids.join(',') });
+		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
+		await invalidate('app:alarme', true);
+		hinweis_zeigen({
+			text: s.zustand === 'pending' ? `„${s.titel}“ abgesagt` : `„${s.titel}“ meldet sich wieder`,
+			rueckgaengig: async () => {
+				const z = await aktion('/stumm?/wiederherstellen', { id: s.ids.join(','), bis: s.bis, ab: s.beginn });
+				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				await invalidate('app:alarme', true);
+			}
+		});
+	}
+
+	type Schaltung = (typeof data.schaltungen)[number];
+	let menue = $state<{ s: Schaltung; anker: DOMRect } | null>(null);
+	const menue_eintraege = $derived.by(() => {
+		if (!menue) return [];
+		const { s } = menue;
+		const zu = () => (menue = null);
+		if (s.zustand === 'pending') return [{ text: 'Absagen', zerstoerend: true, tun: () => (zu(), void sofort_aufheben(s)) }];
+		return [
+			{ text: '1 Stunde länger', tun: () => (zu(), void verlaengern(s, '1h')) },
+			{ text: '4 Stunden länger', tun: () => (zu(), void verlaengern(s, '4h')) },
+			{ text: '1 Tag länger', tun: () => (zu(), void verlaengern(s, '1d')) },
+			{ text: 'Aufheben', zerstoerend: true, tun: () => (zu(), void sofort_aufheben(s)) }
+		];
+	});
+	const ruhig = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const gleiten = { duration: ruhig ? 0 : 280, easing: cubicOut };
+
+	let planen_offen = $state(false);
+	const geplant = $derived(data.schaltungen.filter((s) => s.zustand === 'pending').sort((x, y) => x.beginn.localeCompare(y.beginn)));
+	const laeuft = $derived(data.schaltungen.filter((s) => s.zustand !== 'pending'));
+
+	async function planen(p: { anlass: string; ab: string; bis: string; alle: boolean; bereiche: string[]; kritisch: boolean }) {
+		const r = await aktion<{ ids: string; ab: string; bis: string; anlass: string }>('/stumm?/planen', {
+			anlass: p.anlass,
+			ab: p.ab,
+			bis: p.bis,
+			alle: p.alle ? '1' : '0',
+			bereiche: p.bereiche.join(','),
+			kritisch: p.kritisch ? '1' : '0'
+		});
+		if (!r.ok) return r.fehler;
+		await invalidate('app:alarme', true);
+		const ids = r.daten.ids;
+		hinweis_zeigen({
+			text: `„${p.anlass}“ geplant: ${spanne({ beginn: r.daten.ab, bis: r.daten.bis })}`,
+			rueckgaengig: async () => {
+				const z = await aktion('/stumm?/aufheben', { id: ids });
+				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				await invalidate('app:alarme', true);
+			}
+		});
+		return null;
+	}
+
+	/** Für Termine immer mit Tag: „Heute“, „Morgen“ oder „So., 20. Dez.“ */
+	function tag_text(d: string): string {
+		const morgen = new Date(jetzt.getTime() + 86400_000);
+		return tag_schluessel(d) === tag_schluessel(morgen) ? 'Morgen' : tag_name(d, jetzt);
+	}
+
+	/** „Morgen, 10:00 – 12:30“, am selben Tag ohne zweites Datum. */
+	function spanne(s: { beginn: string; bis: string }): string {
+		const a = `${tag_text(s.beginn)}, ${uhrzeit(s.beginn)}`;
+		const gleich = tag_schluessel(s.beginn) === tag_schluessel(s.bis);
+		return `${a} – ${gleich ? uhrzeit(s.bis) : `${tag_text(s.bis)}, ${uhrzeit(s.bis)}`}`;
+	}
+
+	let wartung_offen = $state(false);
+	let wartung_sendet = $state(false);
+	const wartung_laeuft = $derived(data.schaltungen.some((s) => s.wartung));
+	async function wartung(dauer: string) {
+		wartung_sendet = true;
+		const r = await aktion<{ id: string; bis: string }>('/stumm?/wartung', { dauer });
+		wartung_sendet = false;
+		wartung_offen = false;
+		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
+		await invalidate('app:alarme', true);
+		hinweis_zeigen({
+			text: `Wartung bis ${zeitpunkt(r.daten.bis, new Date())}: nur Kritisches meldet sich`,
+			rueckgaengig: async () => {
+				const z = await aktion('/stumm?/aufheben', { id: r.daten.id });
+				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				await invalidate('app:alarme', true);
+			}
+		});
+	}
+
+	const zusatz = (s: { wartung?: boolean; umfang: string | null; alle: boolean; abgleicher: { name: string; wert: string; zeichen: string }[] }) =>
+		s.umfang ? s.umfang : s.wartung ? 'Alles außer Kritischem' : s.alle ? 'Alle dieser Art' : s.abgleicher.filter((m) => m.name !== 'alertname').map((m) => (m.zeichen === '=' ? m.wert : `${m.name}${m.zeichen}${m.wert}`)).join(' · ');
+</script>
+
+<svelte:head><title>Stumm – Vink</title></svelte:head>
+
+<Seite titel="Stumm">
+	{#snippet rechts()}<EinstellungenKnopf />{/snippet}
+
+	{#if form?.fehler}
+		<div class="band kritisch" role="alert">
+			<SchwereSymbol schwere="critical" groesse="1.3em" />
+			<p>{form.fehler}</p>
+		</div>
+	{/if}
+
+	{#if data.erreichbar}
+		<section class="gruppe">
+			<ul class="liste">
+				{#if !wartung_laeuft}
+					<li>
+						<button class="zeile knopf wartung" type="button" onclick={() => (wartung_offen = true)}>
+							<Symbol name="stumm" groesse="1.2em" /> Wartung jetzt …
+						</button>
+					</li>
+				{/if}
+				<li>
+					<button class="zeile knopf wartung" type="button" onclick={() => (planen_offen = true)}>
+						<Symbol name="kalender" groesse="1.2em" /> Wartung planen …
+					</button>
+				</li>
+			</ul>
+			<p class="fuss">
+				{#if !wartung_laeuft}Jetzt: alles außer Kritischem für eine Weile stumm.{/if}
+				Planen: für einen Termin, etwa einen angekündigten Stromausfall.
+			</p>
+		</section>
+	{/if}
+
+	{#if !data.erreichbar}
+		<div class="band warnung" role="status">
+			<SchwereSymbol schwere="warning" groesse="1.3em" />
+			<p>Alertmanager antwortet nicht. Stummschaltungen lassen sich gerade weder sehen noch ändern.</p>
+		</div>
+	{:else if data.schaltungen.length === 0}
+		<div class="leer">
+			<span class="symbol"><Symbol name="stumm" groesse="3em" /></span>
+			<h2>Nichts stumm</h2>
+			<p>Jeder Alarm meldet sich. Zum Stummschalten auf Aktiv eine Zeile nach links wischen oder lange drücken.</p>
+		</div>
+	{:else}
+		{#if geplant.length}
+			<section class="gruppe">
+				<h2>Geplant</h2>
+				<ul class="liste" style:--trenner-links="58px">
+					{#each geplant as s (s.id)}
+						<li use:langer_druck={(anker) => (menue = { s, anker })} animate:flip={gleiten} transition:slide={gleiten}>
+							<Wischzeile
+								rechts={{
+									beschriftung: 'Absagen',
+									vorlesen: `Wartung absagen: ${s.titel}`,
+									zerstoerend: true,
+									ausfuehren: () => void sofort_aufheben(s)
+								}}
+							>
+								<div class="zeile">
+									<span class="plakette-kalender" aria-hidden="true"><Symbol name="kalender" groesse="1.05em" /></span>
+									<div class="inhalt">
+										<div class="haupt">{s.titel}</div>
+										<div class="neben">{spanne(s)}</div>
+										<div class="neben">in {dauer(new Date(s.beginn).getTime() - jetzt.getTime())}{#if zusatz(s)}{' · '}{zusatz(s)}{/if}</div>
+										<div class="neben klein">Von {s.von}</div>
+									</div>
+									<button
+										class="text-knopf"
+										type="button"
+										onclick={() => {
+											frage = s;
+											frage_offen = true;
+										}}>Absagen</button
+									>
+								</div>
+							</Wischzeile>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+		{#if laeuft.length}
+			<section class="gruppe">
+				{#if geplant.length}<h2>Läuft</h2>{/if}
+				<ul class="liste" style:--trenner-links="58px">
+					{#each laeuft as s (s.id)}
+						{@const r = rest(s)}
+					<li
+						use:langer_druck={(anker) => (menue = { s, anker })}
+						animate:flip={gleiten}
+						transition:slide={gleiten}
+					>
+						<Wischzeile
+							links={{
+								beschriftung: '+1 Std.',
+								vorlesen: `Eine Stunde länger stumm: ${s.titel}`,
+								farbe: 'var(--stumm)',
+								ausfuehren: () => void verlaengern(s)
+							}}
+							rechts={{
+								beschriftung: 'Aufheben',
+								vorlesen: `Aufheben, wieder melden: ${s.titel}`,
+								zerstoerend: true,
+								ausfuehren: () => void sofort_aufheben(s)
+							}}
+						>
+						<div class="zeile">
+							<span class="ring" aria-hidden="true">
+								<svg viewBox="0 0 36 36">
+									<circle class="spur" cx="18" cy="18" r="15.5" />
+									<circle
+										class="rest"
+										cx="18"
+										cy="18"
+										r="15.5"
+										pathLength="100"
+										stroke-dasharray="{(r * 100).toFixed(1)} 100"
+									/>
+								</svg>
+								<span class="mond"><Symbol name="stumm" gefuellt groesse="0.95em" /></span>
+							</span>
+							<div class="inhalt">
+								<div class="haupt">{s.titel}</div>
+								{#if zusatz(s)}<div class="neben">{zusatz(s)}</div>{/if}
+								<div class="neben">
+									{s.zustand === 'pending' ? `Ab ${zeitpunkt(s.beginn, jetzt)} bis` : 'Bis'}
+									{zeitpunkt(s.bis, jetzt)} · noch {dauer(new Date(s.bis).getTime() - jetzt.getTime())}
+								</div>
+								<div class="neben klein">
+									Von {s.von}{#if s.trifft > 0}{' · '}betrifft {s.trifft} {s.trifft === 1 ? 'feuernden Alarm' : 'feuernde Alarme'}{/if}
+								</div>
+							</div>
+							<button
+								class="text-knopf"
+								type="button"
+								onclick={() => {
+									frage = s;
+									frage_offen = true;
+								}}>Aufheben</button
+							>
+						</div>
+						</Wischzeile>
+					</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+	{/if}
+</Seite>
+
+<Kontextmenue
+	offen={menue !== null}
+	anker={menue?.anker ?? null}
+	titel={menue?.s.titel}
+	eintraege={menue_eintraege}
+	onschliessen={() => (menue = null)}
+/>
+
+<!-- Rückfragen als Aktionsblatt: unten am iPhone,
+     „Abbrechen“ fett und getrennt, Zerstörendes in Rot. -->
+<Aktionsblatt
+	offen={wartung_offen}
+	nachricht="Alles außer Kritischem stumm. Wie lange?"
+	aktionen={WARTUNG_DAUERN.map((d) => ({ text: d.text, tun: () => void (wartung_sendet || wartung(d.wert)) }))}
+	onabbrechen={() => (wartung_offen = false)}
+/>
+
+<Aktionsblatt
+	offen={frage_offen}
+	nachricht={frage
+		? frage.zustand === 'pending'
+			? `„${frage.titel}“ findet nicht statt. Alarme melden sich zur geplanten Zeit wie sonst.`
+			: `„${frage.titel}“ meldet sich danach wieder.`
+		: undefined}
+	aktionen={[
+		{
+			text: frage?.zustand === 'pending' ? 'Wartung absagen' : 'Stummschaltung aufheben',
+			zerstoerend: true,
+			tun: () => {
+				const s = frage;
+				frage_offen = false;
+				if (s) void sofort_aufheben(s);
+			}
+		}
+	]}
+	onabbrechen={() => (frage_offen = false)}
+/>
+
+<WartungPlanen
+	bind:offen={planen_offen}
+	umfeld={data.planung.umfeld}
+	feuernd={data.planung.feuernd}
+	onplanen={planen}
+/>
+
+<style>
+	/* Langer Druck gehört dem Kontextmenü. */
+	.liste > li {
+		-webkit-touch-callout: none;
+		-webkit-user-select: none;
+		user-select: none;
+	}
+
+	.ring {
+		position: relative;
+		flex: none;
+		width: 30px;
+		height: 30px;
+		align-self: flex-start;
+		display: grid;
+		place-items: center;
+	}
+
+	.ring svg {
+		position: absolute;
+		inset: 0;
+		transform: rotate(-90deg);
+		fill: none;
+		stroke-width: 3;
+	}
+
+	.ring .spur {
+		stroke: var(--linie);
+	}
+
+	.ring .rest {
+		stroke: var(--stumm);
+		stroke-linecap: round;
+		transition: stroke-dasharray 0.6s ease;
+	}
+
+	.mond {
+		color: var(--stumm);
+		display: inline-flex;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.ring .rest {
+			transition: none;
+		}
+	}
+
+	.klein {
+		font-size: var(--fussnote);
+	}
+
+	/* Aktionen in der Liste wie in iOS links mit Symbol, nicht mittig. */
+	.zeile.knopf.wartung {
+		justify-content: flex-start;
+		gap: var(--raum-3);
+	}
+
+	.plakette-kalender {
+		flex: none;
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		align-self: flex-start;
+		background: var(--akzent-leise);
+		color: var(--akzent);
+	}
+
+	.text-knopf {
+		border: 0;
+		background: none;
+		color: var(--akzent);
+		font-size: var(--koerper);
+		min-height: var(--treffflaeche);
+		padding: 0 var(--raum-1);
+		cursor: pointer;
+		flex: none;
+	}
+
+	.leer {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		gap: var(--raum-2);
+		padding: var(--raum-7) var(--raum-4);
+	}
+
+	.leer .symbol {
+		color: var(--text-dritt);
+	}
+
+	.leer h2 {
+		font-size: var(--titel-2);
+		font-weight: 700;
+		margin-top: var(--raum-2);
+	}
+
+	.leer p {
+		color: var(--text-zweit);
+		font-size: var(--hinweis);
+		max-width: 22rem;
+	}
+
+</style>
