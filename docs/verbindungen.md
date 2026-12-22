@@ -59,10 +59,10 @@ wartet darauf höchstens anderthalb Sekunden.
 
 Du brauchst die Integration „Vink“ (Repo
 [vink-homeassistant](https://github.com/bryggers/vink-homeassistant),
-über HACS oder von Hand nach `custom_components/vink`).
+über den Marketplace oder von Hand nach `custom_components/vink`).
 
-1. In Vink **Profilbild › Schlüssel › Neuer Schlüssel**, als Zweck **Voller
-   Zugriff**, als Name „Home Assistant“. Kopieren.
+1. In Vink **Profilbild › Schlüssel › Neuer Schlüssel**, als Zweck
+   **Home Assistant**. Kopieren.
 2. In Home Assistant **Einstellungen › Geräte & Dienste › Integration
    hinzufügen › Vink**. Adresse und Schlüssel einsetzen.
 3. Wählen, was Home Assistant tun soll. Alles lässt sich später ändern.
