@@ -4,16 +4,10 @@
 
 <h1 align="center">Vink</h1>
 
-<p align="center"><b>Alarme, die ankommen.</b><br>
-Mitteilungen aus Alertmanager, Grafana und eigenen Apps, mit Verlauf,<br>
-Stummschalten und Wartung, selbst gehostet, als App auf iPhone, iPad und Mac.</p>
+*Vink* ist Dänisch und heißt Wink oder Hinweis. Die App schickt Alarme aufs Handy und zeigt, was gerade nicht stimmt.
+Selbst prüft sie nichts. Das machen Prometheus, Grafana, Home Assistant oder ein eigenes Skript.
 
-<p align="center">
-  <a href="docs/installation.md">Installation</a> ·
-  <a href="docs/quellen.md">Quellen anschließen</a> ·
-  <a href="docs/api.md">API</a> ·
-  <a href="docs/architektur.md">Architektur</a>
-</p>
+Bei uns läuft sie seit Dezember 2026. Ein fertiges Produkt ist sie nicht, und die Oberfläche gibt es nur auf Deutsch.
 
 <table align="center">
   <tr>
@@ -50,31 +44,33 @@ Stummschalten und Wartung, selbst gehostet, als App auf iPhone, iPad und Mac.</p
   </tr>
 </table>
 
-*Et vink* ist dänisch: ein Wink, ein Zeichen, ein Hinweis.
+## Eine Platte läuft voll
 
-## Was Vink kann
+1. Prometheus merkt, dass auf dem NAS über 85 % belegt sind, und Alertmanager gibt es an Vink weiter.
+2. Das Handy meldet sich. Ein Tipp auf die Mitteilung zeigt, wie sich die Platte in den letzten 24 Stunden gefüllt hat und wo die Schwelle liegt.
+3. Passt es gerade nicht, wischt man den Alarm in der Liste nach links. Dann ist eine Stunde Ruhe.
+4. Nach dem Aufräumen kommt die Entwarnung.
 
-- **Mitteilungen aufs Handy**, auch wenn die App zu ist, über Web Push und ohne App Store. Je Gerät einstellbar: alles oder nur Kritisches, mit oder ohne Entwarnung, mit Nachtruhe und einer Zusammenfassung am Morgen.
-- **Aktiv:** was gerade feuert, das Schlimmste zuerst, live. Feuert nichts, steht da, seit wann Ruhe ist.
-- **Alarm:** was los ist, seit wann, wie oft in den letzten 30 Tagen, und der Messwert der Regel als Kurve mit ihrer Schwelle.
-- **Stummschalten:** einen Alarm, alle seiner Art oder eine ganze Regel, für eine Stunde bis eine Woche, mit einem Wisch und mit Rückgängig.
-- **Wartung:** sofort oder für einen Termin, für alles oder nur für das Netzwerk. Kritisches meldet sich weiter, wenn du es nicht ausdrücklich mit abschaltest.
-- **Regeln:** alle Alarmregeln in Worten, auch die, die sich gerade anbahnen. „Schwelle ausprobieren“ rechnet nach, wie oft eine Regel mit einem anderen Wert gefeuert hätte.
-- **Verlauf:** jeder Alarm und jede Mitteilung ein Jahr lang, mit Suche, und auf welchem Weg sie zugestellt wurde.
-- **Zusammen mit anderen:** Mit [Pleje](https://github.com/bryggers/pleje) steht am Alarm gleich, welche Batterie ein Gerät braucht und ob sie da ist, und Erledigtes trägst du dort ein. In [Home Assistant](https://github.com/bryggers/vink-homeassistant) schalten Alarme Licht, und Home Assistant meldet eigene. [So geht’s](docs/verbindungen.md).
-- **Ersatzweg:** Ist kein Gerät erreichbar, gibt Vink den Alarm an einen Webhook weiter, etwa an Home Assistant.
-- **Mehrere Personen:** eigene Konten mit Passwort oder Anmeldung über [OpenID Connect](docs/anmeldung.md), weitere Personen per Einladungslink.
+## Und sonst
 
-Vink prüft selbst nichts. Die Regeln bleiben, wo sie sind, in Prometheus,
-vmalert, Grafana oder deinen eigenen Programmen. Vink nimmt entgegen, was
-sie melden, bringt es aufs Handy und zeigt es an.
+- Mit Nachtruhe weckt nur, was kritisch ist. Morgens steht in einer Mitteilung, wie viel sonst noch war.
+- Wird am Donnerstag der Strom abgestellt, plant man dafür eine Wartung. Dann meldet sich nur Kritisches, sofern Vink selbst noch Strom hat.
+- Feuert eine Regel ständig, probiert man eine andere Schwelle aus. Vink rechnet nach, wie oft sie damit in der letzten Woche gefeuert hätte.
+- Mit [Pleje](https://github.com/bryggers/pleje) steht bei einer leeren Batterie gleich dabei, welche Zelle hineingehört und ob noch eine da ist.
+- Dass es selbst ausgefallen ist, kann Vink schlecht melden. Dafür gibt es [fertige Regeln](docs/betrieb.md#vink-selbst-überwachen), die man an Vink vorbei schickt, etwa per E-Mail.
 
-Gedacht ist es für einen Haushalt oder ein kleines Team: Wer ein Konto hat,
-sieht alle Alarme und darf alles. Die Oberfläche ist deutsch.
+## Was man braucht
+
+| Vorhanden | Dann geht |
+|---|---|
+| nur Docker | Alarme aus eigenen Skripten, mit Verlauf, Stummschalten und Wartung |
+| Alertmanager oder Grafana | alles, was dort schon Alarm schlägt |
+| Prometheus, oder vmalert mit VictoriaMetrics | dazu die Regeln, die Kurven und was sich gerade anbahnt |
+| [Home Assistant](https://github.com/bryggers/vink-homeassistant) | Alarme aus dem Haus, etwa Rauch, Wasser oder schwache Batterien |
+
+Wer noch gar keine Überwachung hat, fängt mit [diesem Beispiel](docker/beispiele/komplett/LIESMICH.md) an. Es startet Messwerte, Regeln, Alertmanager und Vink zusammen.
 
 ## Installieren
-
-Es braucht einen Rechner mit Docker, mehr nicht.
 
 ```sh
 git clone https://github.com/bryggers/vink.git
@@ -83,99 +79,26 @@ echo 'ORIGIN=http://192.168.1.20:3000' > .env   # Adresse dieses Rechners
 docker compose up -d --build
 ```
 
-Danach diese Adresse öffnen und das erste Konto anlegen. Passwort der
-Datenbank und Schlüssel für Mitteilungen entstehen beim ersten Start von
-selbst.
+Danach die Adresse öffnen und das erste Konto anlegen. Den Eintrag für Alertmanager, Grafana oder ein Skript gibt es unter **Einstellungen › Schlüssel** fertig zum Kopieren.
 
-**Noch gar keine Überwachung?** Das Beispiel
-[docker/beispiele/komplett](docker/beispiele/komplett/LIESMICH.md) startet
-Messwerte, Regeln, Alertmanager und Vink in einem Zug.
+Mitteilungen brauchen [HTTPS](docs/installation.md#https). Auf dem iPhone muss Vink dafür auf dem Home-Bildschirm liegen, das will Apple so.
 
-Für Mitteilungen und die App auf dem Home-Bildschirm braucht Vink HTTPS.
-Wie das mit einem Proxy oder mit Tailscale geht, steht in der
-[Anleitung](docs/installation.md#https).
+Wer ein Konto hat, sieht alles und darf alles. Für einen Haushalt oder ein kleines Team passt das, ins offene Internet gehört Vink nicht.
 
-## Alarme anschließen
+## Anleitungen
 
-In der App unter **Einstellungen › Schlüssel** einen Schlüssel anlegen. Den
-fertigen Eintrag mit Adresse und Schlüssel zeigt Vink gleich dazu, für
-Alertmanager zum Beispiel diesen:
-
-```yaml
-receivers:
-  - name: vink
-    webhook_configs:
-      - url: https://vink.example.org/eingang
-        send_resolved: true
-        http_config:
-          authorization:
-            credentials: vink_…
-```
-
-Eine eigene App oder ein Skript meldet einfach, was gerade gilt. Was neu und
-was vorbei ist, merkt Vink selbst:
-
-```sh
-curl -X PUT https://vink.example.org/api/v1/alarme \
-  -H 'Authorization: Bearer vink_…' -H 'Content-Type: application/json' \
-  -d '{"alarme": [{"labels": {"alertname": "SicherungAlt", "severity": "warning"},
-                   "annotations": {"summary": "Sicherung ist alt", "description": "nas: seit 3 Tagen"}}]}'
-```
-
-Unter **Einstellungen › Quellen** lassen sich außerdem Alertmanager (für
-Abgleich und Stummschalten), vmalert oder Prometheus (für die Regeln) und die
-Messwerte (für die Kurven) verbinden. Alles davon ist freiwillig, und die
-Oberfläche zeigt nur, was verbunden ist. Mehr in
-[docs/quellen.md](docs/quellen.md), auch zu Grafana. Ohne Prometheus kommen
-Alarme am einfachsten aus [Home Assistant](docs/verbindungen.md#home-assistant).
-
-## Betrieb
-
-| Thema | Doku |
-|---|---|
-| Installation, HTTPS, iPhone einrichten | [docs/installation.md](docs/installation.md) |
-| Alertmanager, Grafana, Prometheus, eigene Apps | [docs/quellen.md](docs/quellen.md) |
-| Pleje, Home Assistant und Styr verbinden | [docs/verbindungen.md](docs/verbindungen.md) |
-| Konten, Einladungen, Anmeldung mit Authentik, Keycloak oder Pocket ID | [docs/anmeldung.md](docs/anmeldung.md) |
-| Alle Einstellungen | [docs/konfiguration.md](docs/konfiguration.md) |
-| Sicherung, Aktualisieren, Vink selbst überwachen | [docs/betrieb.md](docs/betrieb.md) |
-| Schnittstelle für Programme | [docs/api.md](docs/api.md) |
+- [Installation, HTTPS und iPhone](docs/installation.md)
+- [Alertmanager, Grafana, Prometheus und eigene Skripte](docs/quellen.md)
+- [Pleje, Home Assistant und Styr](docs/verbindungen.md)
+- [Konten, Einladungen und OpenID Connect](docs/anmeldung.md)
+- [Alle Einstellungen](docs/konfiguration.md)
+- [Sicherung, Updates und Überwachung](docs/betrieb.md)
+- [Schnittstelle](docs/api.md) und [Aufbau](docs/architektur.md)
 
 ## Entwickeln
 
-Vink ist eine SvelteKit-App mit PostgreSQL und Drizzle. Zum Entwickeln
-braucht es weder einen Postgres-Server noch einen Alertmanager noch ein
-Konto: PGlite ersetzt die Datenbank, eine erfundene Probewelt spielt
-Alertmanager, vmalert und Messwerte, und eine Schein-Anmeldung meldet als
-„anna“ an.
-
-```sh
-cd app
-npm ci
-cp .env.lokal.example .env
-npm run dev:db          # läuft weiter, zweites Terminal für den Rest
-npm run db:migrate
-npm run dev             # http://127.0.0.1:5178, drittes Terminal
-npm run probewelt       # schickt Alarme und läuft weiter
-```
-
-Vor einem Pull Request müssen `npm run check`, `npm test` und
-`npm run build` durchlaufen. Bezeichner, Kommentare und Oberfläche sind
-deutsch.
-
-| Ordner | Inhalt |
-|---|---|
-| [app/](app/) | Die App: SvelteKit, Datenbankschema, Migrationen, Tests, Dockerfile |
-| [docker/](docker/) | Compose-Datei, Beispiele mit Tailscale und mit kompletter Überwachung, Sicherung |
-| [docs/](docs/) | Anleitungen, Architektur, API, Gestaltung |
-
-## Verwandt
-
-- [Vink für Home Assistant](https://github.com/bryggers/vink-homeassistant): die Integration dazu.
-- [Pleje](https://github.com/bryggers/pleje): was im Haus dran ist, Wartung, Batterien und Material.
-- [Styr](https://github.com/sty-re/styr): Einkaufsliste, Vorrat, Essensplan und Rezepte. Gestaltung, Konten und Einladungen von Vink stammen von dort.
+Gebaut mit SvelteKit und PostgreSQL. Zum Entwickeln werden Datenbank und Alertmanager nachgespielt. Wie das geht, steht in [CLAUDE.md](CLAUDE.md#entwickeln).
 
 ## Lizenz
 
-AGPL-3.0-or-later, siehe [LICENSE](LICENSE). Die Lizenzen der Abhängigkeiten
-und Symbole stehen in [docs/lizenzen.md](docs/lizenzen.md).
+[AGPL-3.0-or-later](LICENSE), dazu die [Lizenzen der Abhängigkeiten](docs/lizenzen.md).
