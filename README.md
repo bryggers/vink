@@ -70,6 +70,8 @@ Bei uns läuft sie seit Dezember 2026. Ein fertiges Produkt ist sie nicht, und d
 
 Wer noch gar keine Überwachung hat, fängt mit [diesem Beispiel](docker/beispiele/komplett/LIESMICH.md) an. Es startet Messwerte, Regeln, Alertmanager und Vink zusammen.
 
+Wie die Apps zusammenarbeiten, steht bei [Bryggers](https://github.com/bryggers).
+
 ## Installieren
 
 ```sh
