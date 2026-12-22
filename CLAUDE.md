@@ -40,6 +40,7 @@ Instanz gehört eine `CLAUDE.local.md` daneben (nicht im Repo).
 cd app
 npm ci
 cp .env.lokal.example .env
+mkdir -p .lokal
 npm run dev:db          # PGlite auf 54330, läuft weiter
 npm run db:migrate
 npm run dev             # http://127.0.0.1:5178, angemeldet als „anna“

@@ -10,6 +10,11 @@ Einstellungen der Verweis „Quelltext“; er kommt aus `homepage` in
 Geprüft am 2026-12-22. Alle Abhängigkeiten und die Symbole vertragen sich mit
 der AGPL.
 
+## Aus Styr übernommen
+
+Gestaltung, Konten, Einladungen und Teile der Oberfläche stammen aus
+[Styr](https://github.com/sty-re/styr), ebenfalls AGPL-3.0-or-later.
+
 ## Abhängigkeiten
 
 Aus `app/package-lock.json` (Feld `license` je Paket), getrennt nach dem, was
