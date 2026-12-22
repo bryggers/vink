@@ -197,14 +197,15 @@ describe('Home Assistant', () => {
 		await ha_annehmen({ link: null, ersatz_url: `${g.url}/api/webhook/ha`, ersetzen: false }, VINK);
 		expect((await ha_stand()).ersatzweg).toBe(true);
 		await verbindung_verbinden('ersatz', { url: `${g.url}/eigener`, token: null, link: null });
-		expect((await ha_stand()).ersatzweg).toBe(false);
+		// Unter „Apps“ darf dann nicht stehen, es gäbe keinen.
+		expect(await ha_stand()).toMatchObject({ ersatzweg: false, anderer_ersatzweg: true });
 		await verbund_trennen('home_assistant');
 		expect((await zugang('ersatz'))!.url).toBe(`${g.url}/eigener`);
 	});
 
 	it('meldet sich an, auch ohne Ersatzweg', async () => {
 		expect(await ha_annehmen({ link: 'https://ha.example.net/lovelace', ersatz_url: null, ersetzen: false }, VINK)).toMatchObject({ app: 'vink', gegenseitig: true });
-		expect(await ha_stand()).toEqual({ verbunden: true, link: 'https://ha.example.net', ersatzweg: false });
+		expect(await ha_stand()).toEqual({ verbunden: true, link: 'https://ha.example.net', ersatzweg: false, anderer_ersatzweg: false });
 		expect(await zugang('ersatz')).toBeNull();
 	});
 

@@ -76,7 +76,17 @@
 				</div>
 			</li>
 			{#if ha.verbunden}
-				<li><div class="zeile"><span class="haupt">Ersatzweg</span><span class="wert">{ha.ersatzweg ? 'an' : 'aus'}</span></div></li>
+				{#if ha.anderer_ersatzweg}
+					<li>
+						<a class="zeile" href="/einstellungen/quellen">
+							<span class="haupt">Ersatzweg</span>
+							<span class="wert">unter Quellen</span>
+							<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
+						</a>
+					</li>
+				{:else}
+					<li><div class="zeile"><span class="haupt">Ersatzweg</span><span class="wert">{ha.ersatzweg ? 'an' : 'aus'}</span></div></li>
+				{/if}
 				<li><button class="zeile knopf zerstoerend" type="button" onclick={() => (ha_trennen = true)}>Verbindung trennen</button></li>
 			{:else}
 				<li>

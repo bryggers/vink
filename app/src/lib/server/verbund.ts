@@ -291,7 +291,8 @@ export async function pleje_stand(): Promise<PlejeAnzeige> {
 
 export async function ha_stand() {
 	const z = await zeile('home_assistant');
-	return { verbunden: z !== undefined, link: z?.link ?? null, ersatzweg: await ersatz_von_ha(z) };
+	const ersatzweg = await ersatz_von_ha(z);
+	return { verbunden: z !== undefined, link: z?.link ?? null, ersatzweg, anderer_ersatzweg: !ersatzweg && (await zugang('ersatz')) !== null };
 }
 
 /** Nach dem Start und einmal am Tag: Ist Pleje verbunden, kennt Vink aber noch nicht (ältere Fassung, war gerade aus), einmal nachholen. */

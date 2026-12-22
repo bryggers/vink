@@ -291,7 +291,7 @@
 							<div class="inhalt">
 								<div class="haupt">{tag_ausgeschrieben(f.beginn)}</div>
 								<div class="neben">
-									{uhrzeit(f.beginn)}{#if f.ende} · {dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime())}{:else} · feuert{/if}
+									{uhrzeit(f.beginn)}{' · '}{f.ende ? dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime()) : 'feuert'}
 								</div>
 							</div>
 							<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
