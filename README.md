@@ -61,6 +61,7 @@ Stummschalten und Wartung, selbst gehostet, als App auf iPhone, iPad und Mac.</p
 - **Wartung:** sofort oder für einen Termin, für alles oder nur für das Netzwerk. Kritisches meldet sich weiter, wenn du es nicht ausdrücklich mit abschaltest.
 - **Regeln:** alle Alarmregeln in Worten, auch die, die sich gerade anbahnen. „Schwelle ausprobieren“ rechnet nach, wie oft eine Regel mit einem anderen Wert gefeuert hätte.
 - **Verlauf:** jeder Alarm und jede Mitteilung ein Jahr lang, mit Suche, und auf welchem Weg sie zugestellt wurde.
+- **Zusammen mit anderen:** Mit [Pleje](https://github.com/bryggers/pleje) steht am Alarm gleich, welche Batterie ein Gerät braucht und ob sie da ist, und Erledigtes trägst du dort ein. In [Home Assistant](https://github.com/bryggers/vink-homeassistant) schalten Alarme Licht, und Home Assistant meldet eigene. [So geht’s](docs/verbindungen.md).
 - **Ersatzweg:** Ist kein Gerät erreichbar, gibt Vink den Alarm an einen Webhook weiter, etwa an Home Assistant.
 - **Mehrere Personen:** eigene Konten mit Passwort oder Anmeldung über [OpenID Connect](docs/anmeldung.md), weitere Personen per Einladungslink.
 
@@ -125,14 +126,16 @@ Unter **Einstellungen › Quellen** lassen sich außerdem Alertmanager (für
 Abgleich und Stummschalten), vmalert oder Prometheus (für die Regeln) und die
 Messwerte (für die Kurven) verbinden. Alles davon ist freiwillig, und die
 Oberfläche zeigt nur, was verbunden ist. Mehr in
-[docs/quellen.md](docs/quellen.md), auch zu Grafana und Home Assistant.
+[docs/quellen.md](docs/quellen.md), auch zu Grafana. Ohne Prometheus kommen
+Alarme am einfachsten aus [Home Assistant](docs/verbindungen.md#home-assistant).
 
 ## Betrieb
 
 | Thema | Doku |
 |---|---|
 | Installation, HTTPS, iPhone einrichten | [docs/installation.md](docs/installation.md) |
-| Alertmanager, Grafana, Prometheus, Home Assistant, eigene Apps | [docs/quellen.md](docs/quellen.md) |
+| Alertmanager, Grafana, Prometheus, eigene Apps | [docs/quellen.md](docs/quellen.md) |
+| Pleje, Home Assistant und Styr verbinden | [docs/verbindungen.md](docs/verbindungen.md) |
 | Konten, Einladungen, Anmeldung mit Authentik, Keycloak oder Pocket ID | [docs/anmeldung.md](docs/anmeldung.md) |
 | Alle Einstellungen | [docs/konfiguration.md](docs/konfiguration.md) |
 | Sicherung, Aktualisieren, Vink selbst überwachen | [docs/betrieb.md](docs/betrieb.md) |
@@ -168,6 +171,8 @@ deutsch.
 
 ## Verwandt
 
+- [Vink für Home Assistant](https://github.com/bryggers/vink-homeassistant): die Integration dazu.
+- [Pleje](https://github.com/bryggers/pleje): was im Haus dran ist, Wartung, Batterien und Material.
 - [Styr](https://github.com/sty-re/styr): Einkaufsliste, Vorrat, Essensplan und Rezepte. Gestaltung, Konten und Einladungen von Vink stammen von dort.
 
 ## Lizenz

@@ -399,7 +399,7 @@
 							<div class="haupt">{zeile(a)}</div>
 							<div class="neben">
 								<span aria-hidden="true">seit {dauer(ms)}</span>
-								<span class="nur-vorlesen">seit {dauer_vorlesen(ms)}</span>
+								<span class="nur-vorlesen">seit {dauer_vorlesen(ms)}</span>{#if a.zusatz}{` · ${a.zusatz}`}{/if}
 							</div>
 						</div>
 						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>

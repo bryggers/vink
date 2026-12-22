@@ -1,3 +1,4 @@
+import type { Treffer } from '#lib/server/api_schluessel';
 import type { Benutzer } from '#lib/server/db/schema';
 
 declare global {
@@ -5,7 +6,7 @@ declare global {
 		interface Locals {
 			benutzer?: Benutzer;
 			/** Gesetzt, wenn die Anfrage mit einem Schlüssel kam (/api/, /eingang). */
-			schluessel?: { id: string; name: string; bereich: 'melden' | 'lesen' | 'haushalt' };
+			schluessel?: Treffer;
 		}
 		interface Error {
 			message: string;

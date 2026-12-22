@@ -2,6 +2,15 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.0 (2026-12-22)
+
+- **Pleje verbinden** (Einstellungen › Apps): Am Alarm steht, welche Batterie ein Gerät braucht, ob sie im Vorrat ist und wann sie zuletzt gewechselt wurde, oder welche Aufgabe überfällig ist. „Batterie gewechselt“, „Als erledigt eintragen“ und „Auf die Einkaufsliste“ gehen gleich dort, mit Rückgängig. Zelle und Vorrat stehen auch in der Mitteilung und in „Aktiv“. Umgekehrt kann Pleje Überfälliges als Alarm melden. Vorrat und Einkaufsliste kommen aus Styr ([verbindungen.md](verbindungen.md)).
+- **Home Assistant** bekommt eine eigene Integration, dazu Schnittstelle zum Stummschalten, für Wartung und zum Zuhören ([api.md](api.md)).
+- Alarme mit der Anmerkung `home_assistant` führen mit einem Tipp dorthin.
+- Endet ein stummgeschalteter Alarm, kommt keine Entwarnung mehr, auch ohne Alertmanager.
+- „Wartung jetzt“ lässt Alarme über Vink selbst laut, wie eine geplante Wartung schon immer.
+- Neue Variable, freiwillig: `EIGENE_ADRESSE`.
+
 ## 0.2.0 (2026-12-22)
 
 Die erste Fassung für andere. Vorher lief Vink nur in einem Haushalt.

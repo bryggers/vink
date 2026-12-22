@@ -254,6 +254,7 @@
 			</li>
 		{/snippet}
 		{@render weiter('/einstellungen/quellen', 'Quellen', data.quellen.text, data.quellen.fehler)}
+		{@render weiter('/einstellungen/apps', 'Apps', data.apps)}
 		{@render weiter('/einstellungen/schluessel', 'Schlüssel', data.zahlen.schluessel ? String(data.zahlen.schluessel) : '')}
 		{@render weiter('/einstellungen/bereiche', 'Bereiche', data.zahlen.bereiche ? String(data.zahlen.bereiche) : 'automatisch')}
 		{@render weiter(

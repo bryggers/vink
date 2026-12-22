@@ -217,6 +217,11 @@ export const variables = defineEnvVars({
 			'Zahlen über Vink selbst jede Minute im Prometheus-Textformat dorthin schicken, z. B. http://victoriametrics:8428/api/v1/import/prometheus. Leer = aus. Dieselben Zahlen liest Prometheus unter /metrics (docs/betrieb.md).',
 		schema: freiwillig
 	},
+	EIGENE_ADRESSE: {
+		description:
+			'Unter welcher Adresse andere Server Vink erreichen, z. B. http://vink:3000. Nur nötig, wenn sie sich von der im Browser (ORIGIN) unterscheidet. Pleje bekommt sie beim Verbinden genannt.',
+		schema: adresse('EIGENE_ADRESSE')
+	},
 	HAUSHALT_NAME: {
 		description: 'Name dieser Instanz für Programme (GET /api/v1/info). Leer = keiner.',
 		schema: freiwillig

@@ -47,15 +47,13 @@ export function adresse_zeigen(url: string): string {
 	}
 }
 
-export async function abrufen(
-	z: Ziel,
-	pfad: string,
-	{ ms = 8000, ...init }: Omit<RequestInit, 'headers' | 'signal' | 'redirect'> & { headers?: Record<string, string>; ms?: number } = {}
-): Promise<Response> {
+type Anfrage = Omit<RequestInit, 'headers' | 'signal' | 'redirect'> & { headers?: Record<string, string>; ms?: number };
+
+/** Holt die Antwort, gleich mit welchem Status. Wirft nur, wenn keine kommt. */
+async function holen(z: Ziel, pfad: string, { ms = 8000, ...init }: Anfrage): Promise<Response> {
 	const { basis, kopf } = ziel_aufteilen(z);
-	let antwort: Response;
 	try {
-		antwort = await fetch(`${basis}${pfad}`, {
+		return await fetch(`${basis}${pfad}`, {
 			...init,
 			headers: { ...kopf, ...init.headers },
 			redirect: 'manual',
@@ -65,7 +63,18 @@ export async function abrufen(
 		const grund = f instanceof Error && f.name === 'TimeoutError' ? `keine Antwort nach ${Math.round(ms / 1000)} s` : ursache(f);
 		throw new AbrufFehler(`${new URL(basis).host}: ${grund}`, 0);
 	}
+}
+
+/** Für Gegenstellen, deren Ablehnung etwas sagt (Pleje): Status und Körper, was auch immer kommt. */
+export async function anfragen(z: Ziel, pfad: string, init: Anfrage = {}): Promise<{ ok: boolean; status: number; daten: Record<string, unknown> | null }> {
+	const r = await holen(z, pfad, init);
+	return { ok: r.ok, status: r.status, daten: (await r.json().catch(() => null)) as Record<string, unknown> | null };
+}
+
+export async function abrufen(z: Ziel, pfad: string, init: Anfrage = {}): Promise<Response> {
+	const antwort = await holen(z, pfad, init);
 	if (!antwort.ok) {
+		const { basis } = ziel_aufteilen(z);
 		const text = antwort.status >= 300 && antwort.status < 400 ? 'leitet um (Anmeldung davor?)' : (await antwort.text().catch(() => '')).slice(0, 200);
 		throw new AbrufFehler(`${new URL(basis).host}${pfad.split('?')[0]}: HTTP ${antwort.status} ${text}`.trim(), antwort.status);
 	}

@@ -108,7 +108,11 @@
 								{s.zuletztBenutztAm ? `zuletzt ${vor(s.zuletztBenutztAm)}` : `noch nie benutzt, seit ${zeitpunkt(s.angelegtAm)}`}
 							</div>
 						</div>
-						<button class="text-knopf" type="button" onclick={() => (widerrufen = { id: s.id, name: s.name })}>Widerrufen</button>
+						{#if s.fuer}
+							<a class="text-knopf" href="/einstellungen/apps">Apps</a>
+						{:else}
+							<button class="text-knopf" type="button" onclick={() => (widerrufen = { id: s.id, name: s.name })}>Widerrufen</button>
+						{/if}
 					</div>
 				</li>
 			{/each}

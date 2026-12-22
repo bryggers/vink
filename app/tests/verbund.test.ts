@@ -1,0 +1,411 @@
+/**
+ * Der Verbund mit Pleje und Home Assistant (lib/server/verbund.ts), was am
+ * Alarm steht und was sich dort erledigen lässt (lib/server/pleje.ts).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '#lib/server/db';
+import { alarm, apiSchluessel, meldung, stummschaltung, verbindung, verbund } from '#lib/server/db/schema';
+import { schluessel_aufloesen } from '#lib/server/api_schluessel';
+import { stand_uebernehmen } from '#lib/server/eingang';
+import { am_alarm_erledigen, erledigtes_zuruecknehmen } from '#lib/server/erledigen';
+import { EingabeFehler } from '#lib/server/fehler';
+import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, batterie_zusaetze, pleje_karte, zuruecknehmen } from '#lib/server/pleje';
+import { bei_pleje_anmelden, ha_annehmen, ha_stand, pleje_annehmen, pleje_stand, pleje_verbinden, pleje_zugang, verbund_nachholen, verbund_trennen } from '#lib/server/verbund';
+import { verbinden as verbindung_verbinden, zugang } from '#lib/server/verbindungen';
+import { adresse_glatt, pleje_deuten } from '../src/lib/verbund';
+import { tag_schluessel } from '../src/lib/zeit';
+import { falsches_pleje, MELDER, SCHLUESSEL } from './falsches_pleje';
+import { gegenstelle, leeren } from './hilfe';
+
+const VINK = 'https://vink.example.net';
+
+let p: Awaited<ReturnType<typeof falsches_pleje>>;
+const offen: { zu: () => Promise<unknown> }[] = [];
+async function pleje(o?: Parameters<typeof falsches_pleje>[0]) {
+	const x = await falsches_pleje(o);
+	offen.push(x);
+	return x;
+}
+
+beforeEach(async () => {
+	await leeren();
+	// Vergisst auch, was von Pleje zwischengespeichert ist.
+	await verbund_trennen('pleje');
+	vi.spyOn(console, 'log').mockImplementation(() => {});
+	vi.spyOn(console, 'warn').mockImplementation(() => {});
+	p = await pleje();
+});
+afterEach(async () => {
+	vi.restoreAllMocks();
+	await verbund_trennen('pleje', { von_dort: true });
+	for (const x of offen.splice(0)) await x.zu();
+});
+
+const verbinden = (x: Partial<Parameters<typeof pleje_verbinden>[0]> = {}) => pleje_verbinden({ url: p.url, schluessel: SCHLUESSEL, melden: true, ...x }, VINK);
+const fehler = async (f: Promise<unknown>) => {
+	const e = await f.then(() => null).catch((x) => x);
+	expect(e).toBeInstanceOf(EingabeFehler);
+	return e as EingabeFehler;
+};
+const anfragen = (methode: string, pfad: string) => p.anfragen.filter((a) => a.methode === methode && a.pfad === pfad);
+
+describe('Pleje in Vink eintragen', () => {
+	it('verbindet beide Seiten mit einer Eingabe', async () => {
+		expect(await verbinden()).toEqual({ gegenseitig: true });
+		expect(p.welt.vink).toMatchObject({ url: VINK, melden: true });
+
+		// Der Schlüssel für Pleje darf nur melden und gehört erkennbar zum Verbund.
+		expect(await schluessel_aufloesen(p.welt.vink!.schluessel)).toMatchObject({ name: 'Pleje', bereich: 'melden', fuer: 'pleje' });
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', url: p.url, gegenseitig: true, melden: true, styr: true, link: 'https://pleje.example.net' });
+	});
+
+	it('gibt weiter, dass Pleje nicht melden soll', async () => {
+		await verbinden({ melden: false });
+		expect(p.welt.vink).toMatchObject({ melden: false });
+		expect(await pleje_stand()).toMatchObject({ melden: false });
+	});
+
+	it('bleibt in einer Richtung bestehen, wenn Pleje Vink nicht kennt oder nicht erreicht', async () => {
+		p = await pleje({ kennt_vink: false });
+		expect(await verbinden()).toEqual({ gegenseitig: false, grund: 'Dieses Pleje ist dafür zu alt.' });
+		expect(await pleje_karte({ labels: { instanz: MELDER }, annotationen: {} })).toMatchObject({ art: 'batterie' });
+
+		p = await pleje();
+		p.welt.erreicht_nicht = () => true;
+		expect(await verbinden()).toEqual({ gegenseitig: false, grund: 'Unter dieser Adresse antwortet niemand.' });
+		// Der ausgestellte, aber nie benutzte Schlüssel bleibt nicht liegen.
+		expect(await db.select().from(apiSchluessel)).toEqual([]);
+	});
+
+	it('kommt auch mit einem Schlüssel aus, der nur lesen darf', async () => {
+		p = await pleje({ bereich: 'lesen' });
+		expect(await verbinden()).toEqual({ gegenseitig: false, grund: 'Dieser Schlüssel darf nur lesen.' });
+		expect((await fehler(batterie_gewechselt(MELDER))).message).toBe('Dieser Schlüssel darf nur lesen.');
+	});
+
+	it('sagt, woran es liegt, und sichert dann nichts', async () => {
+		expect((await fehler(verbinden({ schluessel: 'pleje_falsch' }))).message).toBe('Pleje kennt diesen Schlüssel nicht.');
+		expect((await fehler(verbinden({ url: 'http://127.0.0.1:1' }))).message).toBe('Unter dieser Adresse antwortet niemand.');
+		expect((await fehler(verbinden({ url: 'kein ort' }))).message).toMatch(/^Bitte die Adresse von Pleje angeben/);
+		expect((await fehler(verbinden({ schluessel: null }))).message).toBe('Bitte den Schlüssel aus Pleje eingeben.');
+		expect(await pleje_zugang()).toBeNull();
+	});
+
+	it('zeigt den gesicherten Schlüssel keinem anderen Server', async () => {
+		await verbinden();
+		const fremd = await pleje();
+		expect((await fehler(verbinden({ url: fremd.url, schluessel: null }))).message).toBe('Für eine neue Adresse bitte auch den Schlüssel eingeben.');
+		expect(fremd.anfragen).toEqual([]);
+		// Für dieselbe Adresse genügt der alte.
+		expect(await verbinden({ schluessel: null })).toEqual({ gegenseitig: true });
+	});
+
+	it('trennt auf beiden Seiten und beendet, was Pleje gemeldet hat', async () => {
+		await verbinden();
+		const s = (await schluessel_aufloesen(p.welt.vink!.schluessel))!;
+		await stand_uebernehmen(`schluessel:${s.id}`, [{ labels: { alertname: 'PflegeUeberfaellig', aufgabe_id: '9' }, annotations: {}, startsAt: null, generatorURL: null }]);
+		await verbund_trennen('pleje');
+		expect(p.welt.vink).toBeNull();
+		expect(await db.select().from(apiSchluessel)).toEqual([]);
+		expect(await db.select({ zustand: alarm.zustand }).from(alarm)).toEqual([{ zustand: 'behoben' }]);
+		expect(await pleje_stand()).toMatchObject({ stand: 'aus', url: null });
+	});
+});
+
+describe('Pleje oder Home Assistant melden sich', () => {
+	const angebot = (x: Partial<Parameters<typeof pleje_annehmen>[0]> = {}) => ({
+		url: p.url,
+		schluessel: SCHLUESSEL,
+		link: 'https://pleje.example.net',
+		deine_url: null,
+		leihweise: false,
+		brauche_schluessel: false,
+		ersetzen: false,
+		melden: null,
+		...x
+	});
+
+	it('Pleje meldet sich selbst', async () => {
+		const r = await pleje_annehmen(angebot(), VINK);
+		expect(r).toMatchObject({ app: 'vink', link: VINK, gegenseitig: true });
+		expect(r).not.toHaveProperty('schluessel');
+		expect(await pleje_zugang()).toMatchObject({ url: p.url, schluessel: SCHLUESSEL });
+		// Pleje ist schon da: kein Rückruf, sonst riefen sich beide im Kreis.
+		expect(anfragen('POST', '/api/v1/verbund')).toEqual([]);
+	});
+
+	it('Pleje kommt mit einem geliehenen Schlüssel und bekommt einen eigenen', async () => {
+		const r = await pleje_annehmen(angebot({ brauche_schluessel: true }), VINK);
+		expect(await schluessel_aufloesen((r as { schluessel: string }).schluessel)).toMatchObject({ bereich: 'melden', fuer: 'pleje' });
+	});
+
+	it('Home Assistant vermittelt: Vink tauscht den geliehenen Schlüssel gegen einen eigenen', async () => {
+		const r = await pleje_annehmen(angebot({ leihweise: true, deine_url: 'http://vink.intern:3000', melden: false }), VINK);
+		expect(r).toMatchObject({ gegenseitig: true });
+		expect(await pleje_zugang()).toMatchObject({ schluessel: 'pleje_eigener' });
+		// Pleje erfährt die Adresse, unter der Home Assistant Vink erreicht.
+		expect(p.welt.vink).toMatchObject({ url: 'http://vink.intern:3000', melden: false });
+	});
+
+	it('probiert die eigenen Adressen durch', async () => {
+		p.welt.erreicht_nicht = (url) => url.includes('intern');
+		await pleje_annehmen(angebot({ leihweise: true, deine_url: 'http://vink.intern:3000' }), VINK);
+		expect(p.welt.vink).toMatchObject({ url: VINK });
+		expect((await db.select().from(apiSchluessel)).length).toBe(1);
+	});
+
+	it('löst ein anderes Pleje nur auf Wunsch ab, dasselbe nach einem Umzug immer', async () => {
+		await pleje_annehmen(angebot(), VINK);
+		const umgezogen = await pleje();
+		await pleje_annehmen(angebot({ url: umgezogen.url }), VINK);
+		expect((await pleje_zugang())!.url).toBe(umgezogen.url);
+
+		const anderes = await pleje({ instanz: 'pleje-2' });
+		expect((await fehler(pleje_annehmen(angebot({ url: anderes.url }), VINK))).status).toBe(409);
+		await pleje_annehmen(angebot({ url: anderes.url, ersetzen: true }), VINK);
+		expect((await pleje_zugang())!.url).toBe(anderes.url);
+	});
+});
+
+describe('Nachholen und ablösen', () => {
+	it('merkt sich, dass Pleje nicht melden soll, bis das Anmelden gelingt', async () => {
+		p.welt.erreicht_nicht = () => true;
+		expect(await verbinden({ melden: false })).toMatchObject({ gegenseitig: false });
+		expect(await pleje_stand()).toMatchObject({ melden: false });
+		p.welt.erreicht_nicht = undefined;
+		process.env.ORIGIN = VINK;
+		await verbund_nachholen();
+		delete process.env.ORIGIN;
+		expect(p.welt.vink).toMatchObject({ melden: false });
+	});
+
+	it('nimmt einem abgelösten Pleje den Schlüssel, demselben nach einem Umzug nicht', async () => {
+		await verbinden();
+		const schluessel = p.welt.vink!.schluessel;
+		const angebot = { schluessel: SCHLUESSEL, link: null, deine_url: null, leihweise: false, brauche_schluessel: false, melden: null };
+		await pleje_annehmen({ ...angebot, url: (await pleje()).url, ersetzen: false }, VINK);
+		expect(await schluessel_aufloesen(schluessel)).not.toBeNull();
+		await pleje_annehmen({ ...angebot, url: (await pleje({ instanz: 'pleje-2' })).url, ersetzen: true }, VINK);
+		expect(await schluessel_aufloesen(schluessel)).toBeNull();
+	});
+});
+
+describe('Home Assistant', () => {
+	it('fasst einen Ersatzweg nicht an, den danach jemand von Hand eingetragen hat', async () => {
+		const g = await gegenstelle(() => ({ status: 200 }));
+		offen.push(g);
+		await ha_annehmen({ link: null, ersatz_url: `${g.url}/api/webhook/ha`, ersetzen: false }, VINK);
+		expect((await ha_stand()).ersatzweg).toBe(true);
+		await verbindung_verbinden('ersatz', { url: `${g.url}/eigener`, token: null, link: null });
+		expect((await ha_stand()).ersatzweg).toBe(false);
+		await verbund_trennen('home_assistant');
+		expect((await zugang('ersatz'))!.url).toBe(`${g.url}/eigener`);
+	});
+
+	it('meldet sich an, auch ohne Ersatzweg', async () => {
+		expect(await ha_annehmen({ link: 'https://ha.example.net/lovelace', ersatz_url: null, ersetzen: false }, VINK)).toMatchObject({ app: 'vink', gegenseitig: true });
+		expect(await ha_stand()).toEqual({ verbunden: true, link: 'https://ha.example.net', ersatzweg: false });
+		expect(await zugang('ersatz')).toBeNull();
+	});
+
+	it('wird Ersatzweg, sobald der Webhook antwortet, und nimmt ihn beim Trennen mit', async () => {
+		const ha = await gegenstelle(() => ({ status: 200 }));
+		offen.push(ha);
+		const hook = `${ha.url}/api/webhook/geheim`;
+		await ha_annehmen({ link: null, ersatz_url: hook, ersetzen: false }, VINK);
+		expect((await zugang('ersatz'))!.url).toBe(hook);
+		// Die Probe erkennt die Integration am Namen und meldet sie nicht.
+		expect(JSON.parse(ha.anfragen[0].koerper).commonLabels.alertname).toBe('VinkProbe');
+
+		// Neu eingerichtet: Der eigene alte Webhook ist kein Konflikt.
+		await ha_annehmen({ link: null, ersatz_url: `${ha.url}/api/webhook/neu`, ersetzen: false }, VINK);
+		await verbund_trennen('home_assistant', { von_dort: true });
+		expect(await zugang('ersatz')).toBeNull();
+		expect(await db.select().from(verbund)).toEqual([]);
+	});
+
+	it('überschreibt keinen fremden Ersatzweg und keinen, den Vink nicht erreicht', async () => {
+		await db.insert(verbindung).values({ dienst: 'ersatz', url: 'https://anders.example.net/hook' });
+		const { verbindungen_vergessen } = await import('#lib/server/verbindungen');
+		verbindungen_vergessen();
+		expect((await fehler(ha_annehmen({ link: null, ersatz_url: 'http://127.0.0.1:1/hook', ersetzen: false }, VINK))).status).toBe(409);
+		expect((await fehler(ha_annehmen({ link: null, ersatz_url: 'http://127.0.0.1:1/hook', ersetzen: true }, VINK))).status).toBe(422);
+		expect((await zugang('ersatz'))!.url).toBe('https://anders.example.net/hook');
+		expect(await ha_stand()).toMatchObject({ verbunden: false });
+	});
+
+	it('steht nicht mit seiner Webhook-Adresse im Log', async () => {
+		const ha = await gegenstelle(() => ({ status: 200 }));
+		offen.push(ha);
+		await ha_annehmen({ link: null, ersatz_url: `${ha.url}/api/webhook/streng-geheim`, ersetzen: false }, VINK);
+		expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain('streng-geheim');
+	});
+});
+
+describe('Am Alarm', () => {
+	const schwach = { labels: { alertname: 'BatterieSchwach', instanz: MELDER }, annotationen: {} };
+
+	it('zeigt Zelle, Vorrat und letzten Wechsel', async () => {
+		await verbinden();
+		expect(await pleje_karte(schwach)).toEqual({
+			art: 'batterie',
+			link: 'https://pleje.example.net/batterien',
+			id: MELDER,
+			name: 'Bewegungsmelder Flur',
+			zellen: 'AAA × 2',
+			vorrat: { text: 'keine im Vorrat', kurz: 'keine', fehlt: true },
+			gewechselt_am: '2025-11-03',
+			frisch: false,
+			bestellbar: true,
+			styr: true
+		});
+	});
+
+	it('findet die Aufgabe nur, wenn der Alarm von Pleje kommt', async () => {
+		await verbinden();
+		const labels = { alertname: 'PflegeUeberfaellig', aufgabe_id: '9' };
+		expect(await pleje_karte({ labels: { ...labels, quelle: 'pleje' }, annotationen: {} })).toMatchObject({ art: 'aufgabe', titel: 'Filter tauschen', text: 'seit 6 Tagen' });
+		// Über Alertmanager verrät es der Link zurück.
+		expect(await pleje_karte({ labels, annotationen: { pleje: 'https://pleje.example.net/faellig' } })).toMatchObject({ art: 'aufgabe' });
+		expect(await pleje_karte({ labels, annotationen: {} })).toBeNull();
+		expect(await pleje_karte({ labels: { ...labels, aufgabe_id: '404', quelle: 'pleje' }, annotationen: {} })).toBeNull();
+	});
+
+	it('schweigt ohne Pleje und wenn es ausfällt', async () => {
+		expect(await pleje_karte(schwach)).toBeNull();
+		await verbinden();
+		p.welt.aus = true;
+		expect(await pleje_karte(schwach)).toBeNull();
+		expect(await batterie_zusaetze([schwach], 200)).toEqual([null]);
+	});
+
+	it('trägt den Wechsel ein und nimmt ihn zurück', async () => {
+		await verbinden();
+		const r = await batterie_gewechselt(MELDER);
+		expect(r).toEqual({ text: 'Wechsel in Pleje eingetragen. Laut Styr ist keine AAA im Vorrat.', zurueck: { art: 'wechsel', id: 3 } });
+		await zuruecknehmen(r.zurueck);
+		expect(anfragen('DELETE', '/api/v1/batteriewechsel/3')).toHaveLength(1);
+		expect((await fehler(batterie_gewechselt('fremd'))).status).toBe(404);
+	});
+
+	it('erledigt die Aufgabe und sagt, wann sie wieder dran ist', async () => {
+		await verbinden();
+		const r = await aufgabe_erledigt(9);
+		expect(r).toEqual({ text: 'In Pleje erledigt. Wieder am 22. Juni 2027.', zurueck: { art: 'erledigt', id: 7 } });
+		await zuruecknehmen(r.zurueck);
+		expect(anfragen('DELETE', '/api/v1/erledigt/7')).toHaveLength(1);
+	});
+
+	it('setzt Fehlendes auf die Einkaufsliste, danach steht es dort', async () => {
+		await verbinden();
+		expect(await auf_die_liste()).toBe('Auf der Einkaufsliste: 2 × AAA');
+		expect(await pleje_karte({ labels: { alertname: 'BatterieOhneErsatz', zelltyp: 'AAA', quelle: 'pleje' }, annotationen: {} })).toMatchObject({
+			art: 'zelltyp',
+			bestellbar: false,
+			vorrat: { text: 'auf der Einkaufsliste', fehlt: false }
+		});
+	});
+
+	it('hält eine Mitteilung nicht auf, wenn Pleje trödelt', async () => {
+		await verbinden();
+		const echt = globalThis.fetch;
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async (...a) => {
+			await new Promise((f) => setTimeout(f, 400));
+			return echt(...a);
+		});
+		const ab = Date.now();
+		expect(await batterie_zusaetze([schwach], 100)).toEqual([null]);
+		expect(Date.now() - ab).toBeLessThan(300);
+		// Inzwischen ist die Antwort da und wartet auf den nächsten Alarm.
+		await vi.waitFor(async () => expect(await batterie_zusaetze([schwach], 0)).toEqual(['AAA × 2, keine im Vorrat']), { timeout: 2000 });
+	});
+});
+
+describe('Vom Alarm bis zur Quittung', () => {
+	const melden = (...alarme: Record<string, string>[]) =>
+		stand_uebernehmen(
+			'schluessel:ha',
+			alarme.map((labels) => ({ labels, annotations: { summary: 'Batterien schwach', description: 'Bewegungsmelder Flur 4 %' }, startsAt: null, generatorURL: null }))
+		);
+	const schwach = { alertname: 'BatterieSchwach', device_id: MELDER };
+	const zeile = async () => (await db.select().from(alarm))[0];
+
+	it('die Mitteilung nennt gleich Zelle und Vorrat, die Entwarnung nicht mehr', async () => {
+		await verbinden();
+		await melden(schwach);
+		await melden();
+		expect((await db.select().from(meldung).orderBy(meldung.id)).map((m) => m.text)).toEqual(['Bewegungsmelder Flur 4 % · AAA × 2, keine im Vorrat', 'Bewegungsmelder Flur 4 %']);
+	});
+
+	it('nach dem Wechsel schweigt der Alarm einen Tag, und Rückgängig macht ihn wieder laut', async () => {
+		await verbinden();
+		await melden(schwach);
+		const r = await am_alarm_erledigen(await zeile(), 'gewechselt', 'anna');
+		expect(r.text).toMatch(/^Wechsel in Pleje eingetragen/);
+		expect(anfragen('POST', '/api/v1/batterien/gewechselt').map((a) => JSON.parse(a.koerper))).toEqual([{ id: MELDER }]);
+		const [s] = await db.select().from(stummschaltung);
+		expect(s).toMatchObject({ id: r.stumm_id, von: 'anna', kommentar: 'Vink: Batterie gewechselt' });
+		expect(s.ende.getTime() - Date.now()).toBeGreaterThan(23.9 * 3600_000);
+		expect((await zeile()).unterdrueckt).toBe(true);
+
+		await erledigtes_zuruecknehmen(r.zurueck!, r.stumm_id);
+		expect(anfragen('DELETE', '/api/v1/batteriewechsel/3')).toHaveLength(1);
+		expect((await zeile()).unterdrueckt).toBe(false);
+	});
+
+	it('verschwindet er in dieser Zeit, kommt keine Entwarnung für das, was man selbst erledigt hat', async () => {
+		await verbinden();
+		await melden(schwach);
+		await am_alarm_erledigen(await zeile(), 'gewechselt', 'anna');
+		await melden();
+		expect((await db.select().from(meldung)).filter((m) => m.status === 'resolved' && !m.stumm)).toEqual([]);
+	});
+
+	it('trägt dasselbe am selben Tag nicht zweimal ein', async () => {
+		await verbinden();
+		await melden(schwach);
+		p.welt.batterien = [p.batterie({ gewechselt_am: tag_schluessel(new Date()) })];
+		expect((await fehler(am_alarm_erledigen(await zeile(), 'gewechselt', 'anna'))).message).toBe('Das ist heute schon eingetragen.');
+		expect(anfragen('POST', '/api/v1/batterien/gewechselt')).toEqual([]);
+	});
+
+	it('Einkaufsliste: Die Batterie bleibt schwach und der Alarm laut', async () => {
+		await verbinden();
+		await melden(schwach);
+		expect(await am_alarm_erledigen(await zeile(), 'liste', 'anna')).toEqual({ text: 'Auf der Einkaufsliste: 2 × AAA', zurueck: null, stumm_id: null });
+		expect((await zeile()).unterdrueckt).toBe(false);
+	});
+
+	it('scheitert Pleje, bleibt alles, wie es war', async () => {
+		await verbinden();
+		await melden(schwach);
+		p.welt.aus = true;
+		expect((await fehler(am_alarm_erledigen(await zeile(), 'gewechselt', 'anna'))).status).toBe(409);
+		expect(await db.select().from(stummschaltung)).toEqual([]);
+		p.welt.aus = false;
+		// Nichts, was nicht zum Alarm passt.
+		expect((await fehler(am_alarm_erledigen(await zeile(), 'erledigt', 'anna'))).message).toBe('Pleje weiß dazu gerade nichts.');
+	});
+});
+
+describe('Kleinteile', () => {
+	it('Adresse glätten', () => {
+		expect(adresse_glatt('pleje.example.net/faellig?x=1')).toBe('https://pleje.example.net');
+		expect(adresse_glatt(' http://pleje:3000/ ')).toBe('http://pleje:3000');
+		for (const x of ['', 'kein ort', 'ftp://x', 'https://wer:was@pleje.example.net']) expect(adresse_glatt(x)).toBeNull();
+	});
+
+	it('Antworten deuten', () => {
+		expect(pleje_deuten(200, { app: 'styr' })).toEqual({ stand: 'fehler', fehler: 'Unter dieser Adresse antwortet kein Pleje.' });
+		expect(pleje_deuten(302, null)).toMatchObject({ fehler: expect.stringContaining('leitet weiter') });
+		expect(pleje_deuten(502, null)).toMatchObject({ fehler: 'Pleje meldet einen Fehler (502).' });
+	});
+
+	it('ohne eigene Adresse kein Gegenüber', async () => {
+		await verbinden();
+		const vorher = process.env.ORIGIN;
+		delete process.env.ORIGIN;
+		expect(await bei_pleje_anmelden({ link: null })).toMatchObject({ gegenseitig: false, grund: expect.stringContaining('eigene Adresse') });
+		if (vorher !== undefined) process.env.ORIGIN = vorher;
+	});
+});

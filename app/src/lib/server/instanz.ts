@@ -7,6 +7,7 @@ import { instanz } from './db/schema';
 import { messwerte_zugang } from './messwerte';
 import { push_bereit } from './push';
 import { regeln_verbunden } from './regeln';
+import { ha_verbunden, pleje_zugang } from './verbund';
 import { zugang } from './verbindungen';
 import paket from '../../../package.json' with { type: 'json' };
 
@@ -22,12 +23,14 @@ export async function instanz_id(): Promise<string> {
 }
 
 export async function instanz_info(link: string | null) {
-	const [id, alertmanager, regeln, messwerte, ersatz] = await Promise.all([
+	const [id, alertmanager, regeln, messwerte, ersatz, pleje, home_assistant] = await Promise.all([
 		instanz_id(),
 		am_verbunden(),
 		regeln_verbunden(),
 		messwerte_zugang(),
-		zugang('ersatz')
+		zugang('ersatz'),
+		pleje_zugang(),
+		ha_verbunden()
 	]);
 	return {
 		app: 'vink' as const,
@@ -42,7 +45,9 @@ export async function instanz_info(link: string | null) {
 			messwerte: messwerte !== null,
 			web_push: push_bereit(),
 			ersatzweg: ersatz !== null,
-			oidc: anmeldung_konfig().oidc !== null
+			oidc: anmeldung_konfig().oidc !== null,
+			pleje: pleje !== null,
+			home_assistant
 		}
 	};
 }

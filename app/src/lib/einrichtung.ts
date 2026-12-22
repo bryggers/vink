@@ -2,7 +2,7 @@
  * Fertige Einträge für die, die Alarme schicken oder lesen, mit Adresse
  * und Schlüssel dieser Instanz. Ausführlicher in docs/quellen.md.
  */
-export type Wofuer = 'alertmanager' | 'grafana' | 'app' | 'lesen' | 'voll';
+export type Wofuer = 'alertmanager' | 'grafana' | 'home_assistant' | 'pleje' | 'app' | 'lesen' | 'voll';
 
 export const WOFUER: Record<Wofuer, { wort: string; name: string; bereich: 'melden' | 'lesen' | 'haushalt'; erklaerung: string }> = {
 	alertmanager: {
@@ -17,6 +17,18 @@ export const WOFUER: Record<Wofuer, { wort: string; name: string; bereich: 'meld
 		bereich: 'melden',
 		erklaerung: 'Schickt Alarme aus Grafana Alerting über einen Contact Point „Webhook“.'
 	},
+	home_assistant: {
+		wort: 'Home Assistant',
+		name: 'Home Assistant',
+		bereich: 'haushalt',
+		erklaerung: 'Für die Integration „Vink“. Sie zeigt dort, was feuert, schaltet stumm und meldet eigene Alarme.'
+	},
+	pleje: {
+		wort: 'Pleje',
+		name: 'Pleje',
+		bereich: 'haushalt',
+		erklaerung: 'Zum Eintragen in Pleje. Danach kennen sich beide Seiten.'
+	},
 	app: {
 		wort: 'App oder Skript',
 		name: 'App',
@@ -27,7 +39,7 @@ export const WOFUER: Record<Wofuer, { wort: string; name: string; bereich: 'meld
 		wort: 'Nur lesen',
 		name: 'Lesen',
 		bereich: 'lesen',
-		erklaerung: 'Liest die aktiven Alarme und die Metriken, etwa für einen Sensor in Home Assistant oder für Prometheus. Ändern kann er nichts.'
+		erklaerung: 'Liest die aktiven Alarme und die Metriken, etwa für Prometheus. Ändern kann er nichts.'
 	},
 	voll: {
 		wort: 'Voller Zugriff',
@@ -67,6 +79,20 @@ Authorization Header - Scheme:    Bearer
 Authorization Header - Credentials: ${schluessel}`,
 				hinweis: 'Unter Alerting › Contact points. „Disable resolved message“ aus lassen, sonst kommt keine Entwarnung.'
 			};
+		case 'home_assistant':
+			return {
+				titel: 'In Home Assistant eintragen',
+				text: `Adresse:    ${adresse}
+Schlüssel:  ${schluessel}`,
+				hinweis: 'Einstellungen › Geräte & Dienste › Integration hinzufügen › Vink. Fehlt sie dort, erst die Integration installieren (HACS oder von Hand).'
+			};
+		case 'pleje':
+			return {
+				titel: 'In Pleje eintragen',
+				text: `Server:     ${adresse}
+Schlüssel:  ${schluessel}`,
+				hinweis: 'In Pleje auf dein Profilbild, dann Verbindungen › Vink. Andersherum geht es genauso, hier unter Einstellungen › Apps.'
+			};
 		case 'app':
 			return {
 				titel: 'Den Stand melden',
@@ -92,7 +118,7 @@ Authorization Header - Credentials: ${schluessel}`,
   static_configs: [{targets: ['${adresse.replace(/^https?:\/\//, '')}']}]
   authorization:
     credentials: ${schluessel}`,
-				hinweis: 'Ein Sensor für Home Assistant steht in der Doku unter „Quellen“.'
+				hinweis: 'Was sich sonst noch lesen lässt, steht in der Doku unter „Schnittstelle“.'
 			};
 	}
 }

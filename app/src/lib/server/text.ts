@@ -161,8 +161,11 @@ export type Text = {
  * Alarmmitteilung (gleiche Marke), statt sie nur zu entfernen: Web Push
  * verlangt, dass jede Nachricht sichtbar ist, sonst nimmt iOS die
  * Erlaubnis zurück.
+ *
+ * `zusatz` steht je Alarm (gleiche Reihenfolge) hinter seiner Zeile, etwa
+ * welche Zelle er braucht (lib/server/pleje.ts). Nur solange er feuert.
  */
-export function text_bauen(e: AmEingang): Text {
+export function text_bauen(e: AmEingang, zusatz: (string | null)[] = []): Text {
 	const name = gruppen_name(e);
 	const feuernd = e.alerts.filter((a) => a.status === 'firing');
 	const behoben = e.alerts.filter((a) => a.status === 'resolved');
@@ -182,7 +185,7 @@ export function text_bauen(e: AmEingang): Text {
 		};
 	}
 
-	const zeilen = eindeutig(feuernd.map(zeile));
+	const zeilen = eindeutig(e.alerts.flatMap((a, i) => (a.status === 'firing' ? [zusatz[i] ? `${zeile(a)} · ${zusatz[i]}` : zeile(a)] : [])));
 	let text = zeilen_kuerzen(zeilen);
 	if (behoben.length > 0) text += `\n${behoben.length} davon behoben`;
 	if (e.truncatedAlerts) text += `\n(${e.truncatedAlerts} weitere nicht übertragen)`;

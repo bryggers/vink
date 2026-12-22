@@ -34,6 +34,9 @@ const VERWEISE: Record<string, string> = {
 	dashboard_url: 'Dashboard',
 	dashboardURL: 'Dashboard',
 	panelURL: 'Diagramm',
+	home_assistant: 'Home Assistant',
+	pleje: 'Pleje',
+	styr: 'Styr',
 	__dashboardUid__: '',
 	__panelId__: '',
 	link: 'Mehr dazu'

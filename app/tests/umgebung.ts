@@ -35,3 +35,4 @@ export const ERSATZ_TOKEN: string | undefined = undefined;
 export const ERSATZ_NAME = 'Ersatzweg';
 export const METRIK_URL: string | undefined = undefined;
 export const HAUSHALT_NAME: string | undefined = undefined;
+export const EIGENE_ADRESSE: string | undefined = undefined;

@@ -32,6 +32,8 @@ export const actions: Actions = {
 	},
 	widerrufen: async ({ request }) => {
 		const id = String((await request.formData()).get('id') ?? '');
+		// Sonst hielte sich die Verbindung für heil, und nichts käme mehr an.
+		if ((await schluessel_liste()).some((s) => s.id === id && s.fuer)) return fail(409, { fehler: 'Dieser Schlüssel gehört zu einer Verbindung. Bitte unter Apps trennen.' });
 		if (!(await schluessel_widerrufen(id))) return fail(404, { fehler: 'Diesen Schlüssel gibt es nicht mehr.' });
 		return { widerrufen: true };
 	}

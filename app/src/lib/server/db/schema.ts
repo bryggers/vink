@@ -8,7 +8,7 @@
  *   wieder, ist das eine neue Zeile, und der Verlauf zeigt beide.
  *   `meldung` ist jede Mitteilung, so wie sie aufs Handy ging.
  * - Einrichtung: `verbindung` (Alertmanager, Regeln, Messwerte, Ersatzweg),
- *   `api_schluessel`, `bereich`, `instanz`.
+ *   `verbund` (Pleje, Home Assistant), `api_schluessel`, `bereich`, `instanz`.
  * - `stummschaltung` benutzt Vink nur, wenn kein Alertmanager verbunden
  *   ist; sonst liegen Stummschaltungen dort.
  */
@@ -279,9 +279,31 @@ export const apiSchluessel = pgTable('api_schluessel', {
 	anfang: text('anfang').notNull(),
 	/** `melden` (Alarme schicken), `lesen` (nur GET unter /api/v1/) oder `haushalt` (alles unter /api/v1/). */
 	bereich: text('bereich').notNull(),
+	/** Beim Verbinden für eine App ausgestellt (lib/server/verbund.ts), etwa `pleje`. Leer = von Hand angelegt. */
+	fuer: text('fuer'),
 	angelegtVon: uuid('angelegt_von').references(() => benutzer.id, { onDelete: 'set null' }),
 	angelegtAm: zeit('angelegt_am').notNull().defaultNow(),
 	zuletztBenutztAm: zeit('zuletzt_benutzt_am')
+});
+
+/** Apps, mit denen Vink verbunden ist (lib/server/verbund.ts): `pleje` und `home_assistant`. */
+export const verbund = pgTable('verbund', {
+	app: text('app').primaryKey(),
+	/** Wie Vink die App erreicht. Leer bei Home Assistant: Dort fragt Vink nie nach. */
+	url: text('url'),
+	/** Liegt im Klartext hier: Vink muss ihn vorzeigen können. */
+	schluessel: text('schluessel'),
+	/** Adresse der App im Browser. */
+	link: text('link'),
+	/** Kennung der Gegenseite, damit sie nach einem Umzug wiedererkannt wird. */
+	instanzId: text('instanz_id'),
+	/** Kennt die App Vink auch? */
+	gegenseitig: boolean('gegenseitig').notNull().default(false),
+	/** Nur Pleje: soll es Überfälliges hierher melden? Leer = wie dort eingestellt. */
+	melden: boolean('melden'),
+	/** Nur Home Assistant: der Webhook, den es als Ersatzweg mitgebracht hat. Er geht mit der Verbindung. */
+	ersatzUrl: text('ersatz_url'),
+	geaendertAm: zeit('geaendert_am').notNull().defaultNow()
 });
 
 /**

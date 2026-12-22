@@ -174,6 +174,14 @@ widerrufen, enden sie von selbst.
 
 ## Home Assistant
 
+Am einfachsten mit der Integration „Vink“: Sie meldet Alarme aus Home
+Assistant (ausgewählte Sensoren, schwache Batterien, Geräte ohne Verbindung,
+Reparaturen und alles, was eine Automation melden will), zeigt dort, was
+feuert, und kann stummschalten. Einrichten in fünf Minuten:
+[Vink verbinden](verbindungen.md#home-assistant).
+
+Ohne die Integration geht es mit Bordmitteln:
+
 **Alarme aus Home Assistant an Vink** über einen `rest_command` mit einem
 Schlüssel für „App oder Skript“:
 
@@ -211,7 +219,8 @@ der Push-Dienst bei allen scheitert. Vink schickt ihn unverändert an diese
 Adresse, im Format von Alertmanager. Wer nur Nachtruhe hat, gilt als
 erreichbar.
 
-In Home Assistant nimmt ihn eine Automation mit Webhook-Auslöser an:
+Die Integration für Home Assistant richtet ihn auf Wunsch selbst ein. Von Hand
+nimmt ihn dort eine Automation mit Webhook-Auslöser an:
 
 ```yaml
 automation:

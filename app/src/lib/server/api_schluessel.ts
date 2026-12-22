@@ -29,16 +29,16 @@ export const HOECHSTENS = 30;
 
 const hash = (klartext: string) => createHash('sha256').update(klartext).digest('hex');
 
-export async function schluessel_anlegen(o: { name: string; bereich: SchluesselBereich; von?: string | null }) {
+export async function schluessel_anlegen(o: { name: string; bereich: SchluesselBereich; von?: string | null; fuer?: string | null }) {
 	const name = o.name.replace(/\s+/g, ' ').trim();
 	if (!name || name.length > 60) throw new EingabeFehler('Bitte einen Namen mit höchstens 60 Zeichen angeben.');
-	if ((await db.$count(apiSchluessel)) >= HOECHSTENS) {
+	if (!o.fuer && (await db.$count(apiSchluessel)) >= HOECHSTENS) {
 		throw new EingabeFehler(`Mehr als ${HOECHSTENS} Schlüssel gehen nicht. Bitte erst einen widerrufen.`);
 	}
 	const klartext = `vink_${randomBytes(24).toString('base64url')}`;
 	const [z] = await db
 		.insert(apiSchluessel)
-		.values({ name, hash: hash(klartext), anfang: klartext.slice(0, 9), bereich: o.bereich, angelegtVon: o.von ?? null })
+		.values({ name, hash: hash(klartext), anfang: klartext.slice(0, 9), bereich: o.bereich, fuer: o.fuer ?? null, angelegtVon: o.von ?? null })
 		.returning({ id: apiSchluessel.id });
 	return { id: z.id, klartext };
 }
@@ -50,6 +50,7 @@ export async function schluessel_liste() {
 			name: apiSchluessel.name,
 			anfang: apiSchluessel.anfang,
 			bereich: apiSchluessel.bereich,
+			fuer: apiSchluessel.fuer,
 			von: benutzer.anzeigename,
 			angelegtAm: apiSchluessel.angelegtAm,
 			zuletztBenutztAm: apiSchluessel.zuletztBenutztAm
@@ -70,7 +71,13 @@ export async function schluessel_widerrufen(id: string): Promise<boolean> {
 	return true;
 }
 
-export type Treffer = { id: string; name: string; bereich: SchluesselBereich };
+/** Schlüssel, die der Verbund einer App ausgestellt hat, bis auf `ausser`. */
+export async function schluessel_fuer_loeschen(fuer: string, ausser?: string) {
+	const alte = await db.select({ id: apiSchluessel.id }).from(apiSchluessel).where(eq(apiSchluessel.fuer, fuer));
+	for (const s of alte) if (s.id !== ausser) await schluessel_widerrufen(s.id);
+}
+
+export type Treffer = { id: string; name: string; bereich: SchluesselBereich; fuer: string | null };
 
 function gleich(a: string, b: string) {
 	const x = Buffer.from(hash(a));
@@ -83,14 +90,14 @@ export const FESTER = 'umgebung';
 
 /** Gilt der Schlüssel? Vermerkt höchstens einmal je Minute, wann er zuletzt benutzt wurde. */
 export async function schluessel_aufloesen(klartext: string): Promise<Treffer | null> {
-	if (EINGANG_SCHLUESSEL && gleich(klartext, EINGANG_SCHLUESSEL)) return { id: FESTER, name: 'EINGANG_SCHLUESSEL', bereich: 'melden' };
+	if (EINGANG_SCHLUESSEL && gleich(klartext, EINGANG_SCHLUESSEL)) return { id: FESTER, name: 'EINGANG_SCHLUESSEL', bereich: 'melden', fuer: null };
 	if (!MUSTER.test(klartext)) return null;
 	const [s] = await db.select().from(apiSchluessel).where(eq(apiSchluessel.hash, hash(klartext)));
 	if (!s) return null;
 	if (Date.now() - (s.zuletztBenutztAm?.getTime() ?? 0) > 60_000) {
 		await db.update(apiSchluessel).set({ zuletztBenutztAm: new Date() }).where(eq(apiSchluessel.id, s.id));
 	}
-	return { id: s.id, name: s.name, bereich: ist_bereich(s.bereich) ? s.bereich : 'lesen' };
+	return { id: s.id, name: s.name, bereich: ist_bereich(s.bereich) ? s.bereich : 'lesen', fuer: s.fuer };
 }
 
 /** Der Schlüssel aus `Authorization: Bearer …`, sonst `null`. */

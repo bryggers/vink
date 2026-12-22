@@ -15,6 +15,8 @@ eigene Apps ──┴─ PUT /api/v1/alarme ─┘    `alarm`     │
 Alertmanager <── jede Minute abgleichen, stummschalten
 vmalert / Prometheus <── Regeln lesen
 Prometheus / VictoriaMetrics <── Messwerte lesen
+Pleje <──> Batterie und Aufgabe zum Alarm, Erledigtes eintragen
+Home Assistant ──> /api/v1/ (lesen, stummschalten, zuhören, melden)
 ```
 
 Die Rechnung gehört in reine Module unter `src/lib/` (Zeit, Schwere,
@@ -86,6 +88,30 @@ Prometheus schreibt den Namen der Gruppe nicht in den Alarm, vmalert schon
 (`alertgroup`). Bei Prometheus nennt eine Schaltung deshalb die Namen der
 Regeln statt der Gruppe.
 
+Hat jemand am Alarm etwas erledigt (Batterie gewechselt), ist der Alarm damit
+noch nicht vorbei, das merkt erst seine Quelle. Bis dahin schaltet Vink ihn
+stumm, höchstens einen Tag (`erledigen.ts`).
+
+## Verbund
+
+`verbund.ts` hält fest, mit welchen Apps Vink verbunden ist. Einmal verbinden
+genügt: Beim Eintragen stellt Vink der anderen App einen eigenen Schlüssel aus
+und meldet sich dort an. Pleje und Styr sprechen dasselbe Protokoll
+([api.md](api.md#verbund)).
+
+**Pleje ist Beiwerk, der Alarm die Hauptsache.** Welche Batterie gemeint ist,
+liest Vink an den Labels ab (`lib/pleje.ts`). Die Liste liegt im Speicher und
+wird alle zehn Minuten aufgefrischt, damit eine Mitteilung nicht auf Pleje
+warten muss; im schlimmsten Fall sind es anderthalb Sekunden, dann geht sie
+ohne den Zusatz hinaus.
+
+**Styr hat keine eigene Verbindung.** Vorrat und Einkaufsliste kennt Pleje
+schon. Eine zweite Leitung zu denselben Daten müsste Batterien noch einmal
+Zelltypen zuordnen und könnte zu einem anderen Ergebnis kommen.
+
+**Home Assistant fragt Vink, nicht umgekehrt.** Vink braucht deshalb kein Token
+für Home Assistant.
+
 ## Regeln und Messwerte
 
 `/api/v1/rules` sieht bei vmalert und Prometheus fast gleich aus,
@@ -123,7 +149,7 @@ Wege für Programme, eine Sitzung alles.
 | Personen | `benutzer`, `benutzer_bild`, `sitzung`, `einladung`, `passwort_link` |
 | Geräte | `push_anmeldung`, mit Umfang, Entwarnungen, Nachtruhe und letztem Fehler |
 | Alarme | `alarm`, `meldung`, `stummschaltung` |
-| Einrichtung | `verbindung`, `api_schluessel`, `bereich`, `instanz` |
+| Einrichtung | `verbindung`, `verbund`, `api_schluessel`, `bereich`, `instanz` |
 
 Beschrieben sind sie in `app/src/lib/server/db/schema.ts`. Migrationen liegen
 in `app/drizzle/` und laufen beim Start des Containers, vor dem Server.

@@ -19,6 +19,7 @@ Trennen in der App holt den Wert aus der Umgebung zurück.
 | `ORIGIN` | `http://localhost:3000` | Adresse im Browser, ohne Schrägstrich am Ende |
 | `DATABASE_URL` | aus `/geheim/db_passwort` | PostgreSQL, `postgres://vink:passwort@db:5432/vink`. Einzige Pflichtangabe ohne die mitgelieferte Compose-Datei |
 | `TZ` | `Europe/Berlin` | Zeitzone für Uhrzeiten, Tage und die Nachtruhe, für alle Geräte gleich |
+| `EIGENE_ADRESSE` | wie `ORIGIN` | Unter welcher Adresse andere Server Vink erreichen, z. B. `http://vink:3000`. Nur nötig, wenn sie sich von der im Browser unterscheidet. Pleje bekommt sie beim [Verbinden](verbindungen.md) genannt |
 | `HAUSHALT_NAME` | – | Name dieser Instanz für Programme (`GET /api/v1/info`) |
 | `ADDRESS_HEADER` | – | Kopfzeile mit der Adresse des Geräts, hinter einem Proxy `X-Forwarded-For`. Nur dann setzen |
 | `XFF_DEPTH` | `1` | Zahl der Proxys davor |

@@ -7,10 +7,14 @@ import { ALERTMANAGER, abgleichen, beenden, einzeln, frueher, haeufigkeit, je_ta
 import { am_verbunden } from '#lib/server/alertmanager';
 import { alarm } from '#lib/server/db/schema';
 import { takt } from '#lib/server/eingang';
+import { am_alarm_erledigen, erledigtes_zuruecknehmen, ist_was } from '#lib/server/erledigen';
+import { EingabeFehler } from '#lib/server/fehler';
 import { kurve } from '#lib/server/kurve';
 import { melden } from '#lib/server/live';
+import { ist_rueckweg_art, pleje_karte } from '#lib/server/pleje';
 import { quelle_link, quelle_name, regelwerk_wenn_da } from '#lib/server/regeln';
 import { alarm_stummschalten, aufheben, passt, stummschaltungen } from '#lib/server/stummschaltungen';
+import { pleje_zugang } from '#lib/server/verbund';
 
 /** Wo der Alarm entstand, in Worten für den Link. */
 function quelle_wort(link: string | null, art: 'vmalert' | 'prometheus', regel: boolean): string {
@@ -29,13 +33,14 @@ export const load: PageServerLoad = async ({ params, depends }) => {
 	const a = await einzeln(id_lesen(params.id));
 	if (!a) error(404, 'Diesen Alarm gibt es nicht (mehr).');
 
-	const [vorher, mal, tage, stumm, werk, verbunden] = await Promise.all([
+	const [vorher, mal, tage, stumm, werk, verbunden, pleje] = await Promise.all([
 		frueher(a.fingerabdruck, a.id),
 		haeufigkeit(a.name),
 		je_tag(30, a.name),
 		stummschaltungen().catch(() => null),
 		regelwerk_wenn_da(),
-		am_verbunden()
+		am_verbunden(),
+		pleje_zugang()
 	]);
 	const regel = regel_finden(werk.regeln, a);
 	// Nur solange er feuert: Die Quelle kennt behobene Alarme nicht mehr.
@@ -44,6 +49,7 @@ export const load: PageServerLoad = async ({ params, depends }) => {
 	return {
 		// Nicht abwarten: kommt gestreamt nach, die Seite steht vorher.
 		kurve: kurve(a, '24h'),
+		pleje: pleje && a.zustand === 'feuert' ? pleje_karte(a) : null,
 		alarm: {
 			id: a.id,
 			name: a.name,
@@ -109,6 +115,32 @@ export const actions: Actions = {
 		await takt();
 		melden();
 		return { erledigt: 'laut' };
+	},
+	/** Was Pleje zu diesem Alarm kennt, gleich hier eintragen (lib/server/erledigen.ts). */
+	pleje: async ({ params, request, locals }) => {
+		const a = await einzeln(id_lesen(params.id));
+		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht (mehr).' });
+		const was = (await request.formData()).get('was');
+		if (!ist_was(was)) return fail(400, { fehler: 'Das kennt Vink nicht.' });
+		try {
+			return await am_alarm_erledigen(a, was, locals.benutzer?.benutzername ?? 'vink');
+		} catch (f) {
+			if (f instanceof EingabeFehler) return fail(f.status, { fehler: f.message });
+			throw f;
+		}
+	},
+	pleje_zurueck: async ({ request }) => {
+		const form = await request.formData();
+		const art = form.get('art');
+		const id = Number(form.get('id'));
+		if (!ist_rueckweg_art(art) || !Number.isInteger(id) || id <= 0) return fail(400, { fehler: 'Das lässt sich nicht zurücknehmen.' });
+		try {
+			await erledigtes_zuruecknehmen({ art, id }, String(form.get('stumm_id') ?? '') || null);
+			return { erledigt: true };
+		} catch (f) {
+			if (f instanceof EingabeFehler) return fail(f.status, { fehler: f.message });
+			throw f;
+		}
 	},
 	/** Für Alarme, deren Absender keine Entwarnung mehr schickt. Meldet er sich wieder, feuert der Alarm neu. */
 	beenden: async ({ params }) => {

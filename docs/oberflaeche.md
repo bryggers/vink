@@ -11,11 +11,11 @@ Variablen in `app/src/app.css`, jede Farbe hell und dunkel. Namen wie
 | Ansicht | Inhalt |
 |---|---|
 | Aktiv | Nach Alarmname gruppiert, das Schlimmste zuerst; darunter „Stummgeschaltet“ und „Kürzlich behoben“ (3 Stunden). Bänder für eine laufende oder nahe Wartung und für „Alertmanager antwortet nicht“. Feuert nichts: Gruß, „Ruhig seit“, „Ohne kritischen Alarm“. Vor dem ersten Alarm: erste Schritte |
-| Alarm | Beschreibung, Verlaufskurve, seit wann, Häufigkeit in 30 Tagen, Stummschalten, Labels, Verweise, frühere Male. Oben rechts Teilen |
+| Alarm | Beschreibung, was Pleje dazu weiß (Batterie oder Aufgabe), Verlaufskurve, seit wann, Häufigkeit in 30 Tagen, Stummschalten, Labels, Verweise, frühere Male. Oben rechts Teilen |
 | Verlauf | Segmente Alarme und Mitteilungen, nach Tagen, mit Suche, Filter nach Schwere und „Alarme je Tag“. Bei Mitteilungen der Weg: „An 2 Geräte“, Ersatzweg, still, stummgeschaltet, nicht zugestellt |
 | Stumm | „Wartung jetzt“, „Wartung planen“, darunter Geplantes und Laufendes mit Restzeit |
 | Regeln | „Bahnt sich an“, Bereiche mit Zähler, „Am lautesten · 30 Tage“, Suche. Darunter Bereich und Regel. Nur, wenn Regeln verbunden sind |
-| Einstellungen | Mitteilungen auf diesem Gerät, eigene Geräte, Quellen, Schlüssel, Bereiche, Personen, Profil |
+| Einstellungen | Mitteilungen auf diesem Gerät, eigene Geräte, Quellen, Apps, Schlüssel, Bereiche, Personen, Profil |
 
 Die Einstellungen hängen am Profilbild, nicht an einem Tab: am iPhone als
 Blatt, das vom Bild aus herunterfährt, auf breiten Schirmen als Seite.
@@ -55,6 +55,9 @@ als Wort im Vorlesetext.
 - **Ab fünf Alarmen klappt eine Gruppe auf drei ein.**
 - **Beschreibungen mit Vorlagen** (`{{ $labels… }}`) zeigt die Seite einer
   Regel nicht; die gefüllten Texte stehen an den einzelnen Alarmen.
+- **Was Pleje weiß, steht gleich unter der Beschreibung**, vor der Kurve: Es
+  ist die Antwort auf „und jetzt?“. Eingetragen wird ohne Rückfrage, dafür mit
+  Rückgängig. Danach verschwindet der Knopf für diesen Tag.
 - **Eine Quelle wird erst gesichert, wenn drüben das Richtige antwortet.**
   Sonst steht im Blatt, woran es liegt. Tokens kommen nie zurück in den
   Browser.

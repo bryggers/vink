@@ -10,6 +10,7 @@
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import Blatt from '#lib/components/Blatt.svelte';
+	import PlejeKarte from '#lib/components/PlejeKarte.svelte';
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import Verlaufskurve from '#lib/components/Verlaufskurve.svelte';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
@@ -36,9 +37,12 @@
 	let sendet = $state(false);
 
 	const labels = $derived(Object.entries(a.labels).filter(([k]) => !LEISE_LABELS.has(k)));
+	const in_ha = $derived(ist_adresse(a.annotationen.home_assistant ?? '') ? a.annotationen.home_assistant : null);
 	const weitere = $derived(
 		Object.entries(a.annotationen)
 			.filter(([k, v]) => !['summary', 'description', 'title', 'message'].includes(k) && anmerkung_name(k) && v)
+			// Dorthin führen schon die Karte und der Link oben.
+			.filter(([k, v]) => !(k === 'pleje' && data.pleje) && !(k === 'home_assistant' && ist_adresse(v)))
 			.map(([k, v]) => ({ k, name: anmerkung_name(k), v }))
 	);
 	// „Feuert seit“ läuft mit, auch ohne neue Daten.
@@ -115,7 +119,7 @@
 		</div>
 	{/if}
 
-	{#if (regel && von !== regel) || a.quelle}
+	{#if (regel && von !== regel) || a.quelle || in_ha}
 		<p class="verweise">
 			{#if regel && von !== regel}
 				<a class="verweis" href={regel}>Zur Regel <Symbol name="winkel-rechts" groesse="0.85em" /></a>
@@ -125,8 +129,17 @@
 					In {a.quelle.name} ansehen <Symbol name="winkel-rechts" groesse="0.85em" />
 				</a>
 			{/if}
+			{#if in_ha}
+				<a class="verweis" href={in_ha} target="_blank" rel="noreferrer">
+					In Home Assistant ansehen <Symbol name="winkel-rechts" groesse="0.85em" />
+				</a>
+			{/if}
 		</p>
 	{/if}
+
+	{#await data.pleje then karte}
+		{#if karte}<PlejeKarte {karte} alarm_id={a.id} />{/if}
+	{/await}
 
 	{#await data.kurve then k}
 		{#if k}

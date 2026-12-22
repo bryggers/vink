@@ -1,29 +1,29 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { ueberschrift, zeile } from '#lib/alarm';
-import { aktive } from '#lib/server/alarme';
+import { aktive, verlauf } from '#lib/server/alarme';
 import { absender_kennung } from '#lib/server/api_schluessel';
-import { antworten, koerper } from '#lib/server/api_v1';
+import { alarm_json, antworten, ganze_zahl, koerper } from '#lib/server/api_v1';
 import { stand_lesen, stand_uebernehmen } from '#lib/server/eingang';
+import { EingabeFehler } from '#lib/server/fehler';
 
-/** Was gerade feuert, etwa für einen Sensor in Home Assistant (docs/api.md). */
-export const GET: RequestHandler = antworten(async ({ url }) => {
-	const alarme = await aktive();
-	const laut = alarme.filter((a) => !a.unterdrueckt);
+/** Was gerade feuert, auf Wunsch auch, was war (docs/api.md). */
+export const GET: RequestHandler = antworten(async (e) => {
+	const zustand = e.url.searchParams.get('zustand') ?? 'feuert';
+	if (zustand !== 'feuert' && zustand !== 'alle') throw new EingabeFehler('„zustand“ kennt nur feuert und alle.');
+	const jetzt = await aktive();
+	const laut = jetzt.filter((a) => !a.unterdrueckt);
+	const von = (s: string) => laut.filter((a) => a.schwere === s).length;
+	let liste = jetzt;
+	if (zustand === 'alle') {
+		const juengst = await verlauf(ganze_zahl(e.url.searchParams.get('tage') ?? 7, 'tage', 1, 365));
+		// Was noch feuert, gehört dazu, auch wenn es länger her begann.
+		const da = new Set(juengst.map((a) => a.id));
+		liste = [...juengst, ...jetzt.filter((a) => !da.has(a.id)).sort((x, y) => y.beginn.getTime() - x.beginn.getTime())];
+	}
 	return {
 		jetzt: new Date().toISOString(),
-		zahlen: { alle: alarme.length, laut: laut.length, kritisch: laut.filter((a) => a.schwere === 'critical').length },
-		alarme: alarme.map((a) => ({
-			id: a.id,
-			name: a.name,
-			titel: ueberschrift(a),
-			text: zeile(a),
-			schwere: a.schwere,
-			stumm: a.unterdrueckt,
-			beginn: a.beginn.toISOString(),
-			labels: a.labels,
-			link: `${url.origin}/alarm/${a.id}`
-		}))
+		zahlen: { alle: jetzt.length, laut: laut.length, kritisch: von('critical'), warnung: von('warning'), info: von('info'), stumm: jetzt.length - laut.length },
+		alarme: liste.map((a) => alarm_json(a, e))
 	};
 });
 

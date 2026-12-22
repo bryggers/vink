@@ -7,17 +7,20 @@ import { apiSchluessel, benutzer, bereich, einladung, pushAnmeldung } from '#lib
 import { QUELLTEXT, VERSION } from '#lib/server/instanz';
 import { push_bereit } from '#lib/server/push';
 import { quellen_kurz } from '#lib/server/quellen';
+import { ha_verbunden, pleje_zugang } from '#lib/server/verbund';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const b = locals.benutzer!;
-	const [geraete, gesamt, quellen, schluessel, bereiche, personen, einladungen] = await Promise.all([
+	const [geraete, gesamt, quellen, schluessel, bereiche, personen, einladungen, pleje, home_assistant] = await Promise.all([
 		db.select().from(pushAnmeldung).where(eq(pushAnmeldung.benutzerId, b.id)).orderBy(pushAnmeldung.angelegtAm),
 		db.$count(pushAnmeldung),
 		quellen_kurz(),
 		db.$count(apiSchluessel),
 		db.$count(bereich),
 		db.$count(benutzer, isNull(benutzer.entferntAm)),
-		db.$count(einladung, and(isNull(einladung.eingeloestAm), gt(einladung.laeuftAbAm, new Date())))
+		db.$count(einladung, and(isNull(einladung.eingeloestAm), gt(einladung.laeuftAbAm, new Date()))),
+		pleje_zugang(),
+		ha_verbunden()
 	]);
 	return {
 		push_bereit: push_bereit(),
@@ -35,6 +38,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 			fehler: g.letzterFehler
 		})),
 		quellen,
+		/** Verbundene Apps, durch Komma getrennt. */
+		apps: [pleje && 'Pleje', home_assistant && 'Home Assistant'].filter(Boolean).join(', '),
 		zahlen: { schluessel, bereiche, personen, einladungen },
 		/** Woher das Konto kommt: Name des Anbieters, oder `null` bei einem lokalen Konto. */
 		anbieter: b.oidcSub ? (anmeldung_konfig().oidc?.name ?? null) : null,

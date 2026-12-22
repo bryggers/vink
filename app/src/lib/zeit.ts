@@ -22,6 +22,7 @@ const tag_lang = new Intl.DateTimeFormat('de-DE', {
 	month: 'long',
 	year: 'numeric'
 });
+const tag_jahr = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, day: 'numeric', month: 'short', year: 'numeric' });
 const stunde_fmt = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', hourCycle: 'h23' });
 const schluessel = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
 
@@ -46,6 +47,11 @@ export function tag_name(d: Date | string, jetzt = new Date()): string {
 
 export function tag_ausgeschrieben(d: Date | string): string {
 	return tag_lang.format(als_datum(d));
+}
+
+/** „3. Nov. 2025“, neben einem Namen in einer Zeile. */
+export function tag_mit_jahr(d: Date | string): string {
+	return tag_jahr.format(als_datum(d));
 }
 
 /** Zeitpunkt kurz: „14:32“ heute, sonst „Gestern, 14:32“ oder „Mo., 15. Dez., 14:32“. */

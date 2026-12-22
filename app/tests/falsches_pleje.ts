@@ -1,0 +1,102 @@
+/**
+ * Ein nachgebautes Pleje für die Tests. Es hält sich an dessen
+ * Schnittstelle (Pleje docs/api.md) und meldet sich beim Verbinden auch
+ * wirklich zurück: Es prüft den Schlüssel, den Vink ihm gibt, bei Vink.
+ */
+import { gegenstelle, type Anfrage } from './hilfe';
+
+export const MELDER = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+export const SCHLUESSEL = 'pleje_geheim';
+
+const batterie = (x: Record<string, unknown> = {}) => ({
+	id: MELDER,
+	name: 'Bewegungsmelder Flur',
+	stand: 4,
+	zelltyp: 'AAA',
+	anzahl: 2,
+	gewechselt_am: '2025-11-03',
+	leer: true,
+	bald: false,
+	still: false,
+	still_seit_tagen: null,
+	vorrat: 0,
+	auf_der_liste: false,
+	...x
+});
+
+const aufgabe = {
+	id: 9,
+	titel: 'Filter tauschen',
+	art: 'intervall',
+	wichtig: true,
+	geraet: { id: 6, name: 'Lüftung', art: 'luft' },
+	stand: 'ueberfaellig',
+	faellig_am: '2026-12-16',
+	tage: -6,
+	text: 'seit 6 Tagen',
+	rhythmus: 'halbjährlich',
+	letzte: '2026-06-16',
+	material: null,
+	anleitung: { schritte: [], teilenummer: null, url: null },
+	pfad: '/geraete/6'
+};
+
+export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instanz?: string; kennt_vink?: boolean; vink_pruefen?: (a: { url: string; schluessel: string }) => Promise<boolean> } = {}) {
+	/** Was gerade gilt; Tests ändern es zwischendurch. */
+	const welt = {
+		batterien: [batterie()],
+		zettel: [{ typ: 'AAA', menge: 2, vorrat: 0, fehlt: 2, auf_der_liste: false }],
+		styr: true,
+		aus: false,
+		langsam_ms: 0,
+		vink: null as { url: string; schluessel: string; melden: boolean } | null,
+		neuer_schluessel: 'pleje_eigener'
+	};
+	const gueltig = new Set([SCHLUESSEL]);
+
+	const g = await gegenstelle((a: Anfrage) => {
+		if (welt.aus) return { status: 503, json: { fehler: 'aus' } };
+		const s = a.kopf.authorization?.replace('Bearer ', '') ?? '';
+		if (!gueltig.has(s)) return { status: 401, json: { fehler: 'Dieser Schlüssel gilt nicht (mehr).' } };
+		if (o.bereich === 'lesen' && a.methode !== 'GET') return { status: 403, json: { fehler: 'Dieser Schlüssel darf nur lesen.' } };
+		const d = a.koerper ? JSON.parse(a.koerper) : {};
+		switch (`${a.methode} ${a.pfad}`) {
+			case 'GET /api/v1/info':
+				return { json: { app: 'pleje', version: '0.2.0', instanz_id: o.instanz ?? 'pleje-1', haushalt_name: null, link: 'https://pleje.example.net', ha_pfad: null, funktionen: { styr: welt.styr } } };
+			case 'GET /api/v1/batterien':
+				return { json: { bekannt: true, styr: welt.styr, zahlen: {}, batterien: welt.batterien, zettel: welt.zettel } };
+			case 'POST /api/v1/batterien/gewechselt':
+				if (d.id !== MELDER) return { status: 404, json: { fehler: 'Dieses Gerät kennt Home Assistant nicht.' } };
+				return { json: { wechsel_id: 3, name: 'Bewegungsmelder Flur', hinweise: ['Laut Styr ist keine AAA im Vorrat.'] } };
+			case 'DELETE /api/v1/batteriewechsel/3':
+				return { json: { id: 3, zurueckgenommen: true } };
+			case 'POST /api/v1/batterien/auf-die-liste':
+				welt.zettel = welt.zettel.map((z) => ({ ...z, auf_der_liste: true }));
+				return { json: { eingetragen: [{ typ: 'AAA', menge: 2 }] } };
+			case 'GET /api/v1/aufgaben/9':
+				return { json: { aufgabe } };
+			case 'POST /api/v1/aufgaben/9/erledigen':
+				return { json: { erledigt_id: 7, titel: aufgabe.titel, am: '2026-12-22', naechste: { stand: 'spaeter', faellig_am: '2027-06-22', tage: 182, text: '22. Juni 2027' }, material: null } };
+			case 'DELETE /api/v1/erledigt/7':
+				return { json: { id: 7, zurueckgenommen: true } };
+			case 'GET /api/v1/verbund':
+				return { json: { home_assistant: {}, styr: {}, vink: { stand: welt.vink ? 'verbunden' : 'aus', url: welt.vink?.url ?? null, melden: welt.vink?.melden ?? true } } };
+			case 'POST /api/v1/verbund': {
+				if (o.kennt_vink === false) return { status: 400, json: { fehler: '„app“ kennt nur home_assistant und styr.' } };
+				if (welt.erreicht_nicht?.(d.url)) return { status: 422, json: { fehler: 'Unter dieser Adresse antwortet niemand.' } };
+				welt.vink = { url: d.url, schluessel: d.schluessel, melden: d.melden ?? true };
+				let eigener = {};
+				if (d.brauche_schluessel) {
+					gueltig.add(welt.neuer_schluessel);
+					eigener = { schluessel: welt.neuer_schluessel };
+				}
+				return { json: { app: 'pleje', instanz_id: o.instanz ?? 'pleje-1', version: '0.2.0', link: 'https://pleje.example.net', ha_pfad: null, gegenseitig: true, ...eigener } };
+			}
+			case 'DELETE /api/v1/verbund/vink':
+				welt.vink = null;
+				return { json: { app: 'vink', getrennt: true } };
+		}
+		return undefined;
+	});
+	return Object.assign(g, { welt: welt as typeof welt & { erreicht_nicht?: (url: string) => boolean }, batterie, gueltig });
+}

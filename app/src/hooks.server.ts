@@ -62,6 +62,8 @@ function verlangt(pfad: string, methode: string): SchluesselBereich[] | null {
 	if (pfad === '/metrics') return ['lesen', 'haushalt'];
 	if (!unter(pfad, '/api')) return null;
 	if (pfad === '/api/v1/info') return ['melden', 'lesen', 'haushalt'];
+	// Eine verbundene App darf sich selbst abmelden, was genau, prüft der Weg.
+	if (unter(pfad, '/api/v1/verbund') && methode === 'DELETE') return ['melden', 'haushalt'];
 	if (methode === 'GET' || methode === 'HEAD') return ['lesen', 'haushalt'];
 	return pfad === '/api/v1/alarme' && methode === 'PUT' ? ['melden', 'haushalt'] : ['haushalt'];
 }

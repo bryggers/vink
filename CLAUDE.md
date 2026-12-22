@@ -27,6 +27,7 @@ Instanz gehört eine `CLAUDE.local.md` daneben (nicht im Repo).
 | [docs/oberflaeche.md](docs/oberflaeche.md) | Ansichten, Farben, Bedienung, Entscheidungen |
 | [docs/api.md](docs/api.md) | Schnittstelle für Programme, Zusagen nach außen |
 | [docs/quellen.md](docs/quellen.md) | Alertmanager, Grafana, Prometheus, Home Assistant anschließen |
+| [docs/verbindungen.md](docs/verbindungen.md) | Pleje, Home Assistant und Styr verbinden |
 | [docs/anmeldung.md](docs/anmeldung.md) | Konten, Einladungen, OIDC |
 | [docs/konfiguration.md](docs/konfiguration.md) | Alle Variablen |
 | [docs/installation.md](docs/installation.md), [docs/betrieb.md](docs/betrieb.md) | Aufsetzen, HTTPS, Sicherung, Überwachung |

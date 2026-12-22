@@ -1,46 +1,20 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { bereiche_bilden, bereiche_fuer_wartung } from '#lib/bereiche';
+import { bereiche_fuer_wartung } from '#lib/bereiche';
 import { LEISE_LABELS } from '#lib/alarm';
-import { kritische_werte } from '#lib/schwere';
 import { WARTUNG_DAUERN, WARTUNG_KOMMENTAR } from '#lib/stumm';
 import {
 	abgleicher_fuer,
 	kommentar,
 	kommentar_lesen,
 	neue_kennung,
-	ohne_kritisch,
 	pruefen,
 	umfang_lesen,
-	umfang_text,
-	type Umfeld
+	umfang_text
 } from '#lib/wartung';
-import { abgleichen, aktive } from '#lib/server/alarme';
-import { eigene_bereiche } from '#lib/server/bereiche';
-import { takt } from '#lib/server/eingang';
-import { melden } from '#lib/server/live';
-import { regelwerk_wenn_da } from '#lib/server/regeln';
+import { aktive } from '#lib/server/alarme';
 import { aufheben, passt, stummschalten, stummschaltungen, verlaengern, wiederherstellen } from '#lib/server/stummschaltungen';
-
-/** Was die Wartung über Regeln und Alarme wissen muss (lib/wartung.ts). */
-async function umfeld_holen(schweren: string[]): Promise<Umfeld> {
-	const werk = await regelwerk_wenn_da();
-	return {
-		bereiche: bereiche_bilden(await eigene_bereiche(), werk.regeln.map((r) => r.gruppe)),
-		gruppen_label: werk.art === 'vmalert',
-		regeln: werk.regeln.map((r) => ({ gruppe: r.gruppe, name: r.name })),
-		kritisch: kritische_werte([...werk.regeln.map((r) => r.labels.severity), ...schweren])
-	};
-}
-
-const schweren_von = (alarme: { labels: Record<string, string> }[]) => alarme.map((a) => a.labels.severity ?? '');
-
-/** Danach stimmt „stumm“ überall, und was wieder laut ist, meldet sich. */
-async function nachziehen() {
-	await abgleichen();
-	await takt();
-	melden();
-}
+import { nachziehen, schweren_von, umfeld_holen, wartung_beginnen } from '#lib/server/wartung';
 
 /** Eine oder mehrere Kennungen, durch Komma getrennt (eine geplante Wartung können mehrere Schaltungen sein). */
 function kennungen(form: FormData): string[] {
@@ -176,16 +150,7 @@ export const actions: Actions = {
 		if (!d) return fail(400, { fehler: 'Unbekannte Dauer.' });
 		const ende = new Date(Date.now() + d.ms);
 		try {
-			const id = await stummschalten({
-				abgleicher: [
-					{ name: 'alertname', value: '.+', isRegex: true },
-					ohne_kritisch((await umfeld_holen(schweren_von(await aktive()))).kritisch)
-				],
-				bis: ende,
-				von: locals.benutzer?.benutzername ?? 'vink',
-				kommentar: WARTUNG_KOMMENTAR
-			});
-			await nachziehen();
+			const id = await wartung_beginnen({ bis: ende, von: locals.benutzer?.benutzername ?? 'vink', dazu: true });
 			return { id, bis: ende.toISOString() };
 		} catch (f) {
 			console.error('[stumm] Wartung gescheitert:', f);

@@ -13,9 +13,13 @@ Vink zeigt einen Schlüssel nur einmal und speichert nur seinen Hash. Er
 |---|---|---|
 | `melden` | Alertmanager, Grafana, App oder Skript | `POST /eingang`, `PUT /api/v1/alarme`, `GET /api/v1/info` |
 | `lesen` | Nur lesen | jedes `GET` unter `/api/v1/`, `GET /metrics` |
-| `haushalt` | Voller Zugriff | alles davon |
+| `haushalt` | Home Assistant, Pleje, voller Zugriff | alles davon, dazu Stummschalten, Wartung und Verbund |
 
-Fehler haben immer die Form `{"fehler": "…"}` mit einem Satz, was nicht
+`POST`, `PUT` und `DELETE` brauchen `Content-Type: application/json`, auch
+ohne Körper. Sonst hält Vink die Anfrage für ein Formular von einer fremden
+Seite und lehnt sie ab („Cross-site … form submissions are forbidden“, 403).
+
+Alle anderen Fehler haben die Form `{"fehler": "…"}` mit einem Satz, was nicht
 passt:
 
 | Status | Bedeutung |
@@ -23,8 +27,12 @@ passt:
 | 400 | Körper nicht lesbar oder unvollständig |
 | 401 | Schlüssel fehlt oder gilt nicht mehr |
 | 403 | Schlüssel hat den falschen Bereich, oder `Content-Type: application/json` fehlt |
+| 404 | Das gibt es nicht (mehr) |
+| 409 | Geht so gerade nicht, etwa weil der Alarm schon behoben ist |
 | 413 | Zu viele Alarme auf einmal, oder mehr als 4 MB |
+| 422 | Eine andere App antwortet nicht wie erwartet (Verbund) |
 | 500 | Vink konnte es gerade nicht verarbeiten, später noch einmal versuchen |
+| 503 | Alertmanager ist nicht erreichbar, dort liegen die Stummschaltungen |
 
 ## `PUT /api/v1/alarme`: den Stand melden
 
@@ -57,7 +65,7 @@ Content-Type: application/json
 |---|---|
 | `labels` | Pflicht, darin `alertname`. Alle Labels zusammen sind die Identität des Alarms: Ändert sich eines, ist es ein anderer Alarm. Messwerte gehören deshalb in `annotations` |
 | `labels.severity` | `critical`, `warning` (Standard) oder `info` |
-| `annotations` | Freiwillig. `summary` wird die Überschrift, `description` der Text, `link`, `runbook_url` und `dashboard_url` werden Verweise |
+| `annotations` | Freiwillig. `summary` wird die Überschrift, `description` der Text, `link`, `runbook_url`, `dashboard_url`, `home_assistant` und `pleje` werden Verweise |
 | `startsAt` | Freiwillig, seit wann. Ohne Angabe gilt der Zeitpunkt, an dem Vink ihn zum ersten Mal sieht |
 | `generatorURL` | Freiwillig, wo der Alarm entstand |
 
@@ -76,7 +84,7 @@ Stummgeschaltetes zählt mit, meldet sich aber nicht.
 ```json
 {
   "jetzt": "2027-01-05T09:12:44.120Z",
-  "zahlen": { "alle": 2, "laut": 1, "kritisch": 0 },
+  "zahlen": { "alle": 2, "laut": 1, "kritisch": 0, "warnung": 1, "info": 0, "stumm": 1 },
   "alarme": [
     {
       "id": 412,
@@ -84,17 +92,91 @@ Stummgeschaltetes zählt mit, meldet sich aber nicht.
       "titel": "Platte fast voll",
       "text": "/daten auf nas ist zu 91 % voll.",
       "schwere": "warning",
+      "zustand": "feuert",
       "stumm": false,
       "beginn": "2027-01-05T04:52:10.000Z",
+      "ende": null,
       "labels": { "alertname": "PlatteFastVoll", "severity": "warning", "host": "nas" },
-      "link": "https://vink.example.org/alarm/412"
+      "von_dir": false,
+      "link": "https://vink.example.org/alarm/412",
+      "pfad": "/alarm/412"
     }
   ]
 }
 ```
 
-`laut` und `kritisch` zählen ohne Stummgeschaltetes. Hier steht alles, nicht
-nur, was mit diesem Schlüssel gemeldet wurde.
+`laut` ist, was nicht stummgeschaltet ist; `kritisch`, `warnung` und `info`
+teilen es auf. Hier steht alles, nicht nur, was mit diesem Schlüssel gemeldet
+wurde; das zeigt `von_dir`.
+
+- `?zustand=alle&tage=7` liefert auch Behobenes der letzten Tage (1 bis 365,
+  höchstens 400 Einträge), neueste zuerst. Die Zahlen gelten trotzdem für jetzt.
+- `GET /api/v1/alarme/{id}` liefert einen: `{ "alarm": { … } }`.
+
+## Stummschalten
+
+Mit dem Bereich `haushalt`. Es wirkt wie in der App: Ist Alertmanager
+verbunden, liegen die Stummschaltungen dort.
+
+**`GET /api/v1/stumm`** (auch mit `lesen`): was läuft und was geplant ist.
+
+```json
+{
+  "wartung": { "bis": "2027-01-05T11:00:00.000Z", "anlass": "Wartung", "auch_kritisches": false },
+  "stumm": [
+    {
+      "id": "7d0c…", "titel": "Platte fast voll",
+      "von": "2027-01-05T09:00:00.000Z", "bis": "2027-01-05T10:00:00.000Z",
+      "geplant": false, "wartung": false, "wer": "Home Assistant"
+    }
+  ]
+}
+```
+
+`wartung` oben ist die laufende Wartung oder `null`.
+
+**`POST /api/v1/stumm`** → `{ "id": "7d0c…", "bis": "…" }`
+
+```json
+{ "alarm_id": 412, "minuten": 60, "umfang": "dieser" }
+```
+
+`umfang` ist `dieser` (Standard) oder `alle` (alle seiner Art). Statt
+`alarm_id` geht `{ "name": "PlatteFastVoll", "minuten": 60 }`, auch wenn
+gerade nichts feuert; das gilt für alle dieser Art. `minuten` 1 bis 43200.
+
+**`DELETE /api/v1/stumm/{id}`** hebt es auf → `{ "id": "7d0c…", "aufgehoben": true }`
+
+### Wartung
+
+Alles stumm, außer Kritischem und den Alarmen über Vink selbst.
+
+- **`POST /api/v1/wartung`** mit `{ "minuten": 60, "anlass": "Umbau", "auch_kritisches": false }`
+  → `{ "bis": "…" }`. Nur `minuten` (1 bis 10080) ist Pflicht. Läuft schon
+  eine Wartung, gilt danach die neue.
+- **`DELETE /api/v1/wartung`** beendet sie → `{ "beendet": true }`, oder
+  `false`, wenn keine lief. Geplante Wartungen bleiben.
+
+## `GET /api/v1/ereignisse`: zuhören
+
+Server-Sent Events, alle 25 Sekunden ein Kommentar `: herzschlag`.
+
+| Ereignis | Nutzlast | Wann |
+|---|---|---|
+| `alarme` | `{}` | An Alarmen oder Stummschaltungen ist etwas anders: beides neu laden |
+| `mitteilung` | siehe unten | Vink meldet sich, genau mit dem, was aufs Handy geht |
+
+```json
+{
+  "art": "alarm", "name": "PlatteFastVoll",
+  "titel": "Platte fast voll", "text": "/daten auf nas ist zu 91 % voll.",
+  "schwere": "warning", "feuernd": 1, "behoben": 0,
+  "alarm_ids": [412], "link": "https://vink.example.org/alarm/412"
+}
+```
+
+`art` ist `alarm` oder `entwarnung`. Stummgeschaltetes kommt hier nicht vor.
+Nach dem Verbinden einmal alles laden: Verpasstes wird nicht nachgereicht.
 
 ## `GET /api/v1/info`: wer antwortet
 
@@ -108,19 +190,71 @@ Taugt auch, um Adresse und Schlüssel zu prüfen.
   "haushalt_name": null,
   "link": "https://vink.example.org",
   "ha_pfad": null,
+  "bereich": "melden",
   "funktionen": {
     "alertmanager": true,
     "regeln": true,
     "messwerte": true,
     "web_push": true,
     "ersatzweg": false,
-    "oidc": false
+    "oidc": false,
+    "pleje": true,
+    "home_assistant": true
   }
 }
 ```
 
-`instanz_id` bleibt über Neustarts und Updates gleich. `ha_pfad` ist für
+`instanz_id` bleibt über Neustarts und Updates gleich. `bereich` ist der des
+Schlüssels, mit dem gefragt wurde. `funktionen` sagt, was eingerichtet ist,
+nicht ob es gerade antwortet. `ha_pfad` ist für
 einen Betrieb in Home Assistant vorgesehen und bisher immer `null`.
+
+## Verbund
+
+Damit sich zwei Apps gegenseitig kennen, genügt eine Eingabe
+([Anleitung](verbindungen.md)). Die eine meldet sich mit einem gültigen
+Schlüssel (Bereich `haushalt`) bei der anderen und stellt ihr dabei einen
+eigenen aus. Pleje und Styr sprechen dasselbe Protokoll.
+
+**`POST /api/v1/verbund`** für Pleje:
+
+```json
+{ "app": "pleje", "url": "https://pleje.example.org", "schluessel": "pleje_…", "link": "https://pleje.example.org" }
+```
+
+| Feld | |
+|---|---|
+| `url`, `schluessel` | wie der Server von Vink Pleje erreicht |
+| `link` | Adresse für Browser, freiwillig |
+| `brauche_schluessel` | `true`: Der Absender hat sich mit einem geliehenen Schlüssel angemeldet. Die Antwort enthält einen eigenen für ihn (`schluessel`, Bereich `melden`) |
+| `leihweise` | `true`: `schluessel` gehört jemand anderem, Home Assistant vermittelt. Vink meldet sich damit bei Pleje an und lässt sich einen eigenen geben |
+| `deine_url` | nur mit `leihweise`: unter welcher Adresse der Absender Vink erreicht. Vink nennt sie Pleje als seine |
+| `melden` | nur mit `leihweise`: ob Pleje Überfälliges als Alarm hierher meldet |
+| `ersetzen` | `true`: ein anderes, schon verbundenes Pleje ablösen |
+
+Vink fragt unter `url` nach und speichert nur, wenn dort Pleje antwortet →
+`{ "app": "vink", "instanz_id", "version", "link", "ha_pfad", "gegenseitig": true }`.
+**409**, wenn schon ein anderes Pleje verbunden ist, **422**, wenn unter `url`
+keines antwortet. Auf `brauche_schluessel` folgt nie ein Rückruf, sonst riefen
+sich zwei Apps im Kreis.
+
+**Für Home Assistant** meldet sich die Integration:
+
+```json
+{ "app": "home_assistant", "link": "https://ha.example.org", "ersatz_url": "https://ha.example.org/api/webhook/…" }
+```
+
+`ersatz_url` ist freiwillig und wird der [Ersatzweg](quellen.md#ersatzweg).
+Vink schickt sofort, noch vor der Antwort, eine Probe dorthin
+(`commonLabels.alertname` = `VinkProbe`); kommt sie nicht an, **422**. **409**,
+wenn schon ein anderer Ersatzweg eingerichtet ist; mit `"ersetzen": true` geht
+es trotzdem.
+
+- **`GET /api/v1/verbund`** → `{ "pleje": { "stand", "url", "gegenseitig", "melden" }, "home_assistant": { "stand", "url", "ersatzweg" } }`; `stand` ist `verbunden`, `aus` oder `fehler`.
+- **`DELETE /api/v1/verbund/{app}`** trennt → `{ "app": "pleje", "getrennt": true }`.
+  Mit einem Schlüssel gerufen, kommt es von der anderen App, dann sagt Vink
+  dort nicht noch einmal Bescheid. Der Schlüssel, den Vink einer App
+  ausgestellt hat, darf nur ihre eigene Verbindung trennen.
 
 ## `POST /eingang`: Webhook
 

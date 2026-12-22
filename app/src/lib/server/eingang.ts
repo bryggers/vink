@@ -23,6 +23,7 @@ import { alarm, meldung, type Alarm } from './db/schema';
 import { EingabeFehler } from './fehler';
 import { melden } from './live';
 import { zaehlen } from './metriken';
+import { batterie_zusaetze } from './pleje';
 import { an_alle, geraete_zahl } from './push';
 import { laufende, stumm_durch } from './stummschaltungen';
 import { gemeinsam, marke, text_bauen, type AmAlarm, type AmEingang } from './text';
@@ -59,11 +60,20 @@ const stumm_nachziehen_wenn_moeglich = () =>
 
 /** Schickt eine Gruppe an die Geräte, notfalls über den Ersatzweg, und schreibt es auf. */
 async function zustellen(e: AmEingang, ids: number[], roh: string, weg: 'laut' | 'still' | 'stumm' = 'laut') {
-	const t = text_bauen(e);
+	// Steht in Pleje, welche Zelle ein Gerät braucht, kommt das gleich mit. Darauf wartet ein Alarm höchstens anderthalb Sekunden.
+	const t = text_bauen(e, weg === 'laut' && e.status === 'firing' ? await batterie_zusaetze(e.alerts, 1500) : []);
 	const aktiv = await zahl_aktiv();
 	const kritisch = t.schwere === 'critical' && !t.entwarnung;
 	// Ein einzelner Alarm öffnet direkt seine Seite, mehrere die Übersicht.
 	const pfad = ids.length === 1 ? `/alarm/${ids[0]}` : t.entwarnung ? '/verlauf' : '/aktiv';
+
+	// Vor dem Verschicken: Ein Licht soll nicht warten, bis der Push-Dienst geantwortet hat.
+	if (weg === 'laut') {
+		melden({
+			art: 'mitteilung',
+			daten: { art: t.entwarnung ? 'entwarnung' : 'alarm', name: t.name, titel: t.titel, text: t.text, schwere: t.schwere, feuernd: t.feuernd, behoben: t.behoben, alarm_ids: ids }
+		});
+	}
 
 	let zugestellt = 0;
 	let ersatz_genommen = false;
@@ -155,7 +165,8 @@ async function webhook(eingang: AmEingang, roh: string, absender: string) {
 	/*
 	 * Läuft der Alarm nicht über einen verbundenen Alertmanager, kennt der
 	 * Absender die Stummschaltungen nicht. Dann sortiert Vink selbst aus:
-	 * was stumm ist, und Entwarnungen zu Alarmen, die nie gemeldet wurden.
+	 * was stumm ist, auch wenn es endet, und Entwarnungen zu Alarmen, die
+	 * nie gemeldet wurden.
 	 */
 	let laut = alerts.map((a, i) => ({ a, id: ids[i] }));
 	if (absender !== ALERTMANAGER || !(await am_verbunden())) {
@@ -164,7 +175,7 @@ async function webhook(eingang: AmEingang, roh: string, absender: string) {
 		const gemeldet = new Map(
 			(await db.select({ id: alarm.id, am: alarm.gemeldetAm }).from(alarm).where(inArray(alarm.id, ids))).map((z) => [z.id, z.am])
 		);
-		laut = laut.filter(({ a, id }) => (a.status === 'firing' ? !stumm_durch(a.labels, laufend) : gemeldet.get(id)));
+		laut = laut.filter(({ a, id }) => !stumm_durch(a.labels, laufend) && (a.status === 'firing' || gemeldet.get(id)));
 	}
 
 	const weg = still ? 'still' : laut.length === 0 ? 'stumm' : 'laut';
@@ -301,7 +312,9 @@ export function stand_uebernehmen(absender: string, alarme: GemeldeterAlarm[]) {
 
 		await stumm_nachziehen_wenn_moeglich();
 		await offene_melden(absender);
-		await entwarnen(absender, vorbei);
+		// War er stumm, bleibt auch das Ende still, wie bei Alertmanager.
+		const war_stumm = new Set(weg.filter((z) => z.unterdrueckt).map((z) => z.id));
+		await entwarnen(absender, vorbei.filter((z) => !war_stumm.has(z.id)));
 		if (neu || vorbei.length) melden();
 		return { feuernd: gesehen.size, neu, behoben: vorbei.length };
 	});

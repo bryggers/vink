@@ -7,6 +7,7 @@ import { melden } from '#lib/server/live';
 import { geraete_zahl, push_bereit } from '#lib/server/push';
 import { eigene_bereiche } from '#lib/server/bereiche';
 import { takt } from '#lib/server/eingang';
+import { batterie_zusaetze } from '#lib/server/pleje';
 import { regelwerk_wenn_da } from '#lib/server/regeln';
 import { schluessel_liste } from '#lib/server/api_schluessel';
 import { ersatz_name, zugang } from '#lib/server/verbindungen';
@@ -54,8 +55,10 @@ export const load: PageServerLoad = async ({ depends }) => {
 	// Kommt überhaupt etwas an? Sonst zeigt „Aktiv“ die ersten Schritte.
 	const verbunden = await am_verbunden();
 	const eingerichtet =
-		verbunden || Boolean(EINGANG_SCHLUESSEL) || alarme.length > 0 || r.aufzeichnung_seit !== null || (await schluessel_liste()).some((s) => s.bereich === 'melden');
+		verbunden || Boolean(EINGANG_SCHLUESSEL) || alarme.length > 0 || r.aufzeichnung_seit !== null || (await schluessel_liste()).some((s) => s.bereich !== 'lesen');
 	const ersatz = await zugang('ersatz');
+	// Welche Zelle ein Gerät braucht, falls Pleje es weiß. Meist liegt das schon bereit, sonst steht die Seite trotzdem gleich.
+	const zusaetze = await batterie_zusaetze(alarme, 300);
 	return {
 		eingerichtet,
 		alertmanager: verbunden,
@@ -72,9 +75,10 @@ export const load: PageServerLoad = async ({ depends }) => {
 			labels: a.labels,
 			annotationen: a.annotationen
 		})),
-		alarme: alarme.map((a) => ({
+		alarme: alarme.map((a, i) => ({
 			id: a.id,
 			name: a.name,
+			zusatz: zusaetze[i],
 			schwere: a.schwere,
 			unterdrueckt: a.unterdrueckt,
 			beginn: a.beginn.toISOString(),

@@ -2,7 +2,9 @@
 import { abgleichen, aufraeumen } from './alarme';
 import { takt } from './eingang';
 import { metriken_schicken } from './metriken';
+import { batterien_bereithalten } from './pleje';
 import { nachtruhe_pruefen } from './push';
+import { verbund_nachholen } from './verbund';
 
 /** Über `globalThis`, damit ein Neuladen in `npm run dev` die alten Zeitgeber anhält, statt sie zu verdoppeln. */
 const halter = globalThis as { __vink_takt?: NodeJS.Timeout[] };
@@ -42,6 +44,8 @@ export function starten() {
 	}, MINUTE, 3000);
 	regelmaessig('nachtruhe', nachtruhe_pruefen, MINUTE);
 	regelmaessig('metriken', metriken_schicken, MINUTE);
+	regelmaessig('pleje', batterien_bereithalten, 10 * MINUTE, 20_000);
+	regelmaessig('verbund', verbund_nachholen, 24 * 60 * MINUTE, 15_000);
 	regelmaessig('aufraeumen', aufraeumen, 24 * 60 * MINUTE, 10 * MINUTE);
 }
 
