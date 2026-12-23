@@ -2,6 +2,10 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.4 (2026-12-23)
+
+- Auf „Aktiv“ und „Stumm“ gleitet alles weich nach, wenn ein Alarm behoben, stummgeschaltet oder aufgehoben wird. Bisher sprangen die Gruppen darunter, und eine ganze Gruppe verschwand schlagartig.
+
 ## 0.3.3 (2026-12-22)
 
 - Trennt man Pleje genau dann, wenn sich eine Seite neu anmeldet, kennen sich danach beide oder keiner. In seltenen Fällen hielt Pleje die Verbindung bisher weiter für bestehend.

@@ -16,7 +16,6 @@
 	 * hier die ersten Schritte statt „Alles ruhig“: Das wäre gelogen.
 	 */
 	import { goto } from '$app/navigation';
-	import { flip } from 'svelte/animate';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Kontextmenue from '#lib/components/Kontextmenue.svelte';
@@ -111,6 +110,7 @@
 		bekannt = new Set(ids);
 	});
 	const ruhig = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	// Ohne animate:flip: Das nimmt die gehende Zeile sofort aus dem Fluss, und alles darunter springt.
 	const gleiten = { duration: ruhig ? 0 : 280, easing: cubicOut };
 
 	async function stummschalten(a: Alarm, titel: string, dauer_wert = '1h', umfang: 'dieser' | 'alle' = 'dieser') {
@@ -318,13 +318,13 @@
 	{/if}
 
 	{#each laut as g (g.name)}
-		<div animate:flip={gleiten}>{@render gruppe(g)}</div>
+		<div transition:slide={gleiten}>{@render gruppe(g)}</div>
 	{/each}
 
 	{#if stumm.length > 0}
 		<h2 class="zwischentitel">Stummgeschaltet</h2>
 		{#each stumm as g (g.name)}
-			<div animate:flip={gleiten}>{@render gruppe(g)}</div>
+			<div transition:slide={gleiten}>{@render gruppe(g)}</div>
 		{/each}
 	{/if}
 
@@ -333,7 +333,7 @@
 			<h2>Kürzlich behoben</h2>
 			<ul class="liste" style:--trenner-links="52px">
 				{#each data.behoben as a (a.id)}
-					<li animate:flip={gleiten} transition:slide={gleiten}>
+					<li transition:slide={gleiten}>
 						<a class="zeile" href="/alarm/{a.id}">
 							<SchwereSymbol schwere="behoben" groesse="1.4em" />
 							<div class="inhalt">
@@ -369,7 +369,7 @@
 />
 
 {#snippet gruppe(g: Gruppe)}
-	<section class="gruppe" aria-label="{SCHWERE[schwere(g.schwere)].wort}: {g.titel}" transition:slide={gleiten}>
+	<section class="gruppe" aria-label="{SCHWERE[schwere(g.schwere)].wort}: {g.titel}">
 		<div class="kopf">
 			<SchwereSymbol schwere={g.schwere} leise={g.stumm} groesse="1.25em" />
 			<h2>{g.titel}</h2>
@@ -381,7 +381,6 @@
 				<li
 					use:langer_druck={(r) => menue_auf(a, g, r)}
 					class:neu={neu.has(a.id)}
-					animate:flip={gleiten}
 					transition:slide={gleiten}
 				>
 					<Wischzeile

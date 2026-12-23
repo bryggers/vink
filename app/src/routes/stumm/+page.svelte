@@ -20,7 +20,6 @@
 	import { WARTUNG_DAUERN } from '#lib/stumm';
 	import Kontextmenue from '#lib/components/Kontextmenue.svelte';
 	import { langer_druck } from '#lib/druck';
-	import { flip } from 'svelte/animate';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { invalidate } from '$app/navigation';
@@ -90,6 +89,7 @@
 		];
 	});
 	const ruhig = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	// Ohne animate:flip: Das nimmt die gehende Zeile sofort aus dem Fluss, und alles darunter springt.
 	const gleiten = { duration: ruhig ? 0 : 280, easing: cubicOut };
 
 	let planen_offen = $state(false);
@@ -204,11 +204,11 @@
 		</div>
 	{:else}
 		{#if geplant.length}
-			<section class="gruppe">
+			<section class="gruppe" transition:slide={gleiten}>
 				<h2>Geplant</h2>
 				<ul class="liste" style:--trenner-links="58px">
 					{#each geplant as s (s.id)}
-						<li use:langer_druck={(anker) => (menue = { s, anker })} animate:flip={gleiten} transition:slide={gleiten}>
+						<li use:langer_druck={(anker) => (menue = { s, anker })} transition:slide={gleiten}>
 							<Wischzeile
 								rechts={{
 									beschriftung: 'Absagen',
@@ -241,14 +241,13 @@
 			</section>
 		{/if}
 		{#if laeuft.length}
-			<section class="gruppe">
+			<section class="gruppe" transition:slide={gleiten}>
 				{#if geplant.length}<h2>Läuft</h2>{/if}
 				<ul class="liste" style:--trenner-links="58px">
 					{#each laeuft as s (s.id)}
 						{@const r = rest(s)}
 					<li
 						use:langer_druck={(anker) => (menue = { s, anker })}
-						animate:flip={gleiten}
 						transition:slide={gleiten}
 					>
 						<Wischzeile
