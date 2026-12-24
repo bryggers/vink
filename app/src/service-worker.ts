@@ -11,20 +11,27 @@
  * Genau das sagt sie auch: Scheitert das Öffnen einer
  * Seite am Netz, kommt statt Safaris Fehlerseite eine eigene, im Stil
  * der App, ohne alten Stand. Sie versucht es von selbst wieder, sobald
- * das Netz zurück ist. Dasselbe, wenn der Proxy davor mit 502 bis 504
+ * das Netz zurück ist, in den ersten Sekunden öfter: Nach einem Tipp auf
+ * eine Mitteilung wacht es oft erst nach der App auf. Dasselbe, wenn der Proxy davor mit 502 bis 504
  * antwortet, weil Vink gerade neu startet: Die App vom Home-Bildschirm hat
  * keinen Neu-laden-Knopf, seine leere Seite bliebe für immer stehen.
  *
  * SvelteKit meldet ihn selbst an; der Weg `/service-worker.js` ist in
  * hooks.server.ts offen.
  */
+import { ueberholt } from '#lib/marke';
+
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
 type Nutzlast = {
 	titel: string;
 	text?: string;
 	pfad?: string;
+	/** Daran erkennt die Seite sie in der Mitteilungszentrale wieder (lib/angetippt.ts). */
+	nr?: string;
 	marke?: string;
+	/** Von derselben Alarmart feuert noch etwas, das hier nicht vorkommt (lib/marke.ts). */
+	daneben?: boolean;
 	aktiv?: number;
 	schwere?: string;
 };
@@ -60,7 +67,7 @@ button:active{opacity:.6}
 <p>Vink erreicht den Server gerade nicht, deshalb steht hier kein alter Stand. Mitteilungen kommen davon unabhängig weiter an.</p>
 <button onclick="location.reload()">Erneut versuchen</button>
 </main>
-<script>navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.art==='oeffnen')location.href=e.data.pfad});addEventListener('online',()=>location.reload());setInterval(()=>navigator.onLine&&fetch('/gesundheit',{cache:'no-store'}).then(a=>a.ok&&location.reload()).catch(()=>{}),15000)</script>
+<script>navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.art==='oeffnen')location.href=e.data.pfad});addEventListener('online',()=>location.reload());const nachsehen=()=>navigator.onLine&&fetch('/gesundheit',{cache:'no-store'}).then(a=>a.ok&&location.reload()).catch(()=>{});for(const s of [1,3,6])setTimeout(nachsehen,s*1000);setInterval(nachsehen,15000)</script>
 </body></html>`;
 
 const ohne_netz = () => new Response(OHNE_NETZ, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
@@ -73,6 +80,20 @@ sw.addEventListener('fetch', (event) => {
 	if (new URL(anfrage.url).origin !== sw.location.origin) return;
 	event.respondWith(fetch(anfrage).then((a) => (vom_proxy(a) ? ohne_netz() : a), ohne_netz));
 });
+
+/**
+ * Nimmt weg, was die neue überholt. iOS tut das nicht von selbst, auch
+ * nicht bei gleicher Marke. Vor dem Zeigen: Danach träfe es in anderen
+ * Browsern die neue. Und nie länger als eine halbe Sekunde, der Alarm geht vor.
+ */
+function aufraeumen(neu: { marke: string; pfad: string; daneben?: boolean }): Promise<unknown> {
+	const weg = async () => {
+		for (const n of await sw.registration.getNotifications({ tag: neu.marke })) {
+			if (ueberholt({ marke: n.tag, pfad: (n.data as { pfad?: string } | null)?.pfad ?? '' }, neu)) n.close();
+		}
+	};
+	return Promise.race([weg().catch(() => undefined), new Promise((fertig) => setTimeout(fertig, 500))]);
+}
 
 sw.addEventListener('push', (event) => {
 	// Ohne lesbare Nutzlast lieber eine schlichte Meldung als gar keine:
@@ -89,19 +110,20 @@ sw.addEventListener('push', (event) => {
 		clearAppBadge?: () => Promise<void>;
 	};
 
+	const pfad = daten.pfad ?? '/aktiv';
+	const marke = daten.marke ?? 'vink';
+	// `renotify` und `navigate` kennen die Typen nicht überall.
+	const angaben = { body: daten.text, icon: '/symbol-192.png', badge: '/symbol-192.png', data: { pfad, nr: daten.nr }, tag: marke, renotify: true } as NotificationOptions;
+	// Mit `navigate` öffnet iOS die Seite selbst. Ohne fragt es den Service
+	// Worker, und läuft Vink schon, geht der Tipp dabei verloren (WebKit 268797).
+	const mit_ziel = { ...angaben, navigate: new URL(pfad, sw.location.origin).href } as NotificationOptions;
+
 	event.waitUntil(
 		Promise.all([
-			sw.registration.showNotification(daten.titel, {
-				body: daten.text,
-				icon: '/symbol-192.png',
-				badge: '/symbol-192.png',
-				data: { pfad: daten.pfad ?? '/aktiv' },
-				// Gleiche Marke ersetzt die vorige Meldung derselben Alarmart:
-				// Erinnerung und Entwarnung stapeln sich nicht.
-				tag: daten.marke ?? 'vink',
-				// @ts-expect-error renotify kennen die Typen nicht überall
-				renotify: true
-			}),
+			aufraeumen({ marke, pfad, daneben: daten.daneben })
+				.then(() => sw.registration.showNotification(daten.titel, mit_ziel))
+				// Lieber eine Mitteilung ohne Ziel als gar keine.
+				.catch(() => sw.registration.showNotification(daten.titel, angaben)),
 			typeof daten.aktiv === 'number'
 				? daten.aktiv > 0
 					? nav.setAppBadge?.(daten.aktiv).catch(() => undefined)

@@ -44,6 +44,10 @@ als Wort im Vorlesetext.
 
 ## Entscheidungen
 
+- **Verschluckt iOS den Tipp auf eine Mitteilung, springt Vink nicht von selbst.**
+  Angetippt und weggewischt sieht für die App gleich aus. Sie fragt deshalb
+  unten nach (`lib/angetippt.ts`), statt jemanden auf eine Seite zu schicken,
+  die niemand wollte.
 - **Links in andere Apps gehen vom Home-Bildschirm aus an Safari**
   (`onclick={nach_safari}`, `lib/nach_safari.ts`). iOS öffnete sie sonst in einem
   Fenster innerhalb von Vink, ohne die Anmeldung aus Safari. Direkt in eine andere

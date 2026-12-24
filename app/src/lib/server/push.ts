@@ -11,7 +11,10 @@
  * Kein Aufruf hier wirft nach außen: Ein Eingang darf nicht scheitern,
  * nur weil ein Push-Dienst gerade nicht antwortet.
  */
+import { randomUUID } from 'node:crypto';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import type { Gemeldet } from '#lib/angetippt';
+import { ueberholt } from '#lib/marke';
 import { in_ruhe } from '#lib/zeit';
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push';
 import { VAPID_PRIVATE_KEY, VAPID_SUBJECT } from '$app/env/private';
@@ -47,6 +50,8 @@ export type Mitteilung = {
 	pfad?: string;
 	/** Gleiche Marke ersetzt die vorige Mitteilung (Service Worker, `tag`). */
 	marke?: string;
+	/** Von derselben Alarmart feuert noch etwas, das hier nicht vorkommt: Dessen Mitteilung bleibt (lib/marke.ts). */
+	daneben?: boolean;
 	/** Zahl am App-Symbol: so viele Alarme feuern gerade. */
 	aktiv?: number;
 	/** Schwere, für das Symbol in der Mitteilung. */
@@ -61,12 +66,35 @@ const NUTZLAST_BYTES = 3800;
 /** Kürzt auf `n` Zeichen, ohne eines zu zerteilen. */
 const kuerzen = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).replace(/[\ud800-\udbff]$/, '').trimEnd()}…`);
 
-export function nutzlast(m: Mitteilung): string {
+export function nutzlast(m: Mitteilung & { nr?: string }): string {
 	let s = JSON.stringify(m);
 	for (let n = 2000; Buffer.byteLength(s) > NUTZLAST_BYTES && n > 50; n = Math.floor(n * 0.8)) {
 		s = JSON.stringify({ ...m, titel: kuerzen(m.titel, 200), text: m.text && kuerzen(m.text, n) });
 	}
 	return s;
+}
+
+/**
+ * Was die Geräte zuletzt bekommen haben, je Endpunkt das Neueste zuerst.
+ * Die Seite fragt danach, wenn iOS einen Tipp verschluckt hat
+ * (lib/angetippt.ts). Nur im Speicher: Nach einem Neustart fehlt höchstens
+ * ein Angebot, und in der Datenbank stünde es für nichts.
+ */
+const zuletzt = new Map<string, (Gemeldet & { marke?: string; um: number })[]>();
+const ZULETZT_HOECHSTENS = 10;
+const ZULETZT_MS = 12 * 3600_000;
+
+/** Was in den letzten `seit_ms` an dieses Gerät ging, höchstens zwölf Stunden zurück. */
+export function zuletzt_gemeldet(endpunkt: string, seit_ms: number): Gemeldet[] {
+	const ab = Date.now() - Math.min(seit_ms, ZULETZT_MS);
+	return (zuletzt.get(endpunkt) ?? []).filter((x) => x.um >= ab).map(({ nr, pfad, titel }) => ({ nr, pfad, titel }));
+}
+
+/** Eine Mitteilung, fertig zum Verschicken. */
+type Fertig = Gemeldet & Pick<Mitteilung, 'marke' | 'daneben'> & { inhalt: string };
+function fertig(m: Mitteilung): Fertig {
+	const nr = randomUUID();
+	return { nr, pfad: m.pfad ?? '/aktiv', titel: kuerzen(m.titel, 200), marke: m.marke, daneben: m.daneben, inhalt: nutzlast({ ...m, nr }) };
 }
 
 export type Anlass = {
@@ -133,14 +161,14 @@ function nur_kurz(f: unknown): boolean {
 /** `spaeter`: Der Push-Dienst konnte gerade nicht. `nein`: Diese Mitteilung nimmt er so nie an. */
 type Ausgang = 'ja' | 'spaeter' | 'nein';
 
-async function an_geraet(g: PushAnmeldung, inhalt: string, eilt: boolean): Promise<Ausgang> {
+async function an_geraet(g: PushAnmeldung, m: Fertig, eilt: boolean): Promise<Ausgang> {
 	try {
 		try {
-			await senden(g, inhalt, eilt);
+			await senden(g, m.inhalt, eilt);
 		} catch (f) {
 			if (!nur_kurz(f)) throw f;
 			await new Promise((weiter) => setTimeout(weiter, PAUSE_MS));
-			await senden(g, inhalt, eilt);
+			await senden(g, m.inhalt, eilt);
 		}
 	} catch (fehler) {
 		const code = fehler instanceof WebPushError ? fehler.statusCode : 0;
@@ -148,6 +176,7 @@ async function an_geraet(g: PushAnmeldung, inhalt: string, eilt: boolean): Promi
 			// Die Anmeldung ist tot: vom Home-Bildschirm geworfen oder vom
 			// Browser aufgeräumt. Sonst sammeln sich Leichen.
 			await db.delete(pushAnmeldung).where(eq(pushAnmeldung.id, g.id)).catch(() => undefined);
+			zuletzt.delete(g.endpunkt);
 			console.warn(`[push] Anmeldung ${g.geraetename ?? g.id} ist abgelaufen, entfernt.`);
 			return 'nein';
 		}
@@ -160,6 +189,9 @@ async function an_geraet(g: PushAnmeldung, inhalt: string, eilt: boolean): Promi
 			.catch(() => undefined);
 		return code === 0 || nur_kurz(fehler) ? 'spaeter' : 'nein';
 	}
+	// Was sie auf dem Gerät wegnimmt, fehlt dort nicht, weil jemand getippt hat.
+	const vorige = (zuletzt.get(g.endpunkt) ?? []).filter((x) => !ueberholt(x, m));
+	zuletzt.set(g.endpunkt, [{ nr: m.nr, pfad: m.pfad, titel: m.titel, marke: m.marke, um: Date.now() }, ...vorige].slice(0, ZULETZT_HOECHSTENS));
 	// Angekommen ist angekommen, auch wenn sich das gerade nicht aufschreiben lässt.
 	await db
 		.update(pushAnmeldung)
@@ -182,8 +214,8 @@ export async function an_alle(mitteilung: Mitteilung, anlass: Anlass): Promise<{
 	// Einmal gefragt, für alle: Sonst fiele zur vollen Stunde ein Gerät zwischen „Ruhe“ und „ja“ hindurch.
 	const jetzt = new Date();
 	const alle = (await db.select().from(pushAnmeldung)).map((g) => ({ g, will: geraet_will(g, anlass, jetzt) }));
-	const inhalt = nutzlast(mitteilung);
-	const ergebnisse = await Promise.all(alle.filter((x) => x.will === 'ja').map((x) => an_geraet(x.g, inhalt, eilig(anlass))));
+	const m = fertig(mitteilung);
+	const ergebnisse = await Promise.all(alle.filter((x) => x.will === 'ja').map((x) => an_geraet(x.g, m, eilig(anlass))));
 	return { gewollt: ergebnisse.length, zugestellt: ergebnisse.filter((e) => e === 'ja').length, in_ruhe: alle.filter((x) => x.will === 'ruhe').map((x) => x.g.id) };
 }
 
@@ -200,8 +232,8 @@ export async function ruhe_merken(geraete: string[]) {
 export async function an_benutzer(benutzer_id: string, mitteilung: Mitteilung): Promise<number> {
 	if (!push_bereit()) return 0;
 	const geraete = await db.select().from(pushAnmeldung).where(eq(pushAnmeldung.benutzerId, benutzer_id));
-	const inhalt = nutzlast(mitteilung);
-	const ergebnisse = await Promise.all(geraete.map((g) => an_geraet(g, inhalt, true)));
+	const m = fertig(mitteilung);
+	const ergebnisse = await Promise.all(geraete.map((g) => an_geraet(g, m, true)));
 	return ergebnisse.filter((e) => e === 'ja').length;
 }
 
@@ -231,7 +263,7 @@ export async function nachtruhe_pruefen(jetzt = new Date()) {
 			schwere: 'info'
 		};
 		// Konnte der Push-Dienst gerade nicht, ist sie noch offen und kommt in der nächsten Minute wieder dran.
-		if ((await an_geraet(g, nutzlast(zusammenfassung), false)) === 'spaeter') {
+		if ((await an_geraet(g, fertig(zusammenfassung), false)) === 'spaeter') {
 			await db
 				.update(pushAnmeldung)
 				.set({ ruheVerpasst: sql`${pushAnmeldung.ruheVerpasst} + ${n}` })

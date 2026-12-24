@@ -13,7 +13,7 @@
  * ersten Anmeldung kein Alarm verloren, und ein kaputter Push-Weg fällt
  * nicht ins Leere.
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { UEBERNAHME_AM } from '$app/env/private';
 import { ist_uuid } from '#lib/uuid';
 import { abrufen, mit_geduld } from './abruf';
@@ -103,6 +103,17 @@ type Zustellung = {
 	gescheitert: boolean;
 };
 
+/** Feuert von dieser Alarmart noch etwas, das in der Mitteilung nicht vorkommt? Dann bleibt dessen Mitteilung liegen, im Zweifel auch. */
+async function feuert_daneben(absender: string, name: string, ids: number[]): Promise<true | undefined> {
+	const weitere = await db
+		.select({ id: alarm.id })
+		.from(alarm)
+		.where(and(eq(alarm.zustand, 'feuert'), eq(alarm.absender, absender), eq(alarm.name, name), notInArray(alarm.id, ids)))
+		.limit(1)
+		.catch(() => [null]);
+	return weitere.length > 0 || undefined;
+}
+
 /** Schickt eine Gruppe an die Geräte, notfalls über den Ersatzweg, und schreibt es auf. */
 async function zustellen(e: AmEingang, absender: string, ids: number[], roh: string, weg: 'laut' | 'still' | 'stumm' = 'laut'): Promise<Zustellung> {
 	const schon = weg === 'laut' ? draussen.get(kennung(e.status, ids)) : undefined;
@@ -134,7 +145,7 @@ async function zustellen(e: AmEingang, absender: string, ids: number[], roh: str
 		gescheitert = r === false;
 	} else {
 		const r = await an_alle(
-			{ titel: t.titel, text: t.text, pfad, marke: marke(e, absender === ALERTMANAGER ? '' : absender), aktiv: aktiv.laut, schwere: t.entwarnung ? 'behoben' : t.schwere },
+			{ titel: t.titel, text: t.text, pfad, marke: marke(e, absender === ALERTMANAGER ? '' : absender), aktiv: aktiv.laut, schwere: t.entwarnung ? 'behoben' : t.schwere, daneben: await feuert_daneben(absender, t.name, ids) },
 			{ kritisch: t.schwere === 'critical', entwarnung: t.entwarnung }
 		);
 		zugestellt = r.zugestellt;

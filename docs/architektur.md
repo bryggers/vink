@@ -57,8 +57,11 @@ ist seine Liste erst leer. Vink entwarnt deshalb nichts, bis er zehn Minuten lä
 ## Mitteilungen
 
 Eine Gruppe ist eine Mitteilung, mit einer Marke je Quelle und Alarmart: Eine
-spätere ersetzt die ältere auf dem Gerät. Titel aus `summary`, sonst der Alarmname;
-Text höchstens vier Zeilen, dann „und N weitere“. Kritisches geht mit hoher
+spätere ersetzt die ältere auf dem Gerät. iOS tut das nicht von selbst, dort nimmt
+der Service Worker die alte weg. Feuert von der Alarmart noch etwas, das in der neuen
+nicht vorkommt, bleibt dessen Mitteilung liegen (`lib/marke.ts`).
+
+Titel aus `summary`, sonst der Alarmname; Text höchstens vier Zeilen, dann „und N weitere“. Kritisches geht mit hoher
 Dringlichkeit hinaus und verfällt nach einer Stunde, alles andere nach zwölf.
 Die Zahl am App-Symbol sind die lauten aktiven Alarme.
 
@@ -66,6 +69,17 @@ Jede Mitteilung geht an alle Geräte. Was ein Gerät davon will, entscheidet
 `geraet_will()` in `push.ts`: nur Kritisches, keine Entwarnungen, Nachtruhe.
 Was in die Nachtruhe fiel, zählt Vink und fasst es am Morgen zusammen.
 Meldet der Push-Dienst 404 oder 410, ist die Anmeldung tot und wird gelöscht.
+
+**Der Tipp** führt auf die Seite des Alarms. Auf iPhone und iPad öffnet iOS sie
+selbst, denn der Service Worker nennt ihm mit `navigate` die Adresse. Über
+`notificationclick` geht der Tipp dort verloren, sobald Vink schon läuft (WebKit
+268797); andere Browser nehmen diesen Weg weiter. Lag Vink stundenlang im
+Hintergrund, lässt iOS manchmal auch die Adresse fallen. Darum fragt die Seite,
+wenn sie wieder nach vorn kommt, den Server (`/push/zuletzt`), was dieses Gerät
+seitdem bekam, und bietet das Neueste an, das nicht mehr in der
+Mitteilungszentrale liegt (`lib/angetippt.ts`). Der Server hält das nur im
+Speicher. Ein Zwischenspeicher im Service Worker hilft nicht: Eine über ihr Symbol
+geöffnete App sieht ihn auf iOS nicht.
 
 **Der Push-Dienst darf niemanden aufhalten.** Nach acht Sekunden gilt er als
 verstummt, bei 429, 5xx oder einem Abriss versucht Vink es einmal gleich noch

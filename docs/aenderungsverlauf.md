@@ -2,6 +2,14 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.7 (2026-12-24)
+
+- **Ein Tipp auf eine Mitteilung öffnet am iPhone und iPad jetzt den Alarm**, auch wenn Vink schon läuft. Bisher kam Vink dann nur nach vorn und zeigte, was zuletzt offen war: iOS sagte niemandem, dass jemand getippt hatte ([WebKit 268797](https://bugs.webkit.org/show_bug.cgi?id=268797)). Jetzt nennt die Mitteilung ihr Ziel, und iOS öffnet es selbst (ab iOS 18.4).
+- Lag Vink stundenlang im Hintergrund, lässt iOS das Ziel manchmal trotzdem fallen. Dann bietet Vink die Mitteilung unten an: „Zuletzt gemeldet: …“, mit „Ansehen“.
+- **Mit der Entwarnung geht die alte Mitteilung weg.** Gedacht war das immer so, aber iOS ließ „Batterien schwach“ neben „Behoben: Batterien schwach“ liegen. Auch eine Erinnerung ersetzt jetzt die vorige. Feuert von derselben Alarmart noch etwas anderes, bleibt dessen Mitteilung.
+- Wacht das Netz erst nach der App auf, versucht es die Seite „Keine Verbindung“ in den ersten Sekunden öfter.
+- Beim Update: Vink am iPhone einmal ganz schließen und neu öffnen, sonst gilt noch der alte Weg.
+
 ## 0.3.6 (2026-12-24)
 
 - Wer Vink vom Home-Bildschirm öffnet und einem Link nach Pleje, Home Assistant, Grafana, vmalert oder Prometheus folgt, landet jetzt in Safari. Bisher ging ein Fenster innerhalb von Vink auf, in dem man nicht angemeldet war. Das gilt ab iOS 17 und für Adressen mit `https`, im Browser ändert sich nichts.

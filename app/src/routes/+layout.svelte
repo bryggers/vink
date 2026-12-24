@@ -36,6 +36,7 @@
 	import Hinweis from '#lib/components/Hinweis.svelte';
 	import EinstellungenBlatt from '#lib/components/EinstellungenBlatt.svelte';
 	import Plakette from '#lib/components/Plakette.svelte';
+	import { nach_tipp_sehen } from '#lib/angetippt';
 	import { uebergang } from '#lib/uebergang';
 	import { merken } from '#lib/verlauf.svelte';
 	import { kapsel_gross, kapsel_rollen } from '#lib/kapsel';
@@ -161,6 +162,11 @@
 			window.removeEventListener('pageshow', anstossen);
 			document.removeEventListener('visibilitychange', sichtbar);
 		};
+	});
+
+	// Verschluckt iOS den Tipp auf eine Mitteilung, bietet Vink sie selbst an.
+	$effect(() => {
+		if (ich) return nach_tipp_sehen((pfad) => goto(pfad));
 	});
 
 	/* Tipp auf eine Mitteilung, während Vink schon offen ist (service-worker.ts). */
