@@ -15,6 +15,7 @@
 	import Verlaufskurve from '#lib/components/Verlaufskurve.svelte';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 	import { nachgereicht } from '#lib/nachgereicht.svelte';
+	import { nach_safari } from '#lib/nach_safari';
 	import { am_netz, keine_verbindung } from '#lib/netz';
 	import { tick } from '#lib/haptik';
 	import { anmerkung_name, ist_adresse, LEISE_LABELS, ueberschrift, zeile } from '#lib/alarm';
@@ -161,12 +162,12 @@
 				<a class="verweis" href={regel}>Zur Regel <Symbol name="winkel-rechts" groesse="0.85em" /></a>
 			{/if}
 			{#if a.quelle}
-				<a class="verweis" href={a.quelle.link} target="_blank" rel="noreferrer">
+				<a class="verweis" href={a.quelle.link} target="_blank" rel="noreferrer" onclick={nach_safari}>
 					In {a.quelle.name} ansehen <Symbol name="winkel-rechts" groesse="0.85em" />
 				</a>
 			{/if}
 			{#if in_ha}
-				<a class="verweis" href={in_ha} target="_blank" rel="noreferrer">
+				<a class="verweis" href={in_ha} target="_blank" rel="noreferrer" onclick={nach_safari}>
 					In Home Assistant ansehen <Symbol name="winkel-rechts" groesse="0.85em" />
 				</a>
 			{/if}
@@ -305,7 +306,7 @@
 					<li>
 						<div class="zeile">
 							<span class="haupt" class:schluessel={w.name === w.k}>{w.name}</span>
-							<span class="wert">{#if ist_adresse(w.v)}<a href={w.v} target="_blank" rel="noreferrer">Öffnen</a>{:else}{w.v}{/if}</span>
+							<span class="wert">{#if ist_adresse(w.v)}<a href={w.v} target="_blank" rel="noreferrer" onclick={nach_safari}>Öffnen</a>{:else}{w.v}{/if}</span>
 						</div>
 					</li>
 				{/each}

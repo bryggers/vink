@@ -2,6 +2,10 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.6 (2026-12-24)
+
+- Wer Vink vom Home-Bildschirm öffnet und einem Link nach Pleje, Home Assistant, Grafana, vmalert oder Prometheus folgt, landet jetzt in Safari. Bisher ging ein Fenster innerhalb von Vink auf, in dem man nicht angemeldet war. Das gilt ab iOS 17 und für Adressen mit `https`, im Browser ändert sich nichts.
+
 ## 0.3.5 (2026-12-24)
 
 Ein Durchgang gegen Fehler, mit nachgebauten Störungen und Proben im Browser.

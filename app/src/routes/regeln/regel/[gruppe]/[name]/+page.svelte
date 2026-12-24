@@ -14,6 +14,7 @@
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 	import { live } from '#lib/live.svelte';
+	import { nach_safari } from '#lib/nach_safari';
 	import { tick } from '#lib/haptik';
 	import { SCHWERE, schwere } from '#lib/schwere';
 	import { bereich_pfad, ohne_vorlagen, regel_pfad, wartezeit_text } from '#lib/regeln';
@@ -185,7 +186,7 @@
 	{/if}
 
 	{#if r.link}
-		<a class="verweis" href={r.link} target="_blank" rel="noreferrer">
+		<a class="verweis" href={r.link} target="_blank" rel="noreferrer" onclick={nach_safari}>
 			In {r.quelle} ansehen <Symbol name="winkel-rechts" groesse="0.85em" />
 		</a>
 	{/if}

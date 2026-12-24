@@ -11,6 +11,7 @@
 	import { aktion } from '#lib/aktion';
 	import { tick } from '#lib/haptik';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { nach_safari } from '#lib/nach_safari';
 	import type { Karte } from '#lib/pleje';
 	import type { Erledigt, Was } from '#lib/server/erledigen';
 	import { tag_mit_jahr } from '#lib/zeit';
@@ -89,7 +90,7 @@
 		{/if}
 	</ul>
 	<p class="fuss">
-		{#if k.link}Aus <a href={k.link} target="_blank" rel="noreferrer">Pleje</a>.{:else}Aus Pleje.{/if}
+		{#if k.link}Aus <a href={k.link} target="_blank" rel="noreferrer" onclick={nach_safari}>Pleje</a>.{:else}Aus Pleje.{/if}
 		{#if k.art === 'batterie'}
 			{#if k.frisch}
 				Seinen neuen Stand meldet das Gerät oft erst nach Stunden. Bis dahin feuert der Alarm noch.

@@ -44,6 +44,10 @@ als Wort im Vorlesetext.
 
 ## Entscheidungen
 
+- **Links in andere Apps gehen vom Home-Bildschirm aus an Safari**
+  (`onclick={nach_safari}`, `lib/nach_safari.ts`). iOS öffnete sie sonst in einem
+  Fenster innerhalb von Vink, ohne die Anmeldung aus Safari. Direkt in eine andere
+  App vom Home-Bildschirm führt in iOS kein Link.
 - **Kein Zähler am Tab „Stumm“.** Plaketten sind für das, was Aufmerksamkeit
   verlangt.
 - **Kritisches bleibt in einer Wartung laut**, solange es niemand ausdrücklich

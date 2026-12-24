@@ -9,6 +9,7 @@
 	import Schalter from './Schalter.svelte';
 	import { aktion } from '#lib/aktion';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { nach_safari } from '#lib/nach_safari';
 	import { adresse_glatt } from '#lib/verbund';
 
 	let {
@@ -121,7 +122,7 @@
 				<li>Oben einsetzen und auf <strong>Verbinden</strong> tippen.</li>
 			</ol>
 			{#if ziel}
-				<a class="blatt-zeile" href={ziel} target="_blank" rel="noopener noreferrer external"><span>Einstellungen von Pleje</span><span class="auf">Öffnen ↗</span></a>
+				<a class="blatt-zeile" href={ziel} target="_blank" rel="noopener noreferrer external" onclick={nach_safari}><span>Einstellungen von Pleje</span><span class="auf">Öffnen ↗</span></a>
 			{/if}
 		</div>
 		<p class="blatt-fussnote">Einmal genügt: Vink meldet sich dabei auch bei Pleje an, dort musst du nichts eintragen.</p>
