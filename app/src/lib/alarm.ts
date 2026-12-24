@@ -45,4 +45,4 @@ const VERWEISE: Record<string, string> = {
 export const ist_adresse = (v: string) => /^https?:\/\//.test(v);
 
 /** Name einer weiteren Anmerkung; leer heißt weglassen. */
-export const anmerkung_name = (schluessel: string) => VERWEISE[schluessel] ?? schluessel;
+export const anmerkung_name = (schluessel: string) => (Object.hasOwn(VERWEISE, schluessel) ? VERWEISE[schluessel] : schluessel);

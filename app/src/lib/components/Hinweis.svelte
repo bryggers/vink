@@ -82,8 +82,11 @@
 		box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
 	}
 
+	/* Auch ein langes Wort bricht um: Sonst schöbe es „Rückgängig“ aus dem Bild. */
 	.hinweis span {
 		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	button {

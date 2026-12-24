@@ -9,23 +9,20 @@ import { verbund_nachholen } from './verbund';
 /** Über `globalThis`, damit ein Neuladen in `npm run dev` die alten Zeitgeber anhält, statt sie zu verdoppeln. */
 const halter = globalThis as { __vink_takt?: NodeJS.Timeout[] };
 const laufend: NodeJS.Timeout[] = [];
+/** Was davon gerade etwas tut. */
+const dran = new Map<string, Promise<unknown>>();
 
 function regelmaessig(was: string, lauf: () => Promise<unknown>, abstand: number, erster = abstand) {
-	// Ein Lauf, der länger dauert als sein Abstand, wird nicht überholt.
-	let beschaeftigt = false;
-	const tun = async () => {
-		if (beschaeftigt) return;
-		beschaeftigt = true;
-		try {
-			await lauf();
-		} catch (f) {
-			console.error(`[${was}] gescheitert:`, (f as Error).message);
-		} finally {
-			beschaeftigt = false;
-		}
+	const tun = () => {
+		// Ein Lauf, der länger dauert als sein Abstand, wird nicht überholt.
+		if (dran.has(was)) return;
+		const p = lauf()
+			.catch((f) => console.error(`[${was}] gescheitert:`, (f as Error).message))
+			.finally(() => dran.delete(was));
+		dran.set(was, p);
 	};
-	const start = setTimeout(() => void tun(), erster);
-	const zeit = setInterval(() => void tun(), abstand);
+	const start = setTimeout(tun, erster);
+	const zeit = setInterval(tun, abstand);
 	for (const t of [start, zeit]) {
 		t.unref();
 		laufend.push(t);
@@ -38,10 +35,9 @@ export function starten() {
 	if (laufend.length) return;
 	for (const t of halter.__vink_takt ?? []) clearTimeout(t);
 	halter.__vink_takt = laufend;
-	regelmaessig('abgleich', async () => {
-		await abgleichen();
-		await takt();
-	}, MINUTE, 3000);
+	// Getrennt: Wartet das Melden auf einen Push-Dienst, stimmt „Aktiv“ trotzdem.
+	regelmaessig('abgleich', abgleichen, MINUTE, 3000);
+	regelmaessig('melden', () => takt({ nachholen: true }), MINUTE, 4000);
 	regelmaessig('nachtruhe', nachtruhe_pruefen, MINUTE);
 	regelmaessig('metriken', metriken_schicken, MINUTE);
 	regelmaessig('pleje', batterien_bereithalten, 10 * MINUTE, 20_000);
@@ -49,6 +45,12 @@ export function starten() {
 	regelmaessig('aufraeumen', aufraeumen, 24 * 60 * MINUTE, 10 * MINUTE);
 }
 
-export function stoppen() {
+/**
+ * Beim Beenden: nichts Neues mehr, und warten, bis fertig ist, was gerade
+ * läuft. Sonst ginge eine Mitteilung hinaus, stünde aber nirgends und käme
+ * nach dem Neustart noch einmal.
+ */
+export async function stoppen() {
 	for (const t of laufend.splice(0)) clearTimeout(t);
+	await Promise.all(dran.values());
 }

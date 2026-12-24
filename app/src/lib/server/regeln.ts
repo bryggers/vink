@@ -9,7 +9,7 @@
  */
 import { NIE_STUMM_GRUPPEN } from '#lib/bereiche';
 import { regeln_lesen, type Regel, type RegelKurz, type Regelwerk } from '#lib/regeln';
-import { json_abrufen } from './abruf';
+import { json_abrufen, mit_geduld } from './abruf';
 import { laufende, passt, type Stummschaltung } from './stummschaltungen';
 import { bei_wechsel, zugang, type Zugang } from './verbindungen';
 
@@ -29,7 +29,7 @@ export async function regelwerk(hoechstens_alt = FRISCH_MS): Promise<Regelwerk> 
 	const z = await regeln_zugang();
 	if (!z) throw new Error('Keine Quelle für Regeln verbunden.');
 	if (speicher && Date.now() - speicher.am < hoechstens_alt) return speicher.werk;
-	const werk = regeln_lesen(await json_abrufen(z, '/api/v1/rules'));
+	const werk = regeln_lesen(await mit_geduld(z.url, 8000, (ms) => json_abrufen(z, '/api/v1/rules', { ms })));
 	speicher = { am: Date.now(), werk };
 	return werk;
 }

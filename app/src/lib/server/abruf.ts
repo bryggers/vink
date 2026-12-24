@@ -21,13 +21,46 @@ export class AbrufFehler extends Error {
 	}
 }
 
+/** Die Gegenseite hat die ganze Zeit nichts gesagt. Wer ablehnt oder nicht da ist, sagt das gleich. */
+export class Verstummt extends AbrufFehler {
+	constructor(wo: string, ms: number) {
+		super(`${wo}: keine Antwort nach ${Math.round(ms / 1000)} s`, 0);
+	}
+}
+
+const verstummt = new Map<string, number>();
+/**
+ * Wie lange Vink auf jemanden wartet. Hat er eben erst die volle Zeit
+ * geschwiegen, eine Minute lang nur ein Viertel davon: Bei einer Störung kommen
+ * viele Alarme auf einmal, und jeder wartet auf die vor ihm. Danach bekommt er
+ * wieder die volle Zeit, vielleicht ist er nur langsam.
+ */
+export async function mit_geduld<T>(wen: string, ms: number, tun: (ms: number) => Promise<T>): Promise<T> {
+	const knapp = Date.now() - (verstummt.get(wen) ?? 0) < 60_000;
+	try {
+		return await tun(knapp ? ms / 4 : ms);
+	} catch (f) {
+		if (!knapp && f instanceof Verstummt) verstummt.set(wen, Date.now());
+		throw f;
+	}
+}
+
+/** Ein `%` darf in einem Passwort stehen. Ist es keine Kodierung, gilt es, wie es dasteht. */
+function dekodieren(s: string): string {
+	try {
+		return decodeURIComponent(s);
+	} catch {
+		return s;
+	}
+}
+
 /** Adresse und Kopfzeilen getrennt, ohne Zugangsdaten in der Adresse. */
 export function ziel_aufteilen(z: Ziel): { basis: string; kopf: Record<string, string> } {
 	const u = new URL(z.url);
 	const kopf: Record<string, string> = {};
 	if (u.username || u.password) {
-		const name = decodeURIComponent(u.username);
-		const passwort = decodeURIComponent(u.password);
+		const name = dekodieren(u.username);
+		const passwort = dekodieren(u.password);
 		kopf.authorization = `Basic ${Buffer.from(`${name}:${passwort}`).toString('base64')}`;
 		u.username = '';
 		u.password = '';
@@ -60,8 +93,7 @@ async function holen(z: Ziel, pfad: string, { ms = 8000, ...init }: Anfrage): Pr
 			signal: AbortSignal.timeout(ms)
 		});
 	} catch (f) {
-		const grund = f instanceof Error && f.name === 'TimeoutError' ? `keine Antwort nach ${Math.round(ms / 1000)} s` : ursache(f);
-		throw new AbrufFehler(`${new URL(basis).host}: ${grund}`, 0);
+		throw abgebrochen(new URL(basis).host, f, ms);
 	}
 }
 
@@ -81,6 +113,9 @@ export async function abrufen(z: Ziel, pfad: string, init: Anfrage = {}): Promis
 	return antwort;
 }
 
+const abgebrochen = (wo: string, f: unknown, ms = 8000) =>
+	f instanceof Error && f.name === 'TimeoutError' ? new Verstummt(wo, ms) : new AbrufFehler(`${wo}: ${ursache(f)}`, 0);
+
 /** `fetch` sagt nur „fetch failed“; der Grund steckt in `cause`. */
 function ursache(f: unknown): string {
 	const c = (f as { cause?: { code?: string; message?: string } } | null)?.cause;
@@ -88,10 +123,13 @@ function ursache(f: unknown): string {
 }
 
 export async function json_abrufen<T>(z: Ziel, pfad: string, init: Parameters<typeof abrufen>[2] = {}): Promise<T> {
-	const text = await (await abrufen(z, pfad, init)).text();
+	const wo = `${new URL(z.url).host}${pfad.split('?')[0]}`;
+	const text = await (await abrufen(z, pfad, init)).text().catch((f) => {
+		throw abgebrochen(wo, f, init.ms);
+	});
 	try {
 		return (text ? JSON.parse(text) : undefined) as T;
 	} catch {
-		throw new AbrufFehler(`${new URL(z.url).host}${pfad.split('?')[0]}: Antwort ist kein JSON`, 200);
+		throw new AbrufFehler(`${wo}: Antwort ist kein JSON`, 200);
 	}
 }

@@ -32,7 +32,7 @@ passt:
 | 413 | Zu viele Alarme auf einmal, oder mehr als 4 MB |
 | 422 | Eine andere App antwortet nicht wie erwartet (Verbund) |
 | 500 | Vink konnte es gerade nicht verarbeiten, später noch einmal versuchen |
-| 503 | Alertmanager ist nicht erreichbar, dort liegen die Stummschaltungen |
+| 503 | Alertmanager ist nicht erreichbar, dort liegen die Stummschaltungen. Bei `/eingang`: Gerade ist niemand zu erreichen, später noch einmal versuchen |
 
 ## `PUT /api/v1/alarme`: den Stand melden
 
@@ -268,8 +268,13 @@ Point „Webhook“) schicken. Anders als bei `PUT /api/v1/alarme` entscheidet
 hier der Absender, wann er sich meldet: Jeder Aufruf wird eine Mitteilung.
 Eigene Programme sind mit `PUT` besser bedient.
 
-Antwort `200`, sobald eingetragen und zugestellt ist. Bei `500` versucht
-Alertmanager es von selbst noch einmal.
+Antwort `200`, sobald eingetragen und zugestellt ist. War gerade niemand zu
+erreichen, weder ein Gerät noch der [Ersatzweg](quellen.md#ersatzweg), kommt
+`503`, und Alertmanager versucht es von selbst noch einmal, genau wie bei `500`.
+Ist er nicht mit Vink verbunden, oder kommt der Alarm von Grafana, nimmt Vink
+ihn trotzdem an und stellt ihn selbst zu, sobald es wieder geht. `503` gibt es
+dann nur für eine Erinnerung an etwas, das schon gemeldet ist. Alle Versuche
+stehen in einer Zeile im Verlauf.
 
 ```json
 { "zugestellt": 2, "ersatz": false, "still": false, "stumm": false, "alarme": 1 }

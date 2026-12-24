@@ -37,6 +37,13 @@ export type AmEingang = {
 };
 
 /**
+ * Ein Text, den Postgres auch speichert: ohne Nullzeichen (hängen gern an
+ * Namen aus SNMP) und ohne halbe Zeichen (bleiben beim Kürzen übrig). An einem
+ * davon scheiterte sonst der ganze Eingang, und zwar bei jedem Versuch wieder.
+ */
+export const speicherbar = (s: string) => s.replaceAll('\u0000', '').toWellFormed();
+
+/**
  * Labels oder Anmerkungen als Texte. `__proto__` fällt weg: Als Name wäre es
  * erlaubt, aber SvelteKit gibt kein Objekt an eine Seite, das so etwas trägt,
  * und ein einziger solcher Alarm legte die ganze Oberfläche lahm.
@@ -45,8 +52,9 @@ export const texte = (x: unknown): Record<string, string> =>
 	x && typeof x === 'object' && !Array.isArray(x)
 		? Object.fromEntries(
 				Object.entries(x)
-					.filter(([k, v]) => k !== '__proto__' && v !== null && v !== undefined)
-					.map(([k, v]) => [k, String(v)])
+					.filter(([, v]) => v !== null && v !== undefined)
+					.map(([k, v]) => [speicherbar(k), speicherbar(typeof v === 'object' ? JSON.stringify(v) : String(v))])
+					.filter(([k]) => k !== '__proto__')
 			)
 		: {};
 
@@ -61,10 +69,11 @@ export function eingang_lesen(x: unknown): AmEingang | null {
 	if (!Array.isArray(e.alerts) || (e.status !== 'firing' && e.status !== 'resolved')) return null;
 	const alerts: AmAlarm[] = [];
 	for (const roh of e.alerts) {
-		if (!roh || typeof roh !== 'object') return null;
+		// Einer ohne Labels ist keiner. Die anderen gelten trotzdem: Nach einer Ablehnung schickt Alertmanager sie nicht noch einmal.
+		if (!roh || typeof roh !== 'object') continue;
 		const a = roh as Record<string, unknown>;
 		const labels = texte(a.labels);
-		if (Object.keys(labels).length === 0) return null;
+		if (Object.keys(labels).length === 0) continue;
 		const annotations = texte(a.annotations);
 		for (const feld of ['dashboardURL', 'panelURL']) {
 			if (typeof a[feld] === 'string' && a[feld]) annotations[feld] ??= a[feld] as string;
@@ -73,17 +82,18 @@ export function eingang_lesen(x: unknown): AmEingang | null {
 			status: a.status === 'resolved' ? 'resolved' : 'firing',
 			labels,
 			annotations,
-			startsAt: String(a.startsAt ?? ''),
-			endsAt: String(a.endsAt ?? ''),
-			generatorURL: typeof a.generatorURL === 'string' && a.generatorURL ? a.generatorURL : undefined,
-			fingerprint: typeof a.fingerprint === 'string' ? a.fingerprint : ''
+			startsAt: typeof a.startsAt === 'string' ? a.startsAt : '',
+			endsAt: typeof a.endsAt === 'string' ? a.endsAt : '',
+			generatorURL: typeof a.generatorURL === 'string' && a.generatorURL ? speicherbar(a.generatorURL) : undefined,
+			fingerprint: typeof a.fingerprint === 'string' ? speicherbar(a.fingerprint) : ''
 		});
 	}
+	if (alerts.length === 0 && e.alerts.length > 0) return null;
 	const groupLabels = texte(e.groupLabels);
 	return {
 		version: typeof e.version === 'string' ? e.version : undefined,
-		groupKey: typeof e.groupKey === 'string' && e.groupKey ? e.groupKey : JSON.stringify(groupLabels),
-		truncatedAlerts: Number(e.truncatedAlerts) || 0,
+		groupKey: typeof e.groupKey === 'string' && e.groupKey ? speicherbar(e.groupKey) : JSON.stringify(groupLabels),
+		truncatedAlerts: typeof e.truncatedAlerts === 'number' ? e.truncatedAlerts : 0,
 		status: e.status,
 		receiver: typeof e.receiver === 'string' ? e.receiver : undefined,
 		groupLabels,
@@ -200,9 +210,13 @@ export function text_bauen(e: AmEingang, zusatz: (string | null)[] = []): Text {
 	};
 }
 
-/** Marke der Mitteilung: je Gruppe eine, damit Entwarnung und Erinnerung ersetzen. */
-export function marke(e: AmEingang): string {
-	return `gruppe:${gruppen_name(e)}`;
+/**
+ * Marke der Mitteilung: je Gruppe eine, damit Entwarnung und Erinnerung
+ * ersetzen, aber nicht den gleichnamigen Alarm einer anderen Quelle (`quelle`).
+ * Gekürzt, sonst füllte ein endloser Name die ganze Mitteilung.
+ */
+export function marke(e: AmEingang, quelle = ''): string {
+	return `gruppe:${quelle && `${quelle}:`}${gruppen_name(e).slice(0, 200)}`;
 }
 
 /** Was allen gemeinsam ist, wie Alertmanager `commonLabels` bildet. */

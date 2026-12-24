@@ -15,6 +15,7 @@
 	import { page } from '$app/state';
 	import { preloadData, refreshAll } from '$app/navigation';
 	import { blatt_schliessen, type EinstellungenDaten } from '#lib/einstellungen';
+	import { keine_verbindung } from '#lib/netz';
 	import EinstellungenInhalt from './EinstellungenInhalt.svelte';
 
 	const offen = $derived(!!page.state.einstellungen);
@@ -25,6 +26,19 @@
 	async function laden() {
 		const r = await preloadData('/einstellungen');
 		if (r.type === 'loaded') daten = r.data as EinstellungenDaten;
+		return r.type === 'loaded';
+	}
+
+	/**
+	 * Bei jedem Öffnen frisch: Die App lebt tagelang, und was hier steht (die
+	 * eigenen Geräte, Störungen), ändert sich ohne sie. Kommt beim ersten Mal
+	 * nichts, geht das Blatt wieder zu, sonst stünde die Seite still und
+	 * niemand wüsste, warum.
+	 */
+	async function oeffnen() {
+		if ((await laden().catch(() => false)) || daten || !offen) return;
+		blatt_schliessen();
+		keine_verbindung();
 	}
 
 	/** Nach einer Änderung: erst die Seite darunter (Zahl, Banner), dann das Blatt. */
@@ -49,8 +63,14 @@
 			inhalt?.scrollTo(0, 0);
 			const a = document.querySelector('[data-avatar]')?.getBoundingClientRect();
 			if (a) anker_oben = Math.max(8, a.top + (a.height - 40) / 2);
-			if (!daten) void laden();
+			void oeffnen();
 		});
+	});
+
+	/** Erst mit Daten ist es zu sehen, und erst dann steht die Seite darunter still. */
+	const sichtbar = $derived(offen && daten !== null);
+	$effect(() => {
+		if (!sichtbar) return;
 		document.documentElement.classList.add('einstellungen-offen');
 		void tick().then(() => blatt?.focus({ preventScroll: true }));
 		return () => {
@@ -121,6 +141,12 @@
 		else zug = 0;
 	}
 
+	/** Vom System abgebrochen (Zurück-Geste, Anruf): Losgelassen hat niemand, das Blatt bleibt. */
+	function zug_abbruch() {
+		zieht = false;
+		zug = 0;
+	}
+
 	function zeiger_runter(e: PointerEvent) {
 		if (e.button !== 0) return;
 		if ((e.target as HTMLElement).closest('button, a, input')) return;
@@ -154,16 +180,20 @@
 			y0 = null;
 			zug_ende();
 		};
+		const abbruch = () => {
+			y0 = null;
+			zug_abbruch();
+		};
 		knoten.addEventListener('touchstart', start, { passive: true });
 		knoten.addEventListener('touchmove', weiter, { passive: false });
 		knoten.addEventListener('touchend', ende);
-		knoten.addEventListener('touchcancel', ende);
+		knoten.addEventListener('touchcancel', abbruch);
 		return {
 			destroy() {
 				knoten.removeEventListener('touchstart', start);
 				knoten.removeEventListener('touchmove', weiter);
 				knoten.removeEventListener('touchend', ende);
-				knoten.removeEventListener('touchcancel', ende);
+				knoten.removeEventListener('touchcancel', abbruch);
 			}
 		};
 	}
@@ -210,7 +240,7 @@
 			onpointerdown={zeiger_runter}
 			onpointermove={zeiger_weiter}
 			onpointerup={zug_ende}
-			onpointercancel={zug_ende}
+			onpointercancel={zug_abbruch}
 		>
 			<h2 id="einstellungen-blatt-titel">Einstellungen</h2>
 		</header>
@@ -225,7 +255,7 @@
 			onpointerdown={zeiger_runter}
 			onpointermove={zeiger_weiter}
 			onpointerup={zug_ende}
-			onpointercancel={zug_ende}
+			onpointercancel={zug_abbruch}
 		>
 			<span class="griff" aria-hidden="true"></span>
 		</div>

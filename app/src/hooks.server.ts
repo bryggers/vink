@@ -26,9 +26,9 @@ export const init: ServerInit = () => {
 	// Offene Ereignisströme sofort schließen, sonst wartet der Server beim Beenden 30 s auf sie.
 	process.on('SIGTERM', alle_stroeme_schliessen);
 	process.on('SIGINT', alle_stroeme_schliessen);
+	// Die Datenbank zuletzt: Wer sie danach noch braucht, öffnete sie wieder, und der Prozess endete nie.
 	process.on('sveltekit:shutdown', () => {
-		stoppen();
-		void db_schliessen().catch((f) => console.error('Vink: Fehler beim Beenden:', f));
+		void stoppen().then(db_schliessen).catch((f) => console.error('Vink: Fehler beim Beenden:', f));
 	});
 };
 
@@ -68,9 +68,18 @@ function verlangt(pfad: string, methode: string): SchluesselBereich[] | null {
 	return pfad === '/api/v1/alarme' && methode === 'PUT' ? ['melden', 'haushalt'] : ['haushalt'];
 }
 
+/** Niemand rahmt Vink ein, um einen Tipp auf „Stummschalten“ zu stehlen. */
+const SCHUTZ = { 'content-security-policy': "frame-ancestors 'none'", 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' };
+
 const BEREICH_TEXT: Record<SchluesselBereich, string> = { melden: '„Alarme melden“', lesen: '„Nur lesen“', haushalt: '„Voller Zugriff“' };
 
-export const handle: Handle = async ({ event, resolve }) => {
+export const handle: Handle = async (anfrage) => {
+	const antwort = await einlassen(anfrage);
+	for (const [k, w] of Object.entries(SCHUTZ)) if (!antwort.headers.has(k)) antwort.headers.set(k, w);
+	return antwort;
+};
+
+const einlassen: Handle = async ({ event, resolve }) => {
 	const pfad = event.url.pathname;
 	const programm = verlangt(pfad, event.request.method);
 

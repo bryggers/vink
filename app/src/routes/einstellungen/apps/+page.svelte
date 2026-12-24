@@ -25,7 +25,7 @@
 		ha_trennen = false;
 		const r = await aktion('/einstellungen/apps?/trennen', { app: 'home_assistant' });
 		hinweis_zeigen({ text: r.ok ? 'Home Assistant getrennt' : r.fehler });
-		await neu_laden();
+		if (r.ok) await neu_laden();
 	}
 </script>
 

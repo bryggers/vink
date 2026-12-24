@@ -11,8 +11,8 @@ import { pushAnmeldung } from '#lib/server/db/schema';
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.benutzer) error(401, 'Nicht angemeldet.');
 
-	const { endpunkt } = (await request.json().catch(() => ({}))) as { endpunkt?: string };
-	if (!endpunkt) error(400, 'Kein Endpunkt angegeben.');
+	const { endpunkt } = ((await request.json().catch(() => null)) ?? {}) as { endpunkt?: unknown };
+	if (typeof endpunkt !== 'string' || !endpunkt) error(400, 'Kein Endpunkt angegeben.');
 
 	await db
 		.delete(pushAnmeldung)

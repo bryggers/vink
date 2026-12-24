@@ -4,7 +4,7 @@
 	 * Stummschalten über Alertmanager, für diesen einen oder für alle
 	 * seiner Art. Kommt man über eine Mitteilung, landet man hier.
 	 */
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
@@ -14,16 +14,21 @@
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import Verlaufskurve from '#lib/components/Verlaufskurve.svelte';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { nachgereicht } from '#lib/nachgereicht.svelte';
+	import { am_netz, keine_verbindung } from '#lib/netz';
 	import { tick } from '#lib/haptik';
 	import { anmerkung_name, ist_adresse, LEISE_LABELS, ueberschrift, zeile } from '#lib/alarm';
 	import { SCHWERE, schwere } from '#lib/schwere';
-	import { DAUERN } from '#lib/stumm';
+	import { DAUERN, WARTUNG_KOMMENTAR } from '#lib/stumm';
+	import { kommentar_lesen } from '#lib/wartung';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import { dauer, tag_ausgeschrieben, uhrzeit, zeitpunkt } from '#lib/zeit';
 
 	let { data, form } = $props();
 	const a = $derived(data.alarm);
 	const feuert = $derived(a.zustand === 'feuert');
+	const kurve = nachgereicht(() => data.alarm.id, () => data.kurve);
+	const pleje = nachgereicht(() => data.alarm.id, () => data.pleje);
 	// Woher: Aktiv, Verlauf oder eine Regel; nur eigene Pfade.
 	const von = $derived.by(() => {
 		const v = page.url.searchParams.get('von') ?? '';
@@ -31,6 +36,20 @@
 	});
 	const von_text = $derived(von === '/verlauf' ? 'Verlauf' : von.startsWith('/regeln/') ? 'Regel' : 'Aktiv');
 	const regel = $derived(a.regel);
+
+	/**
+	 * Was eine Schaltung umfasst, erkannt am Kommentar, mit dem Vink sie
+	 * anlegt. „Nur dieser“ wäre bei einer Wartung falsch: „Aufheben“ beendet
+	 * sie ganz. Was jemand anders anlegte, sagt sein eigener Kommentar.
+	 */
+	function umfasst(s: { kommentar: string; alle: boolean }): string {
+		if (s.kommentar === WARTUNG_KOMMENTAR) return 'Wartung';
+		const geplant = kommentar_lesen(s.kommentar);
+		if (geplant) return `Wartung „${geplant.anlass}“`;
+		if (s.kommentar.startsWith('Vink: Regel ')) return 'Die ganze Regel';
+		if (!s.kommentar.startsWith('Vink: ')) return s.kommentar || 'Stummschaltung';
+		return s.alle ? `Alle ${a.name}` : 'Nur dieser';
+	}
 
 	let blatt_offen = $state(false);
 	let umfang = $state<'dieser' | 'alle'>('dieser');
@@ -55,6 +74,23 @@
 	const laenge = $derived((a.ende ? new Date(a.ende).getTime() : jetzt) - new Date(a.beginn).getTime());
 	let beenden_fragen = $state(false);
 	let beenden_form: HTMLFormElement | undefined = $state();
+	// Endet der Alarm, während ein Blatt offen ist, gibt es nichts mehr stummzuschalten oder zu beenden.
+	$effect(() => {
+		if (!feuert) blatt_offen = false;
+		if (!a.von_hand) beenden_fragen = false;
+	});
+
+	/** Ohne Netz bleibt die Seite stehen und sagt, was offen blieb (lib/netz.ts). Ein zweiter Tipp wartet auf den ersten. */
+	const absenden = (zustand: string, danach?: () => void): SubmitFunction => ({ cancel }) => {
+		if (sendet) return cancel();
+		sendet = true;
+		return async ({ result, update }) => {
+			if (result.type === 'error' && am_netz(result.error)) keine_verbindung('der Alarm', zustand);
+			else await update();
+			sendet = false;
+			danach?.();
+		};
+	};
 
 	async function kopieren(wert: string) {
 		tick();
@@ -137,28 +173,24 @@
 		</p>
 	{/if}
 
-	{#await data.pleje then karte}
-		{#if karte}<PlejeKarte {karte} alarm_id={a.id} />{/if}
-	{/await}
+	{#if pleje.wert}<PlejeKarte karte={pleje.wert} alarm_id={a.id} />{/if}
 
-	{#await data.kurve then k}
-		{#if k}
-			<section class="gruppe">
-				<h2>Verlauf</h2>
-				<Verlaufskurve
-					id={a.id}
-					anfang={k}
-					beginn={a.beginn}
-					ende={a.ende}
-					farbe={feuert ? SCHWERE[schwere(a.schwere)].farbe : 'var(--schwere-behoben)'}
-				/>
-				<p class="fuss">
-					Der Messwert der Regel{#if k.schwelle !== null}, gestrichelt ihre Schwelle{/if}. Getönt:
-					{feuert ? 'seit wann der Alarm feuert' : 'solange der Alarm feuerte'}.
-				</p>
-			</section>
-		{/if}
-	{/await}
+	{#if kurve.wert}
+		<section class="gruppe">
+			<h2>Verlauf</h2>
+			<Verlaufskurve
+				id={a.id}
+				anfang={kurve.wert}
+				beginn={a.beginn}
+				ende={a.ende}
+				farbe={feuert ? SCHWERE[schwere(a.schwere)].farbe : 'var(--schwere-behoben)'}
+			/>
+			<p class="fuss">
+				Der Messwert der Regel{#if kurve.wert.schwelle !== null}, gestrichelt ihre Schwelle{/if}. Getönt:
+				{feuert ? 'seit wann der Alarm feuert' : 'solange der Alarm feuerte'}.
+			</p>
+		</section>
+	{/if}
 
 	<section class="gruppe">
 		<ul class="liste">
@@ -209,13 +241,13 @@
 				<ul class="liste">
 					{#each data.stumm as s (s.id)}
 						<li>
-							<form method="POST" action="?/aufheben" use:enhance>
+							<form method="POST" action="?/aufheben" use:enhance={absenden('ist noch stumm')}>
 								<input type="hidden" name="id" value={s.id} />
 								<div class="zeile">
 									<span class="symbol-stumm"><Symbol name="stumm" gefuellt groesse="1.4em" /></span>
 									<div class="inhalt">
 										<div class="haupt">Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}</div>
-										<div class="neben">{s.alle ? `Alle ${a.name}` : 'Nur dieser'} · von {s.von}</div>
+										<div class="neben">{umfasst(s)} · von {s.von}</div>
 									</div>
 									<button class="text-knopf">Aufheben</button>
 								</div>
@@ -245,7 +277,7 @@
 			</ul>
 			<p class="fuss">Sonst endet er, sobald sein Absender Entwarnung schickt.</p>
 		</section>
-		<form method="POST" action="?/beenden" use:enhance bind:this={beenden_form} hidden></form>
+		<form method="POST" action="?/beenden" use:enhance={absenden('ist unverändert')} bind:this={beenden_form} hidden></form>
 	{/if}
 
 	{#if labels.length > 0}
@@ -316,14 +348,7 @@
 		method="POST"
 		action="?/stummschalten"
 		class="wahl"
-		use:enhance={() => {
-			sendet = true;
-			return async ({ update }) => {
-				await update();
-				sendet = false;
-				blatt_offen = false;
-			};
-		}}
+		use:enhance={absenden('ist noch laut', () => (blatt_offen = false))}
 	>
 		<input type="hidden" name="umfang" value={umfang} />
 		{#each DAUERN as d (d.wert)}
@@ -455,6 +480,7 @@
 	}
 
 	.kennung {
+		overflow-wrap: anywhere;
 		text-align: center;
 		font-size: var(--fussnote);
 		color: var(--text-dritt);

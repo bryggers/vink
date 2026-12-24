@@ -3,7 +3,7 @@
  * lesen, anlegen und aufheben.
  */
 import type { Abgleicher } from '#lib/wartung';
-import { json_abrufen } from './abruf';
+import { json_abrufen, mit_geduld } from './abruf';
 import { zugang } from './verbindungen';
 
 export type AmAktiv = {
@@ -35,15 +35,31 @@ export async function am_verbunden(): Promise<boolean> {
 async function holen<T>(pfad: string, init?: { method: string; body?: string }): Promise<T> {
 	const z = await zugang('alertmanager');
 	if (!z) throw new Error('Alertmanager ist nicht verbunden.');
-	return json_abrufen<T>(z, `/api/v2${pfad}`, { ...init, headers: { 'content-type': 'application/json' } });
+	const fragen = (ms: number) => json_abrufen<T>(z, `/api/v2${pfad}`, { ...init, ms, headers: { 'content-type': 'application/json' } });
+	// Was etwas ändert, bekommt immer die volle Zeit: Sonst wäre es vielleicht geschehen, und Vink hielte es für gescheitert.
+	return init ? fragen(8000) : mit_geduld(z.url, 8000, fragen);
+}
+
+/** Eine Liste, sonst ein Fehler: Aus „nichts verstanden“ darf nie „nichts los“ werden. */
+async function liste_holen<T>(pfad: string): Promise<T[]> {
+	const l = await holen<T[]>(pfad);
+	if (!Array.isArray(l)) throw new Error('Alertmanager antwortet ohne Liste.');
+	return l;
 }
 
 /** Alle Alarme, die Alertmanager gerade kennt, auch stummgeschaltete. */
-export const aktive_alarme = () => holen<AmAktiv[]>('/alerts?active=true&silenced=true&inhibited=true&unprocessed=true');
+export const aktive_alarme = () => liste_holen<AmAktiv>('/alerts?active=true&silenced=true&inhibited=true&unprocessed=true');
+
+/** Wann er gestartet ist; `null`, wenn er es nicht sagt. */
+export async function am_gestartet(): Promise<Date | null> {
+	const s = await holen<{ uptime?: unknown } | null | undefined>('/status').catch(() => null);
+	const d = new Date(typeof s?.uptime === 'string' ? s.uptime : NaN);
+	return Number.isNaN(d.getTime()) ? null : d;
+}
 
 /** Ablage für Stummschaltungen, solange Alertmanager verbunden ist (stummschaltungen.ts). */
 export const am_ablage = {
-	liste: () => holen<Stummschaltung[]>('/silences'),
+	liste: () => liste_holen<Stummschaltung>('/silences'),
 	eine: (id: string) => holen<Stummschaltung>(`/silence/${id}`),
 	/** Mit `id` ändert Alertmanager die alte, notfalls als neue mit neuer Kennung. */
 	sichern: async (s: { id?: string; matchers: Abgleicher[]; startsAt: string; endsAt: string; createdBy: string; comment: string }) =>

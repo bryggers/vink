@@ -54,7 +54,9 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 		/** Läuft einmal, nachdem Pleje zugesagt hat und bevor die Antwort in Vink ankommt. */
 		unterwegs: null as (() => Promise<unknown>) | null,
 		/** Läuft einmal, bevor Pleje ein Trennen ausführt. */
-		vor_dem_trennen: null as (() => Promise<unknown>) | null
+		vor_dem_trennen: null as (() => Promise<unknown>) | null,
+		/** Unter welcher Adresse Pleje niemanden findet, wenn Vink sich anmeldet. */
+		erreicht_nicht: undefined as ((url: string) => boolean) | undefined
 	};
 	const gueltig = new Set([SCHLUESSEL]);
 
@@ -109,5 +111,5 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 		}
 		return undefined;
 	});
-	return Object.assign(g, { welt: welt as typeof welt & { erreicht_nicht?: (url: string) => boolean }, batterie, gueltig });
+	return Object.assign(g, { welt, batterie, gueltig });
 }

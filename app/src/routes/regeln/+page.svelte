@@ -17,6 +17,7 @@
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
 	import RegelZeile from '#lib/components/RegelZeile.svelte';
+	import { live } from '#lib/live.svelte';
 	import { bereich_pfad, regel_pfad, regel_schluessel, suchen, zusammenfassung } from '#lib/regeln';
 
 	let { data } = $props();
@@ -24,7 +25,7 @@
 
 	$effect(() => {
 		const t = setInterval(() => {
-			if (document.visibilityState === 'visible') void invalidate('app:regeln');
+			if (document.visibilityState === 'visible' && live.steht) void invalidate('app:regeln', true);
 		}, 30_000);
 		return () => clearInterval(t);
 	});
@@ -138,7 +139,7 @@
 				<section class="gruppe">
 					<h2>Am lautesten · 30 Tage</h2>
 					<ul class="liste">
-						{#each data.lautest as l (l.gruppe + l.name)}
+						{#each data.lautest as l (`${l.gruppe}/${l.name}`)}
 							<li>
 								{#if l.gibt_es}
 									<a class="zeile" href={regel_pfad(l)}>
@@ -235,6 +236,7 @@
 
 	.nichts,
 	.hinweis {
+		overflow-wrap: anywhere;
 		color: var(--text-zweit);
 		font-size: var(--fussnote);
 		text-align: center;

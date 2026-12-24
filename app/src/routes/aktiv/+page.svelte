@@ -24,7 +24,9 @@
 	import { invalidate } from '$app/navigation';
 	import Wischzeile from '#lib/components/Wischzeile.svelte';
 	import { aktion } from '#lib/aktion';
+	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { live } from '#lib/live.svelte';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
@@ -43,6 +45,17 @@
 	});
 	$effect(() => {
 		jetzt = new Date(data.jetzt).getTime();
+	});
+	/*
+	 * Einmal in der Minute nachfragen, so oft gleicht der Server ab. Antwortet
+	 * Alertmanager nicht mehr, ist das kein Live-Ereignis, und ohne Nachfrage
+	 * stünde „Alles ruhig“ weiter da, als wäre gerade abgeglichen worden.
+	 */
+	$effect(() => {
+		const t = setInterval(() => {
+			if (document.visibilityState === 'visible' && live.steht) void invalidate('app:alarme', true);
+		}, 60_000);
+		return () => clearInterval(t);
 	});
 
 	type Gruppe = { name: string; titel: string; schwere: string; stumm: boolean; alarme: typeof data.alarme };
@@ -113,7 +126,11 @@
 	// Ohne animate:flip: Das nimmt die gehende Zeile sofort aus dem Fluss, und alles darunter springt.
 	const gleiten = { duration: ruhig ? 0 : 280, easing: cubicOut };
 
-	async function stummschalten(a: Alarm, titel: string, dauer_wert = '1h', umfang: 'dieser' | 'alle' = 'dieser') {
+	const je_alarm = einmal();
+	const stummschalten = (a: Alarm, titel: string, dauer_wert = '1h', umfang: 'dieser' | 'alle' = 'dieser') =>
+		je_alarm(a.id, () => stumm_machen(a, titel, dauer_wert, umfang));
+
+	async function stumm_machen(a: Alarm, titel: string, dauer_wert: string, umfang: 'dieser' | 'alle') {
 		const r = await aktion<{ stumm_id: string; bis: string }>('/aktiv?/stumm', {
 			id: String(a.id),
 			dauer: dauer_wert,
@@ -128,7 +145,7 @@
 			text: `${umfang === 'alle' ? `Alle „${titel}“` : `„${titel}“`} stumm bis ${zeitpunkt(r.daten.bis, new Date())}`,
 			rueckgaengig: async () => {
 				const z = await aktion('/aktiv?/aufheben', { id: r.daten.stumm_id });
-				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 				await invalidate('app:alarme', true);
 			}
 		});
@@ -139,6 +156,11 @@
 
 	let menue = $state<{ a: Alarm; g: Gruppe; anker: DOMRect } | null>(null);
 	let umfang = $state<'dieser' | 'alle'>('dieser');
+
+	// Endet der Alarm unter dem offenen Menü, gibt es nichts mehr stummzuschalten.
+	$effect(() => {
+		if (menue && !data.alarme.some((a) => a.id === menue?.a.id)) menue = null;
+	});
 
 	function menue_auf(a: Alarm, g: Gruppe, anker: DOMRect) {
 		umfang = 'dieser';
@@ -432,6 +454,8 @@
 
 	.wartung-band p {
 		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	.wartung-band .winkel {
@@ -490,8 +514,11 @@
 		padding: 0 var(--raum-1) var(--raum-2);
 	}
 
+	/* Ohne `summary` steht hier der Name der Regel, oft ein langes Wort. */
 	.kopf h2 {
 		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
 		font-size: var(--kopfzeile);
 		font-weight: 600;
 		line-height: 1.25;

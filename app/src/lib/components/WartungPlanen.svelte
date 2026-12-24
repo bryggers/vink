@@ -11,11 +11,14 @@
 	 * Server anlegt.
 	 */
 	import { abgleicher_fuer, passt, pruefen, type Umfeld } from '#lib/wartung';
-	import { dauer } from '#lib/zeit';
+	import { an_der_wand, kalendertag } from '#lib/kalender';
+	import { dauer, tag_schluessel, uhrzeit } from '#lib/zeit';
 	import { tick } from '#lib/haptik';
 	import Formblatt from './Formblatt.svelte';
 	import Aktionsblatt from './Aktionsblatt.svelte';
 	import Schalter from './Schalter.svelte';
+
+	import { untrack } from 'svelte';
 
 	let {
 		offen = $bindable(false),
@@ -43,26 +46,21 @@
 	let sendet = $state(false);
 	let verwerfen_fragen = $state(false);
 
-	const zwei = (n: number) => String(n).padStart(2, '0');
-	const tag = (d: Date) => `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`;
-	const zeit = (d: Date) => `${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
 	const stand = () => JSON.stringify([anlass.trim(), ab_tag, ab_zeit, bis_tag, bis_zeit, alle, gewaehlt, kritisch]);
 
 	/** Vorgabe: morgen 10 bis 12 Uhr – meist kündigt man einen Termin für einen anderen Tag an. */
 	let vorgabe = '';
-	let letzter_ab = '';
+	let letzter_ab: Date | null = null;
 	function zuruecksetzen() {
-		const morgen = new Date();
-		morgen.setDate(morgen.getDate() + 1);
 		anlass = '';
-		ab_tag = bis_tag = tag(morgen);
+		ab_tag = bis_tag = kalendertag(new Date(), 1);
 		ab_zeit = '10:00';
 		bis_zeit = '12:00';
 		alle = true;
 		gewaehlt = [];
 		kritisch = false;
 		fehler = null;
-		letzter_ab = `${ab_tag}T${ab_zeit}`;
+		letzter_ab = an_der_wand(ab_tag, ab_zeit);
 		vorgabe = stand();
 	}
 
@@ -72,21 +70,24 @@
 		war_offen = offen;
 	});
 
+	const ab = $derived(an_der_wand(ab_tag, ab_zeit));
+	const bis = $derived(an_der_wand(bis_tag, bis_zeit));
+
 	// Wer den Beginn verschiebt, will meist dieselbe Dauer behalten.
 	$effect(() => {
-		const neu = `${ab_tag}T${ab_zeit}`;
+		const neu = ab;
+		// Ein Feld ist gerade leer: Die Dauer von vorher gilt, sobald es wieder gefüllt ist.
+		if (Number.isNaN(neu.getTime())) return;
 		const vorher = letzter_ab;
 		letzter_ab = neu;
-		if (!vorher || vorher === neu || !ab_tag || !ab_zeit) return;
-		const ms = new Date(`${bis_tag}T${bis_zeit}`).getTime() - new Date(vorher).getTime();
+		if (!vorher || vorher.getTime() === neu.getTime()) return;
+		const ms = untrack(() => bis).getTime() - vorher.getTime();
 		if (!(ms > 0)) return;
-		const ende = new Date(new Date(neu).getTime() + ms);
-		bis_tag = tag(ende);
-		bis_zeit = zeit(ende);
+		const ende = new Date(neu.getTime() + ms);
+		bis_tag = tag_schluessel(ende);
+		bis_zeit = uhrzeit(ende);
 	});
 
-	const ab = $derived(new Date(`${ab_tag}T${ab_zeit}`));
-	const bis = $derived(new Date(`${bis_tag}T${bis_zeit}`));
 	const umfang = $derived({ alle, bereiche: gewaehlt, kritisch });
 	const saetze = $derived(abgleicher_fuer(umfang, umfeld));
 	const regeln = $derived(umfeld.regeln);
@@ -127,7 +128,7 @@
 		if (!fehler) offen = false;
 	}
 
-	const heute = tag(new Date());
+	const heute = kalendertag(new Date(), 0);
 </script>
 
 <Formblatt {offen} titel="Wartung planen" onschliessen={schliessen}>
@@ -295,6 +296,8 @@
 	}
 
 	.chip {
+		max-width: 100%;
+		overflow-wrap: anywhere;
 		min-height: var(--treffflaeche-eng);
 		padding: 0 var(--raum-3);
 		border-radius: var(--radius-rund);

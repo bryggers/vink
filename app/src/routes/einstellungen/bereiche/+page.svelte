@@ -197,6 +197,7 @@
 	}
 
 	.spalte {
+		overflow-wrap: anywhere;
 		display: flex;
 		flex-direction: column;
 		min-width: 0;

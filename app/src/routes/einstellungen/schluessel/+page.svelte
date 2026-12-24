@@ -56,6 +56,7 @@
 		if (!s) return;
 		const r = await aktion('/einstellungen/schluessel?/widerrufen', { id: s.id });
 		hinweis_zeigen({ text: r.ok ? `„${s.name}“ gilt nicht mehr` : r.fehler });
+		if (!r.ok) return;
 		if (neu?.name === s.name) neu = null;
 		await invalidateAll();
 	}

@@ -21,8 +21,9 @@
 	 * - Die Kapsel wird beim Runterscrollen kleiner (lib/kapsel.ts), der
 	 *   Inhalt läuft unten weich aus.
 	 *
-	 * Live: Ein Ereigniskanal (`/live`) meldet neue Alarme, dann lädt die
-	 * Seite ihre Daten neu. Kommt die App aus dem Hintergrund, ebenso.
+	 * Live: Ein Ereigniskanal (`/live`, lib/leitung.ts) meldet neue Alarme,
+	 * dann lädt die Seite ihre Daten neu. Kommt die App aus dem Hintergrund,
+	 * ebenso, sobald der Server wieder antwortet.
 	 * Dazu Ziehen zum Aktualisieren und Hinweise mit Rückgängig.
 	 */
 	import '../app.css';
@@ -38,6 +39,8 @@
 	import { uebergang } from '#lib/uebergang';
 	import { merken } from '#lib/verlauf.svelte';
 	import { kapsel_gross, kapsel_rollen } from '#lib/kapsel';
+	import { leitung, nachlader } from '#lib/leitung';
+	import { live } from '#lib/live.svelte';
 	import type { Symbolname } from '#lib/symbole';
 
 	let { data, children } = $props();
@@ -75,12 +78,14 @@
 		const neu = seitenleiste === 'auf' ? 'zu' : 'auf';
 		const sicher = location.protocol === 'https:' ? '; secure' : '';
 		document.cookie = `vink_seitenleiste=${neu}; path=/; max-age=31536000; samesite=lax${sicher}`;
-		const doc = document as Document & { startViewTransition?: (f: () => void) => unknown };
+		const doc = document as Document & { startViewTransition?: (f: () => void) => { ready: Promise<void>; finished: Promise<void> } };
 		if (!doc.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
 			seitenleiste = neu;
 			return;
 		}
-		doc.startViewTransition(() => flushSync(() => (seitenleiste = neu)));
+		const t = doc.startViewTransition(() => flushSync(() => (seitenleiste = neu)));
+		// Schnell noch einmal umgeschaltet, bricht der erste Übergang ab. Das ist kein Fehler.
+		for (const p of [t.ready, t.finished]) p.catch(() => undefined);
 	}
 
 	const in_einstellungen = $derived(page.url.pathname.startsWith('/einstellungen'));
@@ -115,9 +120,16 @@
 		return () => window.removeEventListener('scroll', rollen);
 	});
 
+	/*
+	 * Wer angemeldet ist. Daran hängt, was nur mit Anmeldung geht, und nicht
+	 * am ersten Zeichnen: Wer sich mit Passwort anmeldet, lädt die Seite
+	 * nicht neu, und das Layout stand schon vorher.
+	 */
+	const ich = $derived(data.benutzer?.id ?? null);
+
 	// Code der Bereiche gleich laden, dann wartet ein Tab nur noch auf Daten.
-	onMount(() => {
-		if (!data.benutzer) return;
+	$effect(() => {
+		if (!ich) return;
 		const leise = () => {
 			for (const p of ['/aktiv', '/verlauf', '/stumm', '/regeln', '/alarm/[id]', '/einstellungen'] as const) void preloadCode(p).catch(() => {});
 		};
@@ -207,7 +219,6 @@
 		}
 	}
 
-	let verbunden = $state(true);
 	/*
 	 * Das Band „Keine Live-Verbindung“ erst nach ein paar Sekunden: Kommt
 	 * die App aus dem Hintergrund, baut sich die Verbindung neu auf, und
@@ -215,7 +226,7 @@
 	 */
 	let band = $state(false);
 	$effect(() => {
-		if (verbunden) {
+		if (live.steht) {
 			band = false;
 			return;
 		}
@@ -223,36 +234,9 @@
 		return () => clearTimeout(t);
 	});
 
-	onMount(() => {
-		if (!data.benutzer) return;
-		let quelle: EventSource | undefined;
-		let warte: ReturnType<typeof setTimeout> | undefined;
-		const neu_laden = () => {
-			clearTimeout(warte);
-			warte = setTimeout(() => void invalidate('app:alarme', true), 150);
-		};
-		const verbinden = () => {
-			quelle?.close();
-			quelle = new EventSource('/live');
-			quelle.addEventListener('aenderung', neu_laden);
-			quelle.onopen = () => (verbunden = true);
-			quelle.onerror = () => (verbunden = false);
-		};
-		verbinden();
-		const sichtbar = () => {
-			if (document.visibilityState !== 'visible') return;
-			neu_laden();
-			// Zurück aus dem Hintergrund: frisch verbinden, die Wartezeit fürs Band neu anfangen.
-			if (!quelle || quelle.readyState !== EventSource.OPEN) {
-				verbunden = true;
-				verbinden();
-			}
-		};
-		document.addEventListener('visibilitychange', sichtbar);
-		return () => {
-			quelle?.close();
-			document.removeEventListener('visibilitychange', sichtbar);
-		};
+	$effect(() => {
+		if (!ich) return;
+		return leitung({ neu: nachlader(() => invalidate('app:alarme', true)), steht: (ja) => (live.steht = ja) });
 	});
 
 	// Die Zahl am App-Symbol stimmt auch nach dem Öffnen (Badging API,

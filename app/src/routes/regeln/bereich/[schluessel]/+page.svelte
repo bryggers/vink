@@ -6,13 +6,14 @@
 	import { invalidate } from '$app/navigation';
 	import Seite from '#lib/components/Seite.svelte';
 	import RegelZeile from '#lib/components/RegelZeile.svelte';
+	import { live } from '#lib/live.svelte';
 	import { regel_schluessel } from '#lib/regeln';
 
 	let { data } = $props();
 
 	$effect(() => {
 		const t = setInterval(() => {
-			if (document.visibilityState === 'visible') void invalidate('app:regeln');
+			if (document.visibilityState === 'visible' && live.steht) void invalidate('app:regeln', true);
 		}, 30_000);
 		return () => clearInterval(t);
 	});

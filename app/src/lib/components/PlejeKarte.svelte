@@ -32,7 +32,7 @@
 				rueckgaengig: zurueck
 					? async () => {
 							const z = await aktion(`${seite}?/pleje_zurueck`, { art: zurueck.art, id: String(zurueck.id), stumm_id: stumm_id ?? '' });
-							if (!z.ok) hinweis_zeigen({ text: z.fehler });
+							if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 							await invalidate('app:alarme', true);
 						}
 					: undefined

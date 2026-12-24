@@ -40,8 +40,19 @@ async function ruhe_geben(a: Alarm, was: Was, von: string): Promise<string | nul
 	}
 }
 
-/** Was gemeint ist, sagt der Alarm selbst; aus dem Browser kommt nur, was getan wurde. */
-export async function am_alarm_erledigen(a: Alarm, was: Was, von: string): Promise<Erledigt> {
+let zuletzt: Promise<unknown> = Promise.resolve();
+/**
+ * Was gemeint ist, sagt der Alarm selbst; aus dem Browser kommt nur, was getan
+ * wurde. Eins nach dem anderen: Tippen zwei zugleich, sieht der zweite, dass
+ * es schon eingetragen ist.
+ */
+export function am_alarm_erledigen(a: Alarm, was: Was, von: string): Promise<Erledigt> {
+	const dran = zuletzt.then(() => erledigen(a, was, von));
+	zuletzt = dran.catch(() => undefined);
+	return dran;
+}
+
+async function erledigen(a: Alarm, was: Was, von: string): Promise<Erledigt> {
 	if (a.zustand !== 'feuert') throw new EingabeFehler('Dieser Alarm ist schon behoben.', 409);
 	const k = await pleje_karte(a, { frisch: true });
 	// Auf einem zweiten Gerät steht der Knopf womöglich noch da.

@@ -30,6 +30,16 @@ const stroeme = new Map<() => void, string | null>();
 
 export const strom_von_sitzung = (hash: string) => `sitzung:${hash}`;
 
+/** Der Kommentar, den docs/api.md den Programmen zusagt. */
+const HERZSCHLAG = ': herzschlag\n';
+/**
+ * Seiten bekommen dazu ein Ereignis mit Namen: Von einem Kommentar erfährt
+ * eine `EventSource` nichts, und erst am ausbleibenden `puls` merkt der
+ * Browser, dass die Leitung tot ist (lib/leitung.ts). Programme öffnen ihren
+ * Strom mit einem Schlüssel und bekommen nur, was ihnen zugesagt ist.
+ */
+const lebenszeichen = (wem: string | null) => (wem === null || wem.startsWith(strom_von_sitzung('')) ? `${HERZSCHLAG}event: puls\ndata: 1\n\n` : `${HERZSCHLAG}\n`);
+
 export function anmelden(h: Hoerer): () => void {
 	hoerer.add(h);
 	return () => hoerer.delete(h);
@@ -48,7 +58,7 @@ export function melden(e: Ereignis = { art: 'aenderung' }) {
 
 /**
  * Ein Strom aus Server-Sent Events. `uebersetzen` macht aus einem Ereignis
- * Name und Nutzlast, `null` lässt es weg. Alle 25 s ein Kommentar, damit
+ * Name und Nutzlast, `null` lässt es weg. Alle 25 s ein Lebenszeichen, damit
  * Proxys und Safari die Verbindung nicht für tot halten.
  *
  * Er endet mit dem Schlüssel oder der Sitzung, womit er geöffnet wurde
@@ -67,7 +77,7 @@ export function ereignisstrom(signal: AbortSignal, { wem, gilt }: Stromzugang, u
 			});
 			const puls = setInterval(() => {
 				try {
-					steuerung.enqueue(': herzschlag\n\n');
+					steuerung.enqueue(lebenszeichen(wem));
 				} catch {
 					clearInterval(puls);
 				}

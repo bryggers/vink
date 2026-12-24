@@ -19,6 +19,7 @@ import { db } from './db';
 import { alarm, apiSchluessel, benutzer } from './db/schema';
 import { EingabeFehler } from './fehler';
 import { stroeme_schliessen } from './live';
+import { speicherbar } from './text';
 
 export const BEREICHE = ['melden', 'lesen', 'haushalt'] as const;
 export type SchluesselBereich = (typeof BEREICHE)[number];
@@ -46,7 +47,7 @@ const VERBUND = 0x76657262;
 export const verbund_sperren = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(${VERBUND})`);
 
 export async function schluessel_anlegen(o: { name: string; bereich: SchluesselBereich; von?: string | null; fuer?: string | null }, tx: Tx = db) {
-	const name = o.name.replace(/\s+/g, ' ').trim();
+	const name = speicherbar(o.name).replace(/\s+/g, ' ').trim();
 	if (!name || name.length > 60) throw new EingabeFehler('Bitte einen Namen mit höchstens 60 Zeichen angeben.');
 	if (!o.fuer && (await tx.$count(apiSchluessel)) >= HOECHSTENS) {
 		throw new EingabeFehler(`Mehr als ${HOECHSTENS} Schlüssel gehen nicht. Bitte erst einen widerrufen.`);

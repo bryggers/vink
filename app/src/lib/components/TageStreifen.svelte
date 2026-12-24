@@ -7,7 +7,7 @@
 	 * Barrierefrei als ein Bild mit Zusammenfassung; die Säulen selbst
 	 * liest VoiceOver nicht einzeln vor.
 	 */
-	import { tag_schluessel } from '#lib/zeit';
+	import { letzte_tage } from '#lib/kalender';
 
 	let {
 		je_tag,
@@ -24,15 +24,7 @@
 		beschriftung: string;
 	} = $props();
 
-	const saeulen = $derived.by(() => {
-		const t = new Date(jetzt).getTime();
-		const liste: { tag: string; n: number }[] = [];
-		for (let i = tage - 1; i >= 0; i--) {
-			const k = tag_schluessel(new Date(t - i * 86400000));
-			liste.push({ tag: k, n: je_tag[k] ?? 0 });
-		}
-		return liste;
-	});
+	const saeulen = $derived(letzte_tage(new Date(jetzt), tage).map((tag) => ({ tag, n: je_tag[tag] ?? 0 })));
 	const hoechst = $derived(Math.max(1, ...saeulen.map((s) => s.n)));
 	const tage_mit = $derived(saeulen.filter((s) => s.n > 0).length);
 	const summe = $derived(saeulen.reduce((n, s) => n + s.n, 0));

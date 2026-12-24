@@ -79,7 +79,8 @@ export async function batterien({ frisch = false } = {}): Promise<Batterien | nu
 /** Nimmt, was da ist, und wartet sonst höchstens `ms`. */
 async function batterien_schnell(ms: number): Promise<Batterien | null> {
 	if (alter() < BRAUCHBAR_MS) {
-		if (alter() > FRISCH_MS) void batterien();
+		// Nebenbei: Scheitert das, bleibt es beim alten Stand. Unbeachtet beendete eine gescheiterte Zusage den ganzen Prozess.
+		if (alter() > FRISCH_MS) void batterien().catch((f) => console.warn('[pleje] Batterien nicht aufgefrischt:', (f as Error).message));
 		return speicher!.daten;
 	}
 	let uhr: NodeJS.Timeout | undefined;

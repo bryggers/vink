@@ -25,7 +25,9 @@
 	import { invalidate } from '$app/navigation';
 	import Wischzeile from '#lib/components/Wischzeile.svelte';
 	import { aktion } from '#lib/aktion';
+	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { kalendertag } from '#lib/kalender';
 	import { uhrzeit, tag_schluessel, tag_name } from '#lib/zeit';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
@@ -35,7 +37,9 @@
 	import { dauer, zeitpunkt } from '#lib/zeit';
 
 	let { data, form } = $props();
-	let frage = $state<{ ids: string[]; titel: string; beginn: string; bis: string; zustand: string } | null>(null);
+	type Schaltung = (typeof data.schaltungen)[number];
+	type Aufzuheben = Pick<Schaltung, 'ids' | 'titel' | 'beginn' | 'bis' | 'zustand'>;
+	let frage = $state<Aufzuheben | null>(null);
 	let frage_offen = $state(false);
 	// Die Uhr läuft weiter, damit Ring und „noch …“ stimmen.
 	let jetzt = $state(new Date());
@@ -53,14 +57,18 @@
 		return Math.min(1, Math.max(0, (b - jetzt.getTime()) / (b - a)));
 	}
 
-	async function verlaengern(s: { ids: string[]; titel: string }, um: '1h' | '4h' | '1d' = '1h') {
+	const je_schaltung = einmal();
+	const verlaengern = (s: Schaltung, um: '1h' | '4h' | '1d' = '1h') => je_schaltung(s.ids[0], () => laenger_machen(s, um));
+	const sofort_aufheben = (s: Aufzuheben) => je_schaltung(s.ids[0], () => laut_machen(s));
+
+	async function laenger_machen(s: Schaltung, um: '1h' | '4h' | '1d') {
 		const r = await aktion<{ bis: string }>('/stumm?/verlaengern', { id: s.ids.join(','), um });
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
 		await invalidate('app:alarme', true);
 		hinweis_zeigen({ text: `„${s.titel}“ stumm bis ${zeitpunkt(r.daten.bis, new Date())}` });
 	}
 
-	async function sofort_aufheben(s: { ids: string[]; titel: string; beginn: string; bis: string; zustand: string }) {
+	async function laut_machen(s: Aufzuheben) {
 		const r = await aktion('/stumm?/aufheben', { id: s.ids.join(',') });
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
 		await invalidate('app:alarme', true);
@@ -68,13 +76,12 @@
 			text: s.zustand === 'pending' ? `„${s.titel}“ abgesagt` : `„${s.titel}“ meldet sich wieder`,
 			rueckgaengig: async () => {
 				const z = await aktion('/stumm?/wiederherstellen', { id: s.ids.join(','), bis: s.bis, ab: s.beginn });
-				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 				await invalidate('app:alarme', true);
 			}
 		});
 	}
 
-	type Schaltung = (typeof data.schaltungen)[number];
 	let menue = $state<{ s: Schaltung; anker: DOMRect } | null>(null);
 	const menue_eintraege = $derived.by(() => {
 		if (!menue) return [];
@@ -112,7 +119,7 @@
 			text: `„${p.anlass}“ geplant: ${spanne({ beginn: r.daten.ab, bis: r.daten.bis })}`,
 			rueckgaengig: async () => {
 				const z = await aktion('/stumm?/aufheben', { id: ids });
-				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 				await invalidate('app:alarme', true);
 			}
 		});
@@ -121,8 +128,7 @@
 
 	/** Für Termine immer mit Tag: „Heute“, „Morgen“ oder „So., 20. Dez.“ */
 	function tag_text(d: string): string {
-		const morgen = new Date(jetzt.getTime() + 86400_000);
-		return tag_schluessel(d) === tag_schluessel(morgen) ? 'Morgen' : tag_name(d, jetzt);
+		return tag_schluessel(d) === kalendertag(jetzt, 1) ? 'Morgen' : tag_name(d, jetzt);
 	}
 
 	/** „Morgen, 10:00 – 12:30“, am selben Tag ohne zweites Datum. */
@@ -146,7 +152,7 @@
 			text: `Wartung bis ${zeitpunkt(r.daten.bis, new Date())}: nur Kritisches meldet sich`,
 			rueckgaengig: async () => {
 				const z = await aktion('/stumm?/aufheben', { id: r.daten.id });
-				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 				await invalidate('app:alarme', true);
 			}
 		});

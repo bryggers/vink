@@ -18,6 +18,7 @@
 	let datei: HTMLInputElement | undefined = $state();
 	let laedt = $state(false);
 	let bild_fehler = $state<string | null>(null);
+	let sendet = $state(false);
 
 	async function bild_senden(methode: 'POST' | 'DELETE', koerper?: Blob) {
 		if (!ich) return;
@@ -79,12 +80,16 @@
 			<form
 				method="POST"
 				action="?/passwort"
-				use:enhance={({ formElement }) =>
-					async ({ result, update }) => {
-						if (result.type === 'error' && am_netz(result.error)) return keine_verbindung('das Passwort');
-						await update({ reset: false });
+				use:enhance={({ formElement }) => {
+					sendet = true;
+					return async ({ result, update }) => {
+						if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Passwort');
+						else await update({ reset: false });
 						if (result.type === 'success') formElement.reset();
-					}}
+						// Erst jetzt: Mit den alten Eingaben hieße es sonst, das bisherige Passwort stimme nicht.
+						sendet = false;
+					};
+				}}
 			>
 				<input type="text" name="benutzername" value={ich?.benutzername ?? ''} autocomplete="username" hidden readonly />
 				<Feld label="Bisheriges Passwort" name="alt" type="password" autocomplete="current-password" fehler={fehler_bei('alt')} required />
@@ -98,7 +103,7 @@
 					fehler={fehler_bei('neu')}
 					required
 				/>
-				<button type="submit" class="haupt">Passwort ändern</button>
+				<button type="submit" class="haupt" disabled={sendet}>Passwort ändern</button>
 			</form>
 			<p class="fuss" role="status">
 				{#if fertig !== null}

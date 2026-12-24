@@ -1,6 +1,6 @@
 {
   "name": "vink",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Alarme aus Alertmanager, Grafana und eigenen Apps als Mitteilung und Ansicht auf dem Handy",
   "license": "AGPL-3.0-or-later",
   "homepage": "https://github.com/bryggers/vink",

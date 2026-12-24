@@ -10,14 +10,14 @@ import { pushAnmeldung } from '#lib/server/db/schema';
  */
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.benutzer) error(401, 'Nicht angemeldet.');
-	const e = (await request.json().catch(() => ({}))) as {
-		endpunkt?: string;
+	const e = ((await request.json().catch(() => null)) ?? {}) as {
+		endpunkt?: unknown;
 		umfang?: string;
 		entwarnungen?: boolean;
 		/** Nachtruhe: beide Stunden 0–23, oder beide null für aus. */
 		ruhe?: { von: number; bis: number } | null;
 	};
-	if (!e.endpunkt) error(400, 'Kein Endpunkt angegeben.');
+	if (typeof e.endpunkt !== 'string' || !e.endpunkt) error(400, 'Kein Endpunkt angegeben.');
 	const setzen: { umfang?: string; entwarnungen?: boolean; ruheVon?: number | null; ruheBis?: number | null; ruheVerpasst?: number } = {};
 	const stunde = (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 23;
 	if (e.ruhe === null) Object.assign(setzen, { ruheVon: null, ruheBis: null, ruheVerpasst: 0 });

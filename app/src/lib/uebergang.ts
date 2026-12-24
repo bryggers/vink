@@ -50,7 +50,7 @@ export function uebergang(nav: OnNavigate) {
 	ua_zeigt = undefined;
 
 	const doc = document as Document & {
-		startViewTransition?: (f: () => Promise<void>) => { finished: Promise<void> };
+		startViewTransition?: (f: () => Promise<void>) => { ready: Promise<void>; finished: Promise<void> };
 	};
 	if (!doc.startViewTransition) return;
 	if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -74,6 +74,8 @@ export function uebergang(nav: OnNavigate) {
 			bereit();
 			await nav.complete;
 		});
-		t.finished.finally(() => delete document.documentElement.dataset.richtung);
+		// Schnell weitergetippt oder der Server antwortet nicht: Dann bricht der Übergang ab. Das ist kein Fehler.
+		t.ready.catch(() => undefined);
+		void t.finished.catch(() => undefined).then(() => delete document.documentElement.dataset.richtung);
 	});
 }

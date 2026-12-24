@@ -143,7 +143,7 @@ export function pruefen(p: { anlass: string; ab: Date; bis: Date; umfang: Umfang
 /** Passt ein Satz Abgleicher auf diese Labels? Wie in Alertmanager: fehlendes Label = leer, Regex ganz. */
 export function passt(abgleicher: Abgleicher[], labels: Record<string, string>): boolean {
 	return abgleicher.every((a) => {
-		const wert = labels[a.name] ?? '';
+		const wert = Object.hasOwn(labels, a.name) ? labels[a.name] : '';
 		let treffer: boolean;
 		if (a.isRegex) {
 			try {

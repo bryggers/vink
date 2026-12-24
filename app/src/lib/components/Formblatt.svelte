@@ -146,7 +146,7 @@
 			onpointerdown={zug_beginnt}
 			onpointermove={zug_bewegt}
 			onpointerup={zug_endet}
-			onpointercancel={zug_endet}
+			onpointercancel={() => ((start_y = null), (zug = 0))}
 		>
 			<span class="griff" aria-hidden="true"></span>
 			<div class="links">{#if links}{@render links()}{/if}</div>

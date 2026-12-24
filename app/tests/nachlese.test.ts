@@ -67,7 +67,7 @@ describe('Links von Entfernten', () => {
 		const [anna, ben] = [await person('anna'), await person('ben')];
 		const e = await einladung_anlegen(ben.id);
 		await person_entfernen(ben.id, anna.id);
-		await person_zurueckholen(ben.id);
+		await person_zurueckholen(ben.id, anna.id);
 		expect((await einladung_lesen(e.token)).stand).toBe('unbekannt');
 		expect(await db.select().from(einladung)).toHaveLength(0);
 	});

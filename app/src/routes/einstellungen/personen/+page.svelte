@@ -16,6 +16,7 @@
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import { aktion } from '#lib/aktion';
+	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 	import { tag_name, zeitpunkt } from '#lib/zeit';
 
@@ -28,7 +29,11 @@
 	let entfernen = $state<Person | null>(null);
 	let zurueckziehen = $state<{ id: string } | null>(null);
 
-	async function senden<T>(was: string, felder: Record<string, string> = {}): Promise<T | null> {
+	/** Doppelt getippt, entstünde eine zweite Einladung, deren Link niemand kennt. */
+	const je_sache = einmal();
+	const senden = <T,>(was: string, felder: Record<string, string> = {}) => je_sache(`${was} ${felder.id ?? ''}`, () => abschicken<T>(was, felder));
+
+	async function abschicken<T>(was: string, felder: Record<string, string>): Promise<T | null> {
 		const r = await aktion<T>(`/einstellungen/personen?/${was}`, felder);
 		if (!r.ok) {
 			hinweis_zeigen({ text: r.fehler });

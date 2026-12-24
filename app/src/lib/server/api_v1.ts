@@ -7,6 +7,7 @@ import { ueberschrift, zeile } from '#lib/alarm';
 import { absender_kennung } from './api_schluessel';
 import type { Alarm } from './db/schema';
 import { EingabeFehler } from './fehler';
+import { speicherbar } from './text';
 
 /** Wickelt einen Handler ein: Ergebnis als JSON, EingabeFehler mit seinem Status. */
 export const antworten =
@@ -48,7 +49,7 @@ export async function objekt(request: Request): Promise<Record<string, unknown>>
 export function text_feld(wert: unknown, name: string, max = 300): string | null {
 	if (wert === undefined || wert === null) return null;
 	if (typeof wert !== 'string') throw new EingabeFehler(`„${name}“ bitte als Text.`);
-	return wert.trim().slice(0, max) || null;
+	return speicherbar(wert.trim().slice(0, max)) || null;
 }
 
 export function ja_nein(wert: unknown, name: string): boolean | null {

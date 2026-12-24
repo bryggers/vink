@@ -2,6 +2,48 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.5 (2026-12-24)
+
+Ein Durchgang gegen Fehler, mit nachgebauten Störungen und Proben im Browser.
+Neue Funktionen gibt es keine.
+
+**Alarme, die nicht ankamen**
+
+- Riss die Verbindung zum Push-Dienst mitten in seiner Antwort ab, wartete Vink für immer, und bis zum Neustart kam kein weiterer Alarm. Jetzt gilt er nach acht Sekunden als verstummt.
+- Waren Push-Dienst und Ersatzweg zugleich nicht zu erreichen, galt der Alarm trotzdem als gemeldet. Jetzt holt Vink ihn nach. Ein verbundener Alertmanager bekommt dafür 503 und versucht es von selbst noch einmal.
+- Ein sehr langer Alarmtext überschritt die Grenze des Push-Dienstes und kam nirgends an. Vink kürzt ihn jetzt.
+- Bei 429, 5xx oder einem Abriss versucht Vink es gleich noch einmal. Antwortet ein Ziel gar nicht, hält es die übrigen Alarme weniger lange auf.
+- Ein vertippter VAPID-Kontakt oder ein Nullzeichen in einem Label ließ jeden Alarm scheitern.
+
+**Falsche Entwarnungen**
+
+- Nach einem Neustart von Alertmanager ist seine Liste erst leer. Vink meldete dann „behoben“ für alles, was noch brannte. Jetzt wartet es, bis Alertmanager zehn Minuten läuft.
+- Kamen Webhook und Abgleich zugleich, konnte Behobenes wieder aufleben oder Neues verschwinden.
+- Nannte Grafana bei der Entwarnung einen anderen Beginn, feuerte der Alarm für immer weiter.
+- Dienten Schlüssel für Grafana und eigene Apps zugleich, entwarnte die App die Alarme von Grafana.
+- Meldeten zwei Quellen einen Alarm mit demselben Namen, ersetzte die Entwarnung der einen auf dem Handy den Alarm der anderen.
+
+**Stumm und laut**
+
+- „Nur kritische, mit Entwarnung“ bekam nie eine Entwarnung.
+- „Bis morgen, 8 Uhr“ galt am Abend vor der Sommerzeit einen Tag zu lang.
+- Eine Wartung „außer Kritischem“ verschluckte `CRITICAL`, wenn sonst alle `critical` schreiben.
+- Ein abgebrochener Wisch schaltete einen Alarm stumm, zweimal Tippen legte zwei Schaltungen an.
+
+**In der App**
+
+- „Alles ruhig“ blieb stehen, wenn Vink neu gestartet war, das VPN fehlte oder iOS die App eingefroren hatte. Jetzt verbindet sich die Seite selbst wieder, und solange das nicht geht, steht es da.
+- Nach der Anmeldung mit Passwort kam bis zum nächsten Laden nichts live an.
+- Mitteilungen stehen nur dann auf „an“, wenn Vink das Gerät wirklich kennt.
+- Fehlt das Netz, bleibt die Seite stehen, statt der Fehlerseite zu weichen. Kommt das Abmelden nicht an, bleibt alles, wie es war.
+- Eine erst geplante Wartung steht am Alarm nicht mehr als „stumm“.
+
+Dazu Schutz-Kopfzeilen auf jeder Antwort, und Einladungen und Links werden geprüft, bevor das teure Verschlüsseln des Passworts beginnt.
+
+**Beim Update:** Meldet eine Regel gescheiterte Zustellungen von Alertmanager
+(`alertmanager_notifications_failed_total`), schlägt sie jetzt auch an, wenn
+Vink niemanden erreicht hat.
+
 ## 0.3.4 (2026-12-23)
 
 - Auf „Aktiv“ und „Stumm“ gleitet alles weich nach, wenn ein Alarm behoben, stummgeschaltet oder aufgehoben wird. Bisher sprangen die Gruppen darunter, und eine ganze Gruppe verschwand schlagartig.

@@ -39,6 +39,8 @@ export async function ist_leer(): Promise<boolean> {
 	return (await anzahl(db)) === 0;
 }
 
+const EINGERICHTET = 'Vink ist schon eingerichtet. Bitte anmelden.';
+
 export type NeuesKonto = { anzeigename: string; benutzername: string; passwort: string };
 
 function konto_pruefen(k: NeuesKonto): NeuesKonto {
@@ -82,10 +84,12 @@ async function lokal_einfuegen(tx: Tx, k: NeuesKonto, hash: string): Promise<Ben
 export async function erstes_konto_anlegen(eingabe: NeuesKonto): Promise<Benutzer> {
 	if (!anmeldung_konfig().lokal) throw new KontoFehler('Lokale Konten sind ausgeschaltet (LOKALE_KONTEN).');
 	const k = konto_pruefen(eingabe);
+	// Vor dem Rechnen: Sonst hielte diese Seite den Server beschäftigt, auch wenn sie längst nicht mehr gilt.
+	if (!(await ist_leer())) throw new KontoFehler(EINGERICHTET);
 	const hash = await passwort_hashen(k.passwort);
 	return db.transaction(async (tx) => {
 		await sperren(tx);
-		if ((await anzahl(tx)) > 0) throw new KontoFehler('Vink ist schon eingerichtet. Bitte anmelden.');
+		if ((await anzahl(tx)) > 0) throw new KontoFehler(EINGERICHTET);
 		return lokal_einfuegen(tx, k, hash);
 	});
 }

@@ -26,13 +26,17 @@ export const load: PageServerLoad = async ({ depends }) => {
 	 * (vmalert), darf die Regel inzwischen weg sein; ohne Gruppe weiß
 	 * niemand, ob es je eine gab, dann zählt nur, was es noch gibt.
 	 */
-	const lautest = oft
-		.map((l) => {
-			const r = regel_finden(werk.regeln, { name: l.name, labels: l.gruppe ? { alertgroup: l.gruppe } : {} });
-			return { name: l.name, gruppe: r?.gruppe ?? l.gruppe, titel: r?.titel ?? l.name, n: l.n, gibt_es: r !== null };
-		})
-		.filter((l): l is typeof l & { gruppe: string } => l.gruppe !== null)
-		.slice(0, LAUTESTE);
+	const je_regel = new Map<string, { name: string; gruppe: string; titel: string; n: number; gibt_es: boolean }>();
+	for (const { name, gruppe: am_alarm, n } of oft) {
+		const r = regel_finden(werk.regeln, { name, labels: am_alarm ? { alertgroup: am_alarm } : {} });
+		const gruppe = r?.gruppe ?? am_alarm;
+		if (gruppe === null) continue;
+		// Kam er mal mit und mal ohne Gruppe, etwa aus zwei Quellen, ist es trotzdem eine Regel. Zweimal dieselbe bräche die Seite ab.
+		const da = je_regel.get(`${gruppe}/${name}`);
+		if (da) da.n += n;
+		else je_regel.set(`${gruppe}/${name}`, { name, gruppe, titel: r?.titel ?? name, n, gibt_es: r !== null });
+	}
+	const lautest = [...je_regel.values()].sort((a, b) => b.n - a.n).slice(0, LAUTESTE);
 	return {
 		stand: 'da' as const,
 		regeln: sortieren(liste),

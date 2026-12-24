@@ -9,7 +9,8 @@ import { eingang_lesen } from '#lib/server/text';
  * „Webhook“). Den Schlüssel prüft hooks.server.ts.
  *
  * Antwortet erst, wenn eingetragen und gemeldet ist. Scheitert etwas,
- * kommt 500, und Alertmanager versucht es noch einmal.
+ * kommt 500, war niemand zu erreichen 503, und Alertmanager versucht es noch
+ * einmal. Außer Vink versucht es selbst (eingang.ts, `selbst`).
  */
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const roh = await request.text();
@@ -22,7 +23,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const eingang = eingang_lesen(koerper);
 	if (!eingang) return json({ fehler: 'Kein Webhook im Format von Alertmanager.' }, { status: 400 });
 	try {
-		return json(await webhook_annehmen(eingang, roh, absender_kennung(locals.schluessel!.id)));
+		const { gescheitert, selbst, ...r } = await webhook_annehmen(eingang, roh, absender_kennung(locals.schluessel!.id), request.signal);
+		return gescheitert && !selbst ? json({ fehler: 'Eingetragen, aber gerade ist niemand zu erreichen.', ...r }, { status: 503 }) : json(r);
 	} catch (fehler) {
 		console.error('[eingang] gescheitert:', fehler);
 		return json({ fehler: 'Eingang nicht verarbeitet.' }, { status: 500 });

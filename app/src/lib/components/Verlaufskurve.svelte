@@ -9,9 +9,12 @@
 	 * allein (Schwelle beschriftet, Tönung zusätzlich durch die senkrechte
 	 * Linie am Beginn).
 	 */
+	import { untrack } from 'svelte';
+	import { TZ } from '$app/env/public';
 	import { wert_text } from '#lib/ausdruck';
 	import { BEREICHE_ZEIT, ZEITBEREICHE, type Kurve, type Zeitbereich } from '#lib/kurve';
 	import { tick } from '#lib/haptik';
+	import { keine_verbindung } from '#lib/netz';
 	import { uhrzeit, tag_schluessel } from '#lib/zeit';
 
 	let {
@@ -34,26 +37,45 @@
 	let laedt = $state(false);
 	let leer = $state(false);
 	$effect.pre(() => {
-		k = anfang;
-		bereich = anfang.bereich;
+		const neu = anfang;
+		untrack(() => {
+			if (!k || bereich === neu.bereich) {
+				k = neu;
+				bereich = neu.bereich;
+				leer = false;
+			}
+			// Nachgeladen, während ein anderer Zeitraum gewählt ist: Der bleibt gewählt.
+			else void holen(bereich);
+		});
 	});
+
+	/** Die Kurve für einen Zeitraum. `false`, wenn der Server nicht antwortete; dann bleibt stehen, was da ist. */
+	async function holen(b: Zeitbereich): Promise<boolean> {
+		try {
+			const antwort = await fetch(`/alarm/${id}/kurve?bereich=${b}`);
+			if (!antwort.ok) return false;
+			const neu = (await antwort.json()) as Kurve | null;
+			if (bereich !== b) return true;
+			leer = neu === null;
+			if (neu) k = neu;
+			return true;
+		} catch {
+			return false;
+		}
+	}
 
 	async function waehlen(b: Zeitbereich) {
 		if (b === bereich || laedt) return;
 		tick();
+		const vorher = bereich;
 		bereich = b;
 		laedt = true;
-		try {
-			const antwort = await fetch(`/alarm/${id}/kurve?bereich=${b}`);
-			const neu = antwort.ok ? ((await antwort.json()) as Kurve | null) : null;
-			if (bereich !== b) return;
-			leer = neu === null;
-			if (neu) k = neu;
-		} catch {
-			leer = true;
-		} finally {
-			laedt = false;
+		if (!(await holen(b))) {
+			// „Keine Werte“ wäre gelogen: Niemand hat geantwortet.
+			bereich = vorher;
+			keine_verbindung();
 		}
+		laedt = false;
 	}
 
 	let breite = $state(340);
@@ -135,8 +157,10 @@
 
 	const gitter = $derived([0, 0.5, 1].map((f) => skala.min + f * (skala.max - skala.min)));
 
-	const wt_fmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short' });
-	const tag_fmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: 'numeric' });
+	// Dieselbe Zone wie lib/zeit.ts, sonst passt der Wochentag nicht zur Uhrzeit daneben.
+	const ZONE = TZ || 'Europe/Berlin';
+	const wt_fmt = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, weekday: 'short' });
+	const tag_fmt = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, day: 'numeric' });
 	/** „Fr“ statt „Fr.“, damit „Fr 12.“ nicht zwei Punkte hat. */
 	const wt = (d: Date) => wt_fmt.format(d).replace('.', '');
 	function achse(t: number, letzte: boolean): string {

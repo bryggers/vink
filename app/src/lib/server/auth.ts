@@ -144,7 +144,8 @@ export function ansprueche_lesen(a: Record<string, unknown>) {
 		email: typeof a.email === 'string' && a.email ? a.email : null,
 		/** Nur ein ausdrückliches `false` zählt als unbestätigt. */
 		email_bestaetigt: a.email_verified !== false,
-		gruppen: Array.isArray(a.groups) ? a.groups.map(String) : [],
+		// Eine einzelne Gruppe schicken manche Anbieter als Text statt als Liste.
+		gruppen: Array.isArray(a.groups) ? a.groups.map(String) : typeof a.groups === 'string' ? [a.groups] : [],
 		bild_url: bild_aus_anspruch(a.picture)
 	};
 }

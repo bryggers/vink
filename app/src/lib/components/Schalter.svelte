@@ -3,13 +3,20 @@
 	 * Schalter-Zeile wie in den iOS-Einstellungen, als echte Checkbox mit
 	 * `role="switch"` – VoiceOver sagt "Schalter, an". toggles.md: das
 	 * Systemgruen, Lage des Knopfs als zweiter Traeger neben der Farbe.
+	 * Antwortet `onchange` am Ende mit `false`, hat es nicht geklappt, und er
+	 * springt zurueck. Sonst stuende er auf „an“, obwohl nichts an ist.
 	 */
 	let {
 		text,
 		checked = $bindable(false),
 		disabled = false,
 		onchange
-	}: { text: string; checked?: boolean; disabled?: boolean; onchange?: (an: boolean) => void } = $props();
+	}: { text: string; checked?: boolean; disabled?: boolean; onchange?: (an: boolean) => unknown } = $props();
+
+	async function geaendert() {
+		const an = checked;
+		if ((await onchange?.(an)) === false) checked = !an;
+	}
 </script>
 
 <label class="zeile" class:gesperrt={disabled}>
@@ -17,7 +24,7 @@
 	<!-- `switch` (Safari 17.4+): der Systemschalter, der auf dem iPhone von
 	     selbst haptisch rückmeldet (playing-haptics.md). Als Spread, weil die
 	     Typen das Attribut noch nicht kennen. -->
-	<input type="checkbox" role="switch" {...{ switch: true }} bind:checked {disabled} onchange={() => onchange?.(checked)} />
+	<input type="checkbox" role="switch" {...{ switch: true }} bind:checked {disabled} onchange={() => void geaendert()} />
 </label>
 
 <style>

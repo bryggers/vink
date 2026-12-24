@@ -19,6 +19,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from './db';
 import { benutzer, einladung, passwortLink, pushAnmeldung, sitzung, type Benutzer } from './db/schema';
+import { anmeldung_konfig } from './anmeldung_konfig';
 import { sitzung_beenden_hash } from './auth';
 import { urheber_dabei } from './einladung';
 import { sitzungen_verstummen } from './live';
@@ -44,23 +45,33 @@ async function person(id: string): Promise<Benutzer> {
 /* Entfernen und zurückholen                                           */
 /* ------------------------------------------------------------------ */
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Sperrt beide Zeilen, immer in derselben Reihenfolge, und sieht nach, ob
+ * `von` noch dazugehört: Bei zwei Personen, die sich im selben Moment
+ * gegenseitig entfernen, wartet eine und sieht dann, dass sie es nicht mehr
+ * tut. Kommt in jeder Transaktion zuerst, vor den Links der Person: Sonst
+ * wartet einer auf den anderen.
+ */
+async function beide_sperren(tx: Tx, id: string, von: string): Promise<Benutzer> {
+	const beide = await tx.select().from(benutzer).where(inArray(benutzer.id, [id, von])).orderBy(asc(benutzer.id)).for('update');
+	const b = beide.find((x) => x.id === id);
+	if (!b) throw new PersonFehler('Diese Person gibt es nicht.', 404);
+	if (beide.find((x) => x.id === von)?.entferntAm !== null) throw new PersonFehler('Du gehörst selbst nicht mehr dazu.');
+	return b;
+}
+
 /**
  * Entfernt `id`. Sich selbst entfernt man nicht (sonst stünde man
  * womöglich allein ausgesperrt da), und wer selbst schon entfernt ist,
  * entfernt niemanden mehr. So bleibt immer mindestens eine Person übrig.
- *
- * Dafür sind beide Zeilen gesperrt, immer in derselben Reihenfolge: Bei
- * zwei Personen, die sich im selben Moment gegenseitig entfernen, wartet
- * eine und sieht dann, dass sie nicht mehr dazugehört.
  */
 export async function person_entfernen(id: string, von: string, jetzt = new Date()): Promise<Benutzer> {
 	if (id === von) throw new PersonFehler('Sich selbst kann man nicht entfernen.');
 	const { b, sitzungen } = await db.transaction(async (tx) => {
-		const beide = await tx.select().from(benutzer).where(inArray(benutzer.id, [id, von])).orderBy(asc(benutzer.id)).for('update');
-		const b = beide.find((x) => x.id === id);
-		if (!b) throw new PersonFehler('Diese Person gibt es nicht.', 404);
+		const b = await beide_sperren(tx, id, von);
 		if (b.entferntAm) return { b, sitzungen: null };
-		if (beide.find((x) => x.id === von)?.entferntAm !== null) throw new PersonFehler('Du gehörst selbst nicht mehr dazu.');
 
 		await tx.update(benutzer).set({ entferntAm: jetzt }).where(eq(benutzer.id, id));
 		await tx.delete(pushAnmeldung).where(eq(pushAnmeldung.benutzerId, id));
@@ -78,10 +89,13 @@ export async function person_entfernen(id: string, von: string, jetzt = new Date
 	return { ...b, entferntAm: jetzt };
 }
 
-export async function person_zurueckholen(id: string): Promise<Benutzer> {
-	const b = await person(id);
+export async function person_zurueckholen(id: string, von: string): Promise<Benutzer> {
+	const b = await db.transaction(async (tx) => {
+		const b = await beide_sperren(tx, id, von);
+		if (b.entferntAm) await tx.update(benutzer).set({ entferntAm: null }).where(eq(benutzer.id, id));
+		return b;
+	});
 	if (!b.entferntAm) return b;
-	await db.update(benutzer).set({ entferntAm: null }).where(eq(benutzer.id, id));
 	console.log(`[personen] ${b.benutzername} zurückgeholt.`);
 	return { ...b, entferntAm: null };
 }
@@ -107,6 +121,8 @@ export async function passwort_link_anlegen(fuer: string, von: string, jetzt = n
 	const token = randomBytes(24).toString('base64url');
 	const bis = new Date(jetzt.getTime() + PASSWORT_LINK_STUNDEN * 60 * 60 * 1000);
 	await db.transaction(async (tx) => {
+		// Beide Zeilen braucht auch der neue Link. Ob `von` noch dazugehört, prüft er beim Öffnen.
+		await tx.select({ id: benutzer.id }).from(benutzer).where(inArray(benutzer.id, [fuer, von])).orderBy(asc(benutzer.id)).for('update');
 		await tx.delete(passwortLink).where(eq(passwortLink.benutzerId, fuer));
 		await tx
 			.insert(passwortLink)
@@ -143,7 +159,8 @@ export async function passwort_link_lesen(token: string): Promise<{
 		.innerJoin(benutzer, eq(passwortLink.benutzerId, benutzer.id))
 		.where(and(eq(passwortLink.tokenHash, hash(token)), urheber_dabei(passwortLink.angelegtVon)))
 		.limit(1);
-	if (!l || l.entfernt || !l.lokal) return { stand: 'unbekannt' };
+	// Ein Link meldet danach an: Sind lokale Konten inzwischen aus, gilt er nicht mehr.
+	if (!l || l.entfernt || !l.lokal || !anmeldung_konfig().lokal) return { stand: 'unbekannt' };
 	if (l.link.eingeloestAm) return { stand: 'benutzt' };
 	if (l.link.laeuftAbAm.getTime() <= Date.now()) return { stand: 'abgelaufen' };
 	return {
@@ -164,10 +181,14 @@ export async function passwort_neu_setzen(token: string, passwort: string): Prom
 	if (!MUSTER.test(token)) throw new PersonFehler(LINK_TEXTE.unbekannt, 404);
 	const mangel = passwort_mangel(passwort);
 	if (mangel) throw new PersonFehler(mangel);
+	// Vor dem Rechnen: Sonst hielten erfundene Links den Server beschäftigt.
+	const { stand } = await passwort_link_lesen(token);
+	if (stand !== 'gueltig') throw new PersonFehler(LINK_TEXTE[stand], stand === 'unbekannt' ? 404 : 400);
 	const neu = await passwort_hashen(passwort);
 
 	let weg: { id: string }[] = [];
 	const b = await db.transaction(async (tx) => {
+		await tx.select({ id: benutzer.id }).from(benutzer).where(inArray(benutzer.id, tx.select({ id: passwortLink.benutzerId }).from(passwortLink).where(eq(passwortLink.tokenHash, hash(token))))).for('update');
 		const [l] = await tx
 			.update(passwortLink)
 			.set({ eingeloestAm: new Date() })

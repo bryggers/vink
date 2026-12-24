@@ -1,0 +1,58 @@
+/** Was die Alarmseite und „Regeln“ zu sehen bekommen (`load` der Seiten). */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '#lib/server/db';
+import { alarm, stummschaltung } from '#lib/server/db/schema';
+import { load as alarm_laden } from '../src/routes/alarm/[id]/+page.server';
+import { load as regeln_laden } from '../src/routes/regeln/+page.server';
+import { rules_antwort } from '../werkzeuge/probewelt/regeln.mjs';
+import { fangen, gegenstelle, leeren, verbinden } from './hilfe';
+
+const in_h = (h: number) => new Date(Date.now() + h * 3_600_000);
+let nr = 0;
+const feuern = async (name: string, labels: Record<string, string> = {}, ende: Date | null = null) =>
+	(
+		await db
+			.insert(alarm)
+			.values({ fingerabdruck: `f${++nr}`, name, schwere: 'warning', absender: 'probe', labels: { alertname: name, ...labels }, annotationen: {}, beginn: in_h(-nr / 60), ende, zustand: ende ? 'behoben' : 'feuert' })
+			.returning()
+	)[0].id;
+const ereignis = (params: object = {}) => ({ params, depends: () => {}, url: new URL('https://vink.example.org/'), locals: {} }) as never;
+
+beforeEach(async () => {
+	await leeren();
+	vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('Die Alarmseite', () => {
+	const laden = (id: number | string) => fangen(() => alarm_laden(ereignis({ id: String(id) })) as Promise<{ stumm: { kommentar: string }[] | null }>);
+
+	it('nennt nur, was gerade stummschaltet, keine erst geplante Wartung und nichts Abgelaufenes', async () => {
+		const id = await feuern('PlatteVoll', { host: 'nas' });
+		const abgleicher = [{ name: 'host', value: 'nas', isRegex: false, isEqual: true }];
+		await db.insert(stummschaltung).values([
+			{ abgleicher, beginn: in_h(-1), ende: in_h(1), von: 'anna', kommentar: 'jetzt' },
+			{ abgleicher, beginn: in_h(24), ende: in_h(26), von: 'anna', kommentar: 'morgen' },
+			{ abgleicher, beginn: in_h(-9), ende: in_h(-8), von: 'anna', kommentar: 'vorbei' }
+		]);
+		expect((await laden(id)).wert?.stumm?.map((s) => s.kommentar)).toEqual(['jetzt']);
+	});
+
+	it.each(['abc', '0', '-1', '1.5', '999999999999', '99999'])('gibt es nicht: %s', async (id) => {
+		expect((await laden(id)).wurf).toMatchObject({ status: 404 });
+	});
+});
+
+describe('„Am lautesten“ unter Regeln', () => {
+	it('zählt eine Regel zusammen, deren Alarme mal mit und mal ohne Gruppe kamen, und kürzt erst danach', async () => {
+		const g = await gegenstelle(() => ({ json: rules_antwort('vmalert', {}) }));
+		await verbinden('regeln', g.url);
+		for (let i = 0; i < 3; i++) await feuern('LastHoch', { alertgroup: 'server' }, in_h(-0.001));
+		for (let i = 0; i < 4; i++) await feuern('LastHoch', {}, in_h(-0.001));
+		for (const name of ['A', 'B', 'C', 'D', 'E']) for (let i = 0; i < 5; i++) await feuern(name, { alertgroup: 'alt' }, in_h(-0.001));
+		const { lautest } = (await regeln_laden(ereignis())) as { lautest: { name: string; gruppe: string; n: number; gibt_es: boolean }[] };
+		expect(lautest.map((l) => `${l.name} ${l.n}`)).toEqual(['LastHoch 7', 'A 5', 'B 5', 'C 5', 'D 5']);
+		expect(lautest[0]).toMatchObject({ gruppe: 'server', gibt_es: true });
+		await g.zu();
+	});
+});

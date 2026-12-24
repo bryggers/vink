@@ -4,6 +4,7 @@ import type { Bereich } from '#lib/bereiche';
 import { db } from './db';
 import { bereich } from './db/schema';
 import { EingabeFehler } from './fehler';
+import { speicherbar } from './text';
 
 export async function eigene_bereiche(): Promise<Bereich[]> {
 	const zeilen = await db.select().from(bereich).orderBy(asc(bereich.rang), asc(bereich.id));
@@ -18,10 +19,10 @@ export async function eigene_bereiche(): Promise<Bereich[]> {
 export type BereichEingabe = { name: string; gruppen: string[]; label: { name: string; wert: string } | null };
 
 function pruefen(e: BereichEingabe): BereichEingabe {
-	const name = e.name.replace(/\s+/g, ' ').trim();
+	const name = speicherbar(e.name).replace(/\s+/g, ' ').trim();
 	if (!name || name.length > 40) throw new EingabeFehler('Bitte einen Namen mit höchstens 40 Zeichen angeben.');
-	const gruppen = [...new Set(e.gruppen.map((g) => g.trim()).filter(Boolean))];
-	const label = e.label && (e.label.name.trim() || e.label.wert.trim()) ? { name: e.label.name.trim(), wert: e.label.wert.trim() } : null;
+	const gruppen = [...new Set(e.gruppen.map((g) => speicherbar(g).trim()).filter(Boolean))];
+	const label = e.label && (e.label.name.trim() || e.label.wert.trim()) ? { name: e.label.name.trim(), wert: speicherbar(e.label.wert).trim() } : null;
 	if (label && (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(label.name) || !label.wert)) {
 		throw new EingabeFehler('Ein Label braucht einen Namen (Buchstaben, Ziffern, Unterstrich) und einen Wert.');
 	}
@@ -38,9 +39,18 @@ async function anderswo_entfernen(gruppen: string[], ausser: number) {
 	}
 }
 
-/** Ohne `id` neu, sonst geändert. Gibt die Kennung zurück. */
-export async function bereich_sichern(id: number | null, eingabe: BereichEingabe): Promise<number> {
+let zuletzt: Promise<unknown> = Promise.resolve();
+/** Ohne `id` neu, sonst geändert. Gibt die Kennung zurück. Eins nach dem anderen, damit von zwei Tipps auf „Sichern“ kein leerer Zwilling bleibt. */
+export function bereich_sichern(id: number | null, eingabe: BereichEingabe): Promise<number> {
+	const dran = zuletzt.then(() => sichern(id, eingabe));
+	zuletzt = dran.catch(() => undefined);
+	return dran;
+}
+
+async function sichern(id: number | null, eingabe: BereichEingabe): Promise<number> {
 	const e = pruefen(eingabe);
+	const zwilling = id === null && (await eigene_bereiche()).find((b) => b.name === e.name && b.gruppen.join('\n') === e.gruppen.join('\n') && b.label?.name === e.label?.name && b.label?.wert === e.label?.wert);
+	if (zwilling) return Number(zwilling.schluessel);
 	const werte = { name: e.name, gruppen: e.gruppen, labelName: e.label?.name ?? null, labelWert: e.label?.wert ?? null };
 	let kennung: number;
 	if (id === null) {

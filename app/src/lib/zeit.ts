@@ -37,11 +37,15 @@ export function tag_schluessel(d: Date | string): string {
 	return schluessel.format(als_datum(d));
 }
 
+/** So viele Kalendertage nach `tag` (JJJJ-MM-TT). Nicht mal 24 Stunden: Zweimal im Jahr hat ein Tag 23 oder 25. */
+const tage_weiter = (tag: string, n: number) => new Date(Date.parse(`${tag}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+
 /** „Heute“, „Gestern“ oder „Mo., 15. Dez.“ */
 export function tag_name(d: Date | string, jetzt = new Date()): string {
 	const k = tag_schluessel(d);
-	if (k === tag_schluessel(jetzt)) return 'Heute';
-	if (k === tag_schluessel(new Date(jetzt.getTime() - 86400000))) return 'Gestern';
+	const heute = tag_schluessel(jetzt);
+	if (k === heute) return 'Heute';
+	if (k === tage_weiter(heute, -1)) return 'Gestern';
 	return tag_kurz.format(als_datum(d));
 }
 
@@ -121,8 +125,9 @@ function wanduhr(tag: string, stunde: number): Date {
 
 /** Nächster Zeitpunkt „Stunde:00“, frühestens in einer Stunde (für „Bis morgen früh“). */
 export function naechste_stunde(stunde: number, jetzt = new Date()): Date {
+	const heute = tag_schluessel(jetzt);
 	for (let tage = 0; tage <= 2; tage++) {
-		const d = wanduhr(tag_schluessel(new Date(jetzt.getTime() + tage * 86400000)), stunde);
+		const d = wanduhr(tage_weiter(heute, tage), stunde);
 		if (d.getTime() > jetzt.getTime() + 3600_000) return d;
 	}
 	return new Date(jetzt.getTime() + 12 * 3600_000);

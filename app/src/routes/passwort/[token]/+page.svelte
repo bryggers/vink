@@ -4,6 +4,7 @@
 	 * Das versteckte Feld mit dem Benutzernamen ist für Passwortmanager:
 	 * So speichert der Schlüsselbund das neue Passwort beim richtigen Konto.
 	 */
+	import { TZ } from '$app/env/public';
 	import { enhance } from '$app/forms';
 	import { am_netz, keine_verbindung } from '#lib/netz';
 	import Anmeldeseite from '#lib/components/Anmeldeseite.svelte';
@@ -13,7 +14,8 @@
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	let sendet = $state(false);
 
-	const zeit = new Intl.DateTimeFormat('de-DE', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+	// Dieselbe Zone wie lib/zeit.ts: Server und Browser sollen dasselbe schreiben.
+	const zeit = new Intl.DateTimeFormat('de-DE', { timeZone: TZ || 'Europe/Berlin', weekday: 'long', hour: '2-digit', minute: '2-digit' });
 	const text = $derived(
 		data.person && data.bis
 			? `${data.von ? `${data.von} hat diesen Link erzeugt. ` : ''}Er gilt einmal und bis ${zeit.format(new Date(data.bis))} Uhr. Danach bist du auf allen anderen Geräten abgemeldet.`
@@ -35,9 +37,9 @@
 			use:enhance={() => {
 				sendet = true;
 				return async ({ result, update }) => {
+					if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Passwort', 'ist noch nicht gesetzt');
+					else await update({ reset: false });
 					sendet = false;
-					if (result.type === 'error' && am_netz(result.error)) return keine_verbindung('das Passwort', 'ist noch nicht gesetzt');
-					await update({ reset: false });
 				};
 			}}
 		>

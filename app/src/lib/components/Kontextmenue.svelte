@@ -233,6 +233,7 @@
 	}
 
 	.titel {
+		overflow-wrap: anywhere;
 		font-size: var(--fussnote);
 		color: var(--text-zweit);
 		padding: var(--raum-2) var(--raum-4) var(--raum-1);

@@ -66,8 +66,8 @@ export const actions: Actions = {
 		return { entfernt: b.anzeigename };
 	}),
 
-	zurueckholen: async ({ request, locals }) => personen_aktion(request, locals, async (id) => {
-		const b = await person_zurueckholen(id);
+	zurueckholen: async ({ request, locals }) => personen_aktion(request, locals, async (id, ich) => {
+		const b = await person_zurueckholen(id, ich);
 		return { zurueckgeholt: b.anzeigename };
 	}),
 

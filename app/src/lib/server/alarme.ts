@@ -7,16 +7,16 @@
  * neue Zeile.
  */
 import { createHash } from 'node:crypto';
-import { and, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { TZ } from '$app/env/public';
 import { IGNORIEREN } from '$app/env/private';
 import { normale_schwere } from '#lib/schwere';
-import { aktive_alarme, am_verbunden } from './alertmanager';
+import { aktive_alarme, am_gestartet, am_verbunden } from './alertmanager';
 import { db } from './db';
 import { alarm, meldung, stummschaltung, type Alarm } from './db/schema';
 import { melden } from './live';
-import { laufende, stumm_durch } from './stummschaltungen';
-import { texte, type AmAlarm } from './text';
+import { laufende_oder_gemerkte, stumm_durch, type Stummschaltung } from './stummschaltungen';
+import { speicherbar, texte, type AmAlarm } from './text';
 
 /** Absender von allem, was über Alertmanager kommt. */
 export const ALERTMANAGER = 'alertmanager';
@@ -27,17 +27,13 @@ const iso = (d: Date) => d.toISOString();
 /** Hilfsalarme, die nie jemanden stören sollen (Variable IGNORIEREN). */
 export const ignoriert = (name: string | undefined) => name !== undefined && (IGNORIEREN ?? []).includes(name);
 
-/** Beim Feuern steht `endsAt` in der Zukunft oder auf dem Nulljahr. */
-function ende_lesen(a: { status: string; endsAt: string }): Date | null {
-	if (a.status !== 'resolved') return null;
-	const d = new Date(a.endsAt);
-	return Number.isNaN(d.getTime()) || d.getFullYear() < 2000 ? new Date() : d;
-}
+/** Uhren gehen nicht überall gleich. Was weiter in der Zukunft liegt, ist kein Beginn. */
+const VORAUS_MS = 3600_000;
 
-/** Beginn; fehlt er oder ist er Unsinn, gilt jetzt. */
-function beginn_lesen(s: string): Date {
+/** Ein Zeitpunkt aus einer Meldung. `null`, wenn er fehlt oder keiner sein kann: das Nulljahr, 2099, „gestern“. */
+function zeitpunkt(s: string, jetzt: Date): Date | null {
 	const d = new Date(s);
-	return Number.isNaN(d.getTime()) || d.getFullYear() < 2000 ? new Date() : d;
+	return Number.isNaN(d.getTime()) || d.getFullYear() < 2000 || d.getTime() > jetzt.getTime() + VORAUS_MS ? null : d;
 }
 
 /**
@@ -51,54 +47,87 @@ export function fingerabdruck_bilden(absender: string, labels: Record<string, st
 	return `${absender}:${h.digest('hex').slice(0, 16)}`;
 }
 
-/** Trägt einen Alarm ein oder frischt ihn auf. Gibt seine Kennung zurück. */
-export async function eintragen(a: AmAlarm, absender = ALERTMANAGER): Promise<number> {
-	const beginn = beginn_lesen(a.startsAt);
-	const zustand = a.status === 'resolved' ? 'behoben' : 'feuert';
-	const ende = ende_lesen(a);
-	const fingerabdruck = a.fingerprint
-		? absender === ALERTMANAGER
-			? a.fingerprint
-			: `${absender}:${a.fingerprint}`
-		: fingerabdruck_bilden(absender, a.labels);
-	const werte = {
-		zustand,
-		ende,
-		schwere: normale_schwere(a.labels.severity),
-		labels: texte(a.labels),
-		annotationen: texte(a.annotations),
-		quelle: a.generatorURL ?? null,
-		zuletztGesehenAm: new Date()
-	};
-	const [zeile] = await db
-		.insert(alarm)
-		.values({ fingerabdruck, name: a.labels.alertname ?? 'Alarm', beginn, absender, ...werte })
-		.onConflictDoUpdate({
-			target: [alarm.fingerabdruck, alarm.beginn],
-			// Eine Entwarnung hebt auch „stumm“ auf.
-			set: { ...werte, ...(zustand === 'behoben' ? { unterdrueckt: false } : {}) }
-		})
-		.returning({ id: alarm.id });
-	// Derselbe Alarm kann nur einmal zugleich feuern. Kommt er mit neuem
-	// Beginn (etwa nach einem Neustart der Quelle), ist die ältere Folge
-	// vorbei – sonst stünde er bis zum nächsten Abgleich doppelt in „Aktiv“.
-	if (zustand === 'feuert') {
-		await db
-			.update(alarm)
-			.set({ zustand: 'behoben', ende: beginn, unterdrueckt: false })
-			.where(and(eq(alarm.fingerabdruck, fingerabdruck), eq(alarm.zustand, 'feuert'), lt(alarm.beginn, beginn)));
-	}
-	return zeile.id;
+/** Länger ist keiner, der von Alertmanager oder Grafana kommt; und länger passt er in keinen Index. */
+const ABDRUCK_LAENGE = 200;
+function fingerabdruck_von(a: Pick<AmAlarm, 'fingerprint'>, absender: string, labels: Record<string, string>): string {
+	const eigener = speicherbar(a.fingerprint ?? '');
+	if (!eigener) return fingerabdruck_bilden(absender, labels);
+	const kurz = eigener.length > ABDRUCK_LAENGE ? createHash('sha256').update(eigener).digest('hex') : eigener;
+	return absender === ALERTMANAGER ? kurz : `${absender}:${kurz}`;
 }
 
-/** Vermerkt, dass diese Alarme gemeldet wurden (oder bewusst als gemeldet gelten). */
-export async function als_gemeldet(ids: number[]) {
+/** Ein Alarm kommt nicht eben herein, sondern steht auf der Liste, nach der Vink um `gefragt` gefragt hat. */
+type AusListe = { gefragt: Date; unterdrueckt: boolean };
+/**
+ * Was sich seit der Frage selbst gemeldet hat, weiß es besser als die Liste und
+ * bleibt, wie es ist. Nur die Minute danach zählt: Ging die Uhr einmal vor,
+ * rührte der Abgleich ihn sonst lange nicht mehr an.
+ */
+const seither_still = (gefragt: Date) => or(lte(alarm.zuletztGesehenAm, gefragt), gt(alarm.zuletztGesehenAm, new Date(gefragt.getTime() + 60_000)));
+
+/**
+ * Trägt einen Alarm ein oder frischt ihn auf. Gibt seine Kennung zurück.
+ *
+ * Derselbe Alarm feuert nur einmal zugleich, und welcher gemeint ist, sagt
+ * der Beginn nicht immer: Eine Quelle, die neu startet, zählt von vorn; von
+ * zwei Prometheus hat es eines früher bemerkt; manche nennen gar keinen.
+ * Deshalb meint eine Meldung den, der gerade feuert, außer sie nennt einen
+ * späteren Beginn (dann ist es ein neues Mal), oder sie entwarnt für die Zeit
+ * davor.
+ */
+export async function eintragen(a: AmAlarm, absender = ALERTMANAGER, liste?: AusListe): Promise<number> {
+	const jetzt = new Date();
+	const labels = texte(a.labels);
+	const fingerabdruck = fingerabdruck_von(a, absender, labels);
+	const beginn = zeitpunkt(a.startsAt, jetzt);
+	const genannt = zeitpunkt(a.endsAt, jetzt);
+	const ende = a.status !== 'resolved' ? null : genannt && genannt < jetzt ? genannt : jetzt;
+	const werte = {
+		zustand: ende ? 'behoben' : 'feuert',
+		ende,
+		schwere: normale_schwere(labels.severity),
+		labels,
+		annotationen: texte(a.annotations),
+		quelle: a.generatorURL ? speicherbar(a.generatorURL) : null,
+		zuletztGesehenAm: liste?.gefragt ?? jetzt,
+		// Eine Entwarnung hebt auch „stumm“ auf.
+		...(ende ? { unterdrueckt: false } : {}),
+		// Ums Melden kümmert sich dann Alertmanager, nicht der Takt (eingang.ts).
+		...(liste ? { unterdrueckt: liste.unterdrueckt, gemeldetAm: sql`coalesce(${alarm.gemeldetAm}, now())` } : {})
+	};
+	const darf = liste && seither_still(liste.gefragt);
+	const derselbe = and(eq(alarm.fingerabdruck, fingerabdruck), eq(alarm.zustand, 'feuert'));
+
+	const [laeuft] = await db.select({ id: alarm.id, beginn: alarm.beginn }).from(alarm).where(derselbe).orderBy(desc(alarm.beginn)).limit(1);
+	if (laeuft && (!beginn || (ende ? laeuft.beginn <= ende : beginn <= laeuft.beginn))) {
+		await db.update(alarm).set(werte).where(and(eq(alarm.id, laeuft.id), liste && derselbe, darf));
+		return laeuft.id;
+	}
+
+	const ab = beginn ?? ende ?? jetzt;
+	const [zeile] = await db
+		.insert(alarm)
+		.values({ fingerabdruck, name: labels.alertname ?? 'Alarm', beginn: ab, absender, ...werte, gemeldetAm: liste ? jetzt : null })
+		.onConflictDoUpdate({ target: [alarm.fingerabdruck, alarm.beginn], set: werte, setWhere: darf })
+		.returning({ id: alarm.id });
+	// Ein neues Mal: Das vorige ist damit vorbei.
+	if (!ende) await db.update(alarm).set({ zustand: 'behoben', ende: ab, unterdrueckt: false }).where(and(derselbe, lt(alarm.beginn, ab)));
+	if (zeile) return zeile.id;
+	const [da] = await db.select({ id: alarm.id }).from(alarm).where(and(eq(alarm.fingerabdruck, fingerabdruck), eq(alarm.beginn, ab)));
+	return da.id;
+}
+
+/** Vermerkt, dass diese Alarme gemeldet wurden (oder bewusst als gemeldet gelten, dann mit `zaehlt: 0`). */
+export async function als_gemeldet(ids: number[], zaehlt = 1) {
 	if (ids.length === 0) return;
 	await db
 		.update(alarm)
-		.set({ gemeldetAm: new Date(), meldungen: sql`${alarm.meldungen} + 1` })
+		.set({ gemeldetAm: new Date(), meldungen: sql`${alarm.meldungen} + ${zaehlt}` })
 		.where(inArray(alarm.id, ids));
 }
+
+/** So lange nach seinem Start weiß Alertmanager womöglich noch nicht alles: Er merkt sich keine Alarme, die Quellen schicken sie ihm nach und nach wieder. */
+const ANLAUF_MS = 10 * 60_000;
 
 let letzter_abgleich: { am: Date; ok: boolean; fehler?: string } | null = null;
 /** Letzter Abgleich mit Alertmanager; `null`, wenn keiner verbunden ist oder noch keiner lief. */
@@ -110,53 +139,45 @@ export const abgleich_stand = () => letzter_abgleich;
  * auch dann, wenn ein Webhook verloren ging, und beim ersten Start sind
  * die laufenden Alarme sofort da. Alarme anderer Absender fasst das nicht
  * an, die kennt Alertmanager nicht.
+ *
+ * Bis die Liste ankommt, vergehen bis zu acht Sekunden. Sie gilt für den
+ * Moment, in dem Vink fragte: Was sich danach über den Webhook gemeldet hat,
+ * bleibt, wie es ist. Und kurz nach einem Neustart von Alertmanager heißt
+ * „fehlt“ noch nichts.
  */
 export async function abgleichen(): Promise<{ aktiv: number; behoben: number }> {
 	if (!(await am_verbunden())) {
 		letzter_abgleich = null;
 		return { aktiv: 0, behoben: 0 };
 	}
+	const gefragt = new Date();
 	try {
 		const liste = (await aktive_alarme()).filter((a) => !ignoriert(a.labels.alertname));
-		const jetzt = new Date();
-		const gesehen = new Set<string>();
+		const von_dort = and(eq(alarm.zustand, 'feuert'), eq(alarm.absender, ALERTMANAGER));
+		const vorher = new Map(
+			(await db.select({ id: alarm.id, unterdrueckt: alarm.unterdrueckt }).from(alarm).where(von_dort)).map((z) => [z.id, z.unterdrueckt])
+		);
+		const gesehen = new Set<number>();
 		let geaendert = false;
-
 		for (const a of liste) {
-			const beginn = new Date(a.startsAt);
-			gesehen.add(`${a.fingerprint}|${beginn.getTime()}`);
 			const unterdrueckt = a.status.state === 'suppressed';
-			const [vorher] = await db
-				.select({ id: alarm.id, zustand: alarm.zustand, unterdrueckt: alarm.unterdrueckt })
-				.from(alarm)
-				.where(and(eq(alarm.fingerabdruck, a.fingerprint), eq(alarm.beginn, beginn)))
-				.limit(1);
-			const id = vorher?.id ?? (await eintragen({ ...a, status: 'firing' }));
-			if (!vorher || vorher.zustand !== 'feuert' || vorher.unterdrueckt !== unterdrueckt) geaendert = true;
-			await db
-				.update(alarm)
-				.set({
-					zustand: 'feuert',
-					ende: null,
-					unterdrueckt,
-					labels: a.labels,
-					annotationen: a.annotations,
-					zuletztGesehenAm: jetzt,
-					// Ums Melden kümmert sich hier Alertmanager, nicht der Takt (eingang.ts).
-					gemeldetAm: sql`coalesce(${alarm.gemeldetAm}, now())`
-				})
-				.where(eq(alarm.id, id));
+			const id = await eintragen({ ...a, status: 'firing' }, ALERTMANAGER, { gefragt, unterdrueckt });
+			gesehen.add(id);
+			if (vorher.get(id) !== unterdrueckt) geaendert = true;
 		}
 
 		// Was hier noch feuert, dort aber fehlt, ist vorbei.
-		const offen = await db
-			.select({ id: alarm.id, fingerabdruck: alarm.fingerabdruck, beginn: alarm.beginn })
-			.from(alarm)
-			.where(and(eq(alarm.zustand, 'feuert'), eq(alarm.absender, ALERTMANAGER)));
-		const vorbei = offen.filter((o) => !gesehen.has(`${o.fingerabdruck}|${o.beginn.getTime()}`)).map((o) => o.id);
-		if (vorbei.length) await db.update(alarm).set({ zustand: 'behoben', ende: jetzt, unterdrueckt: false }).where(inArray(alarm.id, vorbei));
+		const fehlt = [...vorher.keys()].filter((id) => !gesehen.has(id));
+		const anlauf = fehlt.length > 0 && Math.abs(gefragt.getTime() - ((await am_gestartet())?.getTime() ?? 0)) < ANLAUF_MS;
+		const vorbei = fehlt.length && !anlauf
+			? await db
+					.update(alarm)
+					.set({ zustand: 'behoben', ende: new Date(), unterdrueckt: false })
+					.where(and(inArray(alarm.id, fehlt), von_dort, seither_still(gefragt)))
+					.returning({ id: alarm.id })
+			: [];
 
-		letzter_abgleich = { am: jetzt, ok: true };
+		letzter_abgleich = { am: new Date(), ok: true };
 		if (geaendert || vorbei.length > 0) melden();
 		return { aktiv: liste.length, behoben: vorbei.length };
 	} catch (fehler) {
@@ -175,18 +196,21 @@ export async function selbst_betreut() {
 	return (await am_verbunden()) ? ne(alarm.absender, ALERTMANAGER) : undefined;
 }
 
-/** Zieht „stumm“ bei den selbst betreuten Alarmen nach. Gibt zurück, ob sich etwas änderte. */
-export async function stumm_nachziehen(): Promise<boolean> {
+/**
+ * Zieht „stumm“ bei den selbst betreuten Alarmen nach. Weiß Vink gerade von
+ * keiner Schaltung (`null`), bleibt alles, wie es ist.
+ */
+export async function stumm_nachziehen(schaltungen?: Stummschaltung[] | null) {
 	const zeilen = await db
 		.select({ id: alarm.id, labels: alarm.labels, unterdrueckt: alarm.unterdrueckt })
 		.from(alarm)
 		.where(and(eq(alarm.zustand, 'feuert'), await selbst_betreut()));
-	if (zeilen.length === 0) return false;
-	const laufend = await laufende();
+	if (zeilen.length === 0) return;
+	const laufend = schaltungen === undefined ? await laufende_oder_gemerkte() : schaltungen;
+	if (!laufend) return;
 	const wechsel = zeilen.filter((z) => stumm_durch(z.labels, laufend) !== z.unterdrueckt);
 	for (const z of wechsel) await db.update(alarm).set({ unterdrueckt: !z.unterdrueckt }).where(eq(alarm.id, z.id));
 	if (wechsel.length) melden();
-	return wechsel.length > 0;
 }
 
 const RANG = sql`case ${alarm.schwere} when 'critical' then 0 when 'warning' then 1 else 2 end`;
@@ -222,7 +246,11 @@ export function verlauf(tage = 30, vor?: Date): Promise<Alarm[]> {
 		.limit(400);
 }
 
+/** Größer wird keine Kennung in der Datenbank; danach gefragt, meldet sie einen Fehler statt „gibt es nicht“. */
+export const ist_kennung = (id: number) => Number.isInteger(id) && id > 0 && id < 2 ** 31;
+
 export async function einzeln(id: number): Promise<Alarm | null> {
+	if (!ist_kennung(id)) return null;
 	const [a] = await db.select().from(alarm).where(eq(alarm.id, id)).limit(1);
 	return a ?? null;
 }

@@ -25,6 +25,9 @@ function kennungen(form: FormData): string[] {
 		.slice(0, 8);
 }
 
+/** Um so viel lässt sich verlängern. */
+const UM = new Map([['1h', 3600_000], ['4h', 4 * 3600_000], ['1d', 86400_000]]);
+
 export const load: PageServerLoad = async ({ depends }) => {
 	depends('app:alarme');
 	const feuernd = await aktive();
@@ -172,7 +175,7 @@ export const actions: Actions = {
 	verlaengern: async ({ request }) => {
 		const form = await request.formData();
 		const ids = kennungen(form);
-		const ms = { '1h': 3600_000, '4h': 4 * 3600_000, '1d': 86400_000 }[String(form.get('um') ?? '1h')];
+		const ms = UM.get(String(form.get('um') ?? '1h'));
 		if (!ms) return fail(400, { fehler: 'Unbekannte Dauer.' });
 		try {
 			const neu = [];

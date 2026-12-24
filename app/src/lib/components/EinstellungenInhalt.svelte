@@ -9,7 +9,8 @@
 	 * holt nach einer Änderung frische Daten.
 	 */
 	import type { EinstellungenDaten } from '#lib/einstellungen';
-	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { keine_verbindung } from '#lib/netz';
 	import Plakette from './Plakette.svelte';
 	import Symbol from './Symbol.svelte';
 	import Schalter from './Schalter.svelte';
@@ -19,8 +20,8 @@
 		anmelden,
 		eigener_endpunkt,
 		einstellen,
-		geraet_austragen,
 		probe_senden,
+		vom_konto_abmelden,
 		zustand_lesen,
 		type Zustand
 	} from '#lib/push';
@@ -40,33 +41,42 @@
 	let ruhe_an = $state(false);
 	let ruhe_von = $state(22);
 	let ruhe_bis = $state(7);
-	$effect(() => {
-		if (dieses) {
-			nur_kritisch = dieses.umfang === 'kritisch';
-			entwarnungen = dieses.entwarnungen;
-			ruhe_an = dieses.ruhe !== null;
-			if (dieses.ruhe) {
-				ruhe_von = dieses.ruhe.von;
-				ruhe_bis = dieses.ruhe.bis;
-			}
+	/** Es gilt, was der Server zu diesem Gerät weiß, auch wenn das Speichern scheiterte. */
+	function uebernehmen() {
+		if (!dieses) return;
+		nur_kritisch = dieses.umfang === 'kritisch';
+		entwarnungen = dieses.entwarnungen;
+		ruhe_an = dieses.ruhe !== null;
+		if (dieses.ruhe) {
+			ruhe_von = dieses.ruhe.von;
+			ruhe_bis = dieses.ruhe.bis;
 		}
-	});
+	}
+	$effect(uebernehmen);
 	const STUNDEN = Array.from({ length: 24 }, (_, h) => h);
 	const ruhe_speichern = () =>
 		void speichern({ ruhe: ruhe_an ? { von: ruhe_von, bis: ruhe_bis } : null });
 
+	const bekannt = () => data.geraete.map((g) => g.endpunkt);
+	let laeufe = 0;
 	async function lesen() {
-		zustand = await zustand_lesen(data.push_bereit);
-		endpunkt = await eigener_endpunkt();
+		const lauf = ++laeufe;
+		const [hier, z] = await Promise.all([eigener_endpunkt(), zustand_lesen(data.push_bereit, bekannt())]);
+		// Kamen inzwischen neue Daten, gilt deren Lauf.
+		if (lauf !== laeufe) return;
+		endpunkt = hier;
+		zustand = z;
 		installiert = als_app_installiert();
 	}
-	onMount(() => void lesen());
+	// Mit jedem neuen Stand noch einmal: Vielleicht kennt der Server dieses Gerät nicht mehr.
+	$effect(() => void lesen());
 
-	async function umschalten(an: boolean) {
+	/** `false`, wenn es nicht geklappt hat: Dann springt der Schalter zurück. */
+	async function umschalten(an: boolean): Promise<boolean> {
 		beschaeftigt = true;
 		meldung = null;
 		try {
-			zustand = an ? await anmelden(data.push_schluessel ?? '') : await abmelden();
+			zustand = an ? await anmelden(data.push_schluessel ?? '', bekannt()) : await abmelden();
 			endpunkt = await eigener_endpunkt();
 			await neu_laden();
 			if (zustand === 'verweigert') meldung = 'Mitteilungen sind in den Systemeinstellungen für Vink verboten.';
@@ -76,6 +86,7 @@
 		} finally {
 			beschaeftigt = false;
 		}
+		return (zustand === 'an') === an;
 	}
 
 	async function speichern(werte: Parameters<typeof einstellen>[0]) {
@@ -85,6 +96,7 @@
 			await neu_laden();
 		} catch (f) {
 			meldung = (f as Error).message;
+			uebernehmen();
 		}
 	}
 
@@ -102,12 +114,14 @@
 		}
 	}
 
-	let abmelde_form: HTMLFormElement | undefined = $state();
-	let abmelde_endpunkt = $state('');
+	let meldet_ab = false;
 	async function abmelden_vom_konto() {
-		abmelde_endpunkt = (await geraet_austragen()) ?? '';
-		// Erst nach dem Rendern abschicken, damit der Endpunkt im Formular steht.
-		queueMicrotask(() => abmelde_form?.submit());
+		if (meldet_ab) return;
+		meldet_ab = true;
+		const ab = await vom_konto_abmelden();
+		meldet_ab = false;
+		if (!ab) return keine_verbindung();
+		await goto('/abgemeldet', { replace: true, refreshAll: true });
 	}
 </script>
 
@@ -152,7 +166,7 @@
 					text="Mitteilungen"
 					checked={zustand === 'an'}
 					disabled={beschaeftigt || zustand === 'verweigert'}
-					onchange={(an) => void umschalten(an)}
+					onchange={umschalten}
 				/>
 			</li>
 			{#if zustand === 'an' && dieses}
@@ -284,10 +298,6 @@
 
 <p class="fassung">Vink {data.version} · <a href={data.quelltext} target="_blank" rel="noreferrer">Quelltext</a></p>
 
-<form method="POST" action="/abmelden" bind:this={abmelde_form} hidden>
-	<input type="hidden" name="endpunkt" value={abmelde_endpunkt} />
-</form>
-
 <style>
 	/* Stunde wählen: der Wert rechts wie in den iOS-Einstellungen, die
 	   Auswahl selbst ist das Rad des Systems. */
@@ -345,11 +355,13 @@
 	}
 
 	.konto-name {
+		overflow-wrap: anywhere;
 		font-size: var(--titel-3);
 		font-weight: 600;
 	}
 
 	.konto-neben {
+		overflow-wrap: anywhere;
 		font-size: var(--unterzeile);
 		color: var(--text-zweit);
 	}

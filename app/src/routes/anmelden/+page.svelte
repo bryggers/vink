@@ -21,9 +21,9 @@
 			use:enhance={() => {
 				sendet = true;
 				return async ({ result, update }) => {
+					if (result.type === 'error' && am_netz(result.error)) keine_verbindung();
+					else await update({ reset: false });
 					sendet = false;
-					if (result.type === 'error' && am_netz(result.error)) return keine_verbindung();
-					await update({ reset: false });
 				};
 			}}
 		>

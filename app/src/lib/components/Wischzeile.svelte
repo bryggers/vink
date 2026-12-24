@@ -78,6 +78,8 @@
 	let start_x = 0;
 	let start_y = 0;
 	let grund = 0;
+	/** Der Finger, der hier wischt. Ein zweiter woanders zählt nicht. */
+	let zeiger: number | null = null;
 	let richtung: 'unklar' | 'quer' | 'laengs' = 'unklar';
 	/** Verhindert, dass das Loslassen nach einem Wischen als Tipp gilt. */
 	let gewischt = false;
@@ -118,6 +120,7 @@
 	 */
 	function beginnen(e: PointerEvent) {
 		if (e.pointerType === 'mouse' && e.button !== 0) return;
+		zeiger = e.pointerId;
 		start_x = e.clientX;
 		start_y = e.clientY;
 		grund = versatz;
@@ -126,16 +129,19 @@
 
 		window.addEventListener('pointermove', bewegen);
 		window.addEventListener('pointerup', beenden);
-		window.addEventListener('pointercancel', beenden);
+		window.addEventListener('pointercancel', abbrechen);
 	}
 
 	function loesen() {
 		window.removeEventListener('pointermove', bewegen);
 		window.removeEventListener('pointerup', beenden);
-		window.removeEventListener('pointercancel', beenden);
+		window.removeEventListener('pointercancel', abbrechen);
 	}
 
 	function bewegen(e: PointerEvent) {
+		if (e.pointerId !== zeiger) return;
+		// Ein langer Druck hat das Kontextmenü geöffnet (lib/druck.ts). Ab da gehört der Finger dem Menü.
+		if (document.querySelector('dialog[open]')) return abbrechen(e);
 		if (richtung === 'laengs') return;
 		const dx = e.clientX - start_x;
 		const dy = e.clientY - start_y;
@@ -156,7 +162,23 @@
 		versatz = begrenzen(grund + dx);
 	}
 
-	function beenden() {
+	// Verschwindet die Zeile unter dem Finger, darf das Loslassen nichts mehr auslösen.
+	$effect(() => loesen);
+
+	/** Das System hat die Geste übernommen, etwa die Zurück-Geste oder ein Anruf. Losgelassen hat niemand, also löst auch nichts aus. */
+	function abbrechen(e: PointerEvent) {
+		if (e.pointerId !== zeiger) return;
+		loesen();
+		richtung = 'unklar';
+		if (!zieht) return;
+		zieht = false;
+		schliessen();
+	}
+
+	function beenden(e: PointerEvent) {
+		if (e.pointerId !== zeiger) return;
+		// Die Zeile gleitet gerade hinaus (Svelte setzt sie dann auf `inert`): Es gibt sie schon nicht mehr.
+		if (huelle?.closest('[inert]')) return abbrechen(e);
 		loesen();
 		if (richtung !== 'quer') {
 			richtung = 'unklar';

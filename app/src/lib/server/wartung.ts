@@ -63,7 +63,8 @@ export async function wartung_beginnen(o: { bis: Date; von: string; anlass?: str
 		// Mit Anlass heißt sie überall so, wie eine geplante.
 		kommentar: o.anlass ? kommentar(o.anlass, neue_kennung()) : WARTUNG_KOMMENTAR
 	});
-	for (const s of alte) await aufheben(s.id);
+	// Lief genau diese schon, ist sie zugleich die neue (stummschalten).
+	for (const s of alte) if (s.id !== id) await aufheben(s.id);
 	await nachziehen();
 	return id;
 }

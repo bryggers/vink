@@ -147,7 +147,7 @@ describe('Person entfernen', () => {
 		const { wert } = await aktion(personen_aktionen, 'zurueckholen', { id: anna.id }, cem);
 		expect(wert).toEqual({ zurueckgeholt: 'Anna' });
 		expect((await lokal_anmelden('anna', PASSWORT, 'a')).ok).toBe(true);
-		await person_zurueckholen(anna.id);
+		await person_zurueckholen(anna.id, cem.id);
 	});
 });
 

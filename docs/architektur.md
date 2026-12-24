@@ -48,14 +48,16 @@ Programme denselben Alarm melden können, ohne sich in die Quere zu kommen.
 
 **Abgleich:** Ist Alertmanager verbunden, liest Vink jede Minute
 `/api/v2/alerts`. Was dort aktiv ist, feuert; was von dort kam und dort fehlt,
-ist behoben. Alarme anderer Absender fasst das nicht an.
+ist behoben. Alarme anderer Absender fasst das nicht an. Kam während der Anfrage
+ein Webhook, gilt der, denn die Antwort war schon alt. Startet Alertmanager neu,
+ist seine Liste erst leer. Vink entwarnt deshalb nichts, bis er zehn Minuten läuft.
 
 **Aufräumen:** Behobene Alarme und Mitteilungen bleiben ein Jahr.
 
 ## Mitteilungen
 
-Eine Gruppe ist eine Mitteilung, mit einer Marke je Alarmart: Eine spätere
-ersetzt die ältere auf dem Gerät. Titel aus `summary`, sonst der Alarmname;
+Eine Gruppe ist eine Mitteilung, mit einer Marke je Quelle und Alarmart: Eine
+spätere ersetzt die ältere auf dem Gerät. Titel aus `summary`, sonst der Alarmname;
 Text höchstens vier Zeilen, dann „und N weitere“. Kritisches geht mit hoher
 Dringlichkeit hinaus und verfällt nach einer Stunde, alles andere nach zwölf.
 Die Zahl am App-Symbol sind die lauten aktiven Alarme.
@@ -65,10 +67,25 @@ Jede Mitteilung geht an alle Geräte. Was ein Gerät davon will, entscheidet
 Was in die Nachtruhe fiel, zählt Vink und fasst es am Morgen zusammen.
 Meldet der Push-Dienst 404 oder 410, ist die Anmeldung tot und wird gelöscht.
 
+**Der Push-Dienst darf niemanden aufhalten.** Nach acht Sekunden gilt er als
+verstummt, bei 429, 5xx oder einem Abriss versucht Vink es einmal gleich noch
+einmal. Die Frist setzt Vink selbst: Reißt die Verbindung mitten in der Antwort
+ab, meldet `web-push` nie wieder etwas, und dahinter wartete jeder weitere Alarm.
+Antwortet ein Ziel nicht, bekommt es beim nächsten Mal weniger Zeit
+(`abruf.ts › mit_geduld`), sonst dauerte eine Alarmflut Minuten.
+
 **Ersatzweg:** Ist kein Gerät angemeldet, oder wollte ein Gerät die
 Mitteilung und keines hat sie bekommen, geht der Eingang an einen Webhook,
 unverändert im Format von Alertmanager. So kann dort dieselbe Automation
 stehen, die vorher Alertmanager direkt bediente.
+
+**War niemand zu erreichen,** gilt der Alarm nicht als gemeldet. Ein verbundener
+Alertmanager bekommt `503` und schickt ihn noch einmal. Alles andere holt der
+Takt nach: gleich, dann nach einer Minute, drei, sieben und danach alle zehn,
+Kritisches zuerst; einen Alarm, solange er feuert, eine Entwarnung zwölf Stunden
+lang. Im Verlauf bleibt es eine Zeile. Wen Vink nicht abgleicht, den weist es
+nicht ab: Er hielte sonst an dem fest, was er vorher wusste, und meldete
+womöglich nie, dass ein Alarm vorbei ist oder wieder feuert.
 
 ## Stummschalten
 
@@ -76,7 +93,10 @@ Ist Alertmanager verbunden, liegen Stummschaltungen **dort** und gelten auch
 für seine anderen Empfänger. Sonst führt Vink sie selbst in
 `stummschaltung`, mit denselben Abgleichern. `stummschaltungen.ts` ist die
 eine Stelle dafür, die Seiten merken keinen Unterschied. Für Alarme, die nicht
-über Alertmanager laufen, sortiert Vink in beiden Fällen selbst aus.
+über Alertmanager laufen, sortiert Vink in beiden Fällen selbst aus. Antwortet
+Alertmanager nicht, gilt, was Vink zuletzt von ihm wusste, bis es dort abläuft.
+Weiß es gar nichts von ihm, etwa nach einem Neustart, gilt nach fünf Minuten
+keine Schaltung mehr: lieber einmal zu viel gemeldet als einmal zu wenig.
 
 **Wartung** ist eine Stummschaltung mit einem Kommentar, an dem Vink sie
 wiedererkennt. Eine Planung kann aus mehreren Schaltungen bestehen

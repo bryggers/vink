@@ -82,37 +82,69 @@ async function anmeldung_holen(): Promise<PushSubscription | null> {
 	return (await registrierung?.pushManager.getSubscription()) ?? null;
 }
 
-/** Was auf diesem Gerät gerade gilt – ohne etwas zu verändern. */
-export async function zustand_lesen(eingerichtet: boolean): Promise<Zustand> {
+/**
+ * Was auf diesem Gerät gerade gilt – ohne etwas zu verändern. `bekannt` sind
+ * die Endpunkte, an die Vink schickt: Hat der Push-Dienst das Gerät
+ * abgemeldet, weiß der Browser davon nichts, und es käme nie etwas an.
+ */
+export async function zustand_lesen(eingerichtet: boolean, bekannt: string[]): Promise<Zustand> {
 	if (!push_moeglich()) return 'unmoeglich';
 	if (!eingerichtet) return 'nicht_eingerichtet';
 	if (Notification.permission === 'denied') return 'verweigert';
-	return (await anmeldung_holen()) ? 'an' : 'aus';
+	const hier = await eigener_endpunkt();
+	return hier && bekannt.includes(hier) ? 'an' : 'aus';
+}
+
+const DIENST_MS = 10_000;
+
+/**
+ * Der Service Worker, ohne den es keine Mitteilungen gibt. SvelteKit meldet
+ * ihn beim Laden der Seite an. Ging das schief, wartete `ready` für immer:
+ * deshalb notfalls selbst anmelden, und nicht länger als zehn Sekunden warten.
+ * Als Modul, wie SvelteKit es auch tut: Der gebaute beginnt mit einem `import`.
+ */
+async function dienst(): Promise<ServiceWorkerRegistration> {
+	const bereit = (async () => {
+		if (!(await navigator.serviceWorker.getRegistration())) await navigator.serviceWorker.register('/service-worker.js', { type: 'module' });
+		return navigator.serviceWorker.ready;
+	})();
+	let frist: ReturnType<typeof setTimeout> | undefined;
+	const zu_lang = new Promise<never>((_, nein) => (frist = setTimeout(() => nein(new Error()), DIENST_MS)));
+	try {
+		return await Promise.race([bereit, zu_lang]);
+	} catch {
+		throw new Error('Keine Verbindung – später noch einmal versuchen.');
+	} finally {
+		clearTimeout(frist);
+	}
 }
 
 /**
  * Erlaubnis holen und anmelden. Muss aus einem Tippen heraus laufen –
  * die Abfrage erscheint sonst nicht (auf iOS ist das zwingend).
  */
-export async function anmelden(oeffentlicher_schluessel: string): Promise<Zustand> {
+export async function anmelden(oeffentlicher_schluessel: string, bekannt: string[]): Promise<Zustand> {
 	if (!push_moeglich()) return 'unmoeglich';
 
 	const erlaubnis = await Notification.requestPermission();
 	if (erlaubnis !== 'granted') return erlaubnis === 'denied' ? 'verweigert' : 'aus';
 
-	// `ready` wartet, bis der von SvelteKit angemeldete Service Worker
-	// wirklich steht – `getRegistration()` käme beim ersten Besuch zu
-	// früh zurück.
-	const registrierung = await navigator.serviceWorker.ready;
+	// Warten, bis der Service Worker wirklich steht – `getRegistration()`
+	// käme beim ersten Besuch zu früh zurück.
+	const registrierung = await dienst();
 
-	const anmeldung =
-		(await registrierung.pushManager.getSubscription()) ??
-		(await registrierung.pushManager.subscribe({
-			// Ohne das verweigern alle Browser die Anmeldung: Jeder Push
-			// muss eine sichtbare Meldung zeigen.
-			userVisibleOnly: true,
-			applicationServerKey: schluessel_lesen(oeffentlicher_schluessel) as BufferSource
-		}));
+	let anmeldung = await registrierung.pushManager.getSubscription();
+	// Kennt Vink sie nicht mehr, hat der Push-Dienst sie beendet. Noch einmal dieselbe wäre wieder tot.
+	if (anmeldung && !bekannt.includes(anmeldung.endpoint)) {
+		await anmeldung.unsubscribe().catch(() => false);
+		anmeldung = null;
+	}
+	anmeldung ??= await registrierung.pushManager.subscribe({
+		// Ohne das verweigern alle Browser die Anmeldung: Jeder Push
+		// muss eine sichtbare Meldung zeigen.
+		userVisibleOnly: true,
+		applicationServerKey: schluessel_lesen(oeffentlicher_schluessel) as BufferSource
+	});
 
 	const antwort = await fetch('/push/anmelden', {
 		method: 'POST',
@@ -139,22 +171,24 @@ export async function abmelden(): Promise<Zustand> {
 	return 'aus';
 }
 
+/** Hält nie auf: Was der Browser nach zwei Sekunden nicht beantwortet, zählt als `null`. */
+const hoechstens = <T>(p: Promise<T>): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((fertig) => setTimeout(() => fertig(null), 2000))]);
+
 /**
- * Beim Abmelden von Vink: die Anmeldung im Browser beenden
- * und den Endpunkt zurückgeben, damit der Server seine Zeile löscht.
- * Hält das Abmelden nie auf: Nach zwei Sekunden geht es ohne weiter.
+ * Abmelden von Vink. Der Server beendet die Sitzung und nimmt dieses Gerät aus
+ * den Mitteilungen. Erst wenn das angekommen ist, endet die Anmeldung auch im
+ * Browser: Sonst wären die Mitteilungen aus, und angemeldet bliebe man trotzdem.
+ *
+ * Nicht als Formular: Lädt die Seite gerade etwas nach, bricht Safari das beim
+ * Wechsel ab, SvelteKit springt auf die alte zurück, und das Abmelden käme nie
+ * an. `false`: Es kam nicht an, alles ist wie vorher.
  */
-export async function geraet_austragen(): Promise<string | null> {
-	if (!push_moeglich()) return null;
-	const versuch = (async () => {
-		const anmeldung = await anmeldung_holen();
-		if (!anmeldung) return null;
-		const endpunkt = anmeldung.endpoint;
-		await anmeldung.unsubscribe().catch(() => false);
-		return endpunkt;
-	})();
-	const zeit = new Promise<null>((fertig) => setTimeout(() => fertig(null), 2000));
-	return Promise.race([versuch, zeit]).catch(() => null);
+export async function vom_konto_abmelden(): Promise<boolean> {
+	const anmeldung = await hoechstens(anmeldung_holen());
+	const koerper = new URLSearchParams({ endpunkt: anmeldung?.endpoint ?? '' });
+	const ab = await fetch('/abmelden', { method: 'POST', body: koerper, signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
+	if (ab && anmeldung) await hoechstens(anmeldung.unsubscribe());
+	return ab;
 }
 
 /** Eine Probemitteilung an alle Geräte dieser Person. */

@@ -147,6 +147,7 @@
 	}
 
 	.nachricht {
+		overflow-wrap: anywhere;
 		color: var(--text-zweit);
 		font-size: var(--fussnote);
 		text-align: center;

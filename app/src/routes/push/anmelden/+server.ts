@@ -4,9 +4,10 @@ import { db } from '#lib/server/db';
 import { pushAnmeldung } from '#lib/server/db/schema';
 
 type Eingang = {
-	anmeldung?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
-	geraetename?: string;
+	anmeldung?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
+	geraetename?: unknown;
 };
+const wort = (x: unknown) => (typeof x === 'string' ? x : '');
 
 /**
  * Trägt ein Gerät für Mitteilungen ein.
@@ -18,12 +19,15 @@ type Eingang = {
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.benutzer) error(401, 'Nicht angemeldet.');
 
-	const eingang = (await request.json().catch(() => ({}))) as Eingang;
-	const endpunkt = eingang.anmeldung?.endpoint;
-	const p256dh = eingang.anmeldung?.keys?.p256dh;
-	const auth = eingang.anmeldung?.keys?.auth;
+	const eingang = ((await request.json().catch(() => null)) ?? {}) as Eingang;
+	const endpunkt = wort(eingang.anmeldung?.endpoint);
+	const p256dh = wort(eingang.anmeldung?.keys?.p256dh);
+	const auth = wort(eingang.anmeldung?.keys?.auth);
+	const geraetename = wort(eingang.geraetename).slice(0, 60) || null;
 
 	if (!endpunkt || !p256dh || !auth) error(400, 'Unvollständige Anmeldung.');
+	// Dorthin schickt Vink später von selbst Anfragen: nur zu einem Push-Dienst im Netz, nie zu Nachbarn im Haus.
+	if (!URL.canParse(endpunkt) || new URL(endpunkt).protocol !== 'https:') error(400, 'Das ist kein Push-Dienst.');
 
 	await db
 		.insert(pushAnmeldung)
@@ -32,7 +36,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			endpunkt,
 			p256dh,
 			auth,
-			geraetename: eingang.geraetename?.slice(0, 60) ?? null,
+			geraetename,
 			zuletztBenutztAm: new Date()
 		})
 		.onConflictDoUpdate({
@@ -43,7 +47,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				benutzerId: locals.benutzer.id,
 				p256dh,
 				auth,
-				geraetename: eingang.geraetename?.slice(0, 60) ?? null,
+				geraetename,
 				zuletztBenutztAm: new Date()
 			}
 		});

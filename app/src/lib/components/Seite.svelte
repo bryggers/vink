@@ -257,6 +257,7 @@
 	}
 
 	h1 {
+		overflow-wrap: anywhere;
 		font-size: var(--gross-titel);
 		font-weight: 700;
 		letter-spacing: 0.01em;

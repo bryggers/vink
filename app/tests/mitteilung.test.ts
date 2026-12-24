@@ -1,0 +1,779 @@
+/**
+ * Vom Alarm aufs Handy (lib/server/push.ts, eingang.ts › zustellen): Was ein
+ * Gerät bekommt, was geschieht, wenn der Push-Dienst stört, und dass am Ende
+ * jede Mitteilung genau einmal ankommt. Der Push-Dienst ist nachgebaut, alles
+ * andere echt.
+ */
+import { createECDH, randomBytes } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { asc, eq } from 'drizzle-orm';
+import { aktive, beenden } from '#lib/server/alarme';
+import { db } from '#lib/server/db';
+import { alarm, benutzer, meldung, pushAnmeldung, stummschaltung } from '#lib/server/db/schema';
+import { fehlschlaege_vergessen, stand_lesen, stand_uebernehmen, takt, webhook_annehmen } from '#lib/server/eingang';
+import { anmelden as mithoeren } from '#lib/server/live';
+import { geraet_will, nachtruhe_pruefen, nutzlast, type Mitteilung } from '#lib/server/push';
+import { alarm_stummschalten } from '#lib/server/stummschaltungen';
+import { starten, stoppen } from '#lib/server/takt';
+import type { AmEingang } from '#lib/server/text';
+import { POST as eingang_weg } from '../src/routes/eingang/+server';
+import { gegenstelle, leeren, verbinden } from './hilfe';
+
+const { sendNotification, VAPID } = vi.hoisted(() => ({
+	sendNotification: vi.fn(),
+	VAPID: {
+		VAPID_PUBLIC_KEY: 'BDfakEIBTMAg_XImBcW_fZBNhs9WdhYla216RWuoh2hJHjq5Rg5IqPIqWFtEhlHAzhEBfFWGaT3xUiZmBXhkQAA',
+		VAPID_PRIVATE_KEY: '2HjFjrX_g6XtR1KbNYUwhc_WFgvmKzrG3Zcst6UnOz4',
+		VAPID_SUBJECT: 'mailto:anna@example.org'
+	}
+}));
+vi.mock('web-push', async (echt) => ({ ...(await echt<object>()), sendNotification }));
+vi.mock('$app/env/private', async (echt) => ({ ...(await echt<object>()), ...VAPID }));
+vi.mock('$app/env/public', async (echt) => ({ ...(await echt<object>()), ...VAPID }));
+const { WebPushError } = (await import('web-push')) as unknown as { WebPushError: new (m: string, status: number) => Error };
+
+type Post = Mitteilung & { an: string };
+/** Was angekommen ist. */
+let post: Post[] = [];
+/** Was der Push-Dienst je Gerät antwortet, der Reihe nach; danach nimmt er an. */
+let antworten: Record<string, (number | string | 'nie')[]> = {};
+let versuche: string[] = [];
+let ersatz: Awaited<ReturnType<typeof gegenstelle>>;
+let ersatz_geht = true;
+let person: string;
+
+beforeEach(async () => {
+	await leeren();
+	fehlschlaege_vergessen();
+	for (const art of ['log', 'warn', 'error'] as const) vi.spyOn(console, art).mockImplementation(() => {});
+	[post, antworten, versuche, ersatz_geht] = [[], {}, [], true];
+	sendNotification.mockReset().mockImplementation(async (g: { endpoint: string }, inhalt: string) => {
+		const an = g.endpoint.split('/').at(-1)!;
+		versuche.push(an);
+		const a = antworten[an]?.shift();
+		if (a === 'nie') return new Promise(() => {});
+		if (a === 'langsam') await new Promise((f) => setTimeout(f, 5000));
+		else if (typeof a === 'string') throw Object.assign(new Error(a), { code: a });
+		else if (a && a >= 300) throw new WebPushError('Received unexpected response code', a);
+		post.push({ an, ...JSON.parse(inhalt) });
+		return { statusCode: 201 };
+	});
+	ersatz = await gegenstelle(() => (ersatz_geht ? { json: {} } : { status: 502 }));
+	person = (await db.insert(benutzer).values({ benutzername: 'anna', anzeigename: 'Anna' }).returning())[0].id;
+});
+afterEach(async () => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+	await ersatz.zu();
+});
+
+const geraet = async (name: string, mehr: Partial<typeof pushAnmeldung.$inferInsert> = {}) =>
+	db.insert(pushAnmeldung).values({ benutzerId: person, endpunkt: `https://push.example.org/${name}`, p256dh: 'p', auth: 'a', geraetename: name, ...mehr });
+const mit_ersatz = () => verbinden('ersatz', `${ersatz.url}/hook`);
+const verlauf = async () => (await db.select().from(meldung).orderBy(asc(meldung.id))).map((m) => `${m.titel}: ${m.zugestellt ? `${m.zugestellt} Gerät(e)` : m.ersatz ? 'Ersatzweg' : m.stumm ? 'stumm' : 'niemand'}`);
+const verpasst = async (name: string) => (await db.select().from(pushAnmeldung).where(eq(pushAnmeldung.geraetename, name)))[0]?.ruheVerpasst;
+
+/** Der volle Stand einer App. */
+const stand = (...alarme: { name?: string; host?: string; schwere?: string; text?: string }[]) =>
+	stand_uebernehmen(
+		'schluessel:app',
+		stand_lesen({ alarme: alarme.map((a) => ({ labels: { alertname: a.name ?? 'Platte', severity: a.schwere ?? 'warning', host: a.host ?? 'nas' }, annotations: { summary: a.name ?? 'Platte', description: a.text ?? `${a.host ?? 'nas'} ist voll` } })) })
+	);
+const eingang = (status: 'firing' | 'resolved' = 'firing', schwere = 'warning'): AmEingang => ({
+	version: '4',
+	groupKey: '{}:{alertname="Platte"}',
+	status,
+	groupLabels: { alertname: 'Platte' },
+	commonLabels: {},
+	commonAnnotations: { summary: 'Platte' },
+	alerts: [{ status, labels: { alertname: 'Platte', severity: schwere }, annotations: { description: 'nas ist voll' }, startsAt: '2026-12-20T10:00:00Z', endsAt: status === 'resolved' ? '2026-12-20T11:00:00Z' : '', fingerprint: 'fp' }]
+});
+const webhook = (e = eingang()) => webhook_annehmen(e, JSON.stringify(e), 'schluessel:x');
+
+/** Spult vor, bis `lauf` fertig ist, und sagt, wie lange es gedauert hätte. */
+async function vorspulen<T>(lauf: () => Promise<T>, um = Date.now()): Promise<{ wert: T; sekunden: number }> {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: um });
+	let fertig = false;
+	const p = lauf().finally(() => (fertig = true));
+	p.catch(() => undefined);
+	let ms = 0;
+	while (!fertig) {
+		await new Promise((f) => setImmediate(f));
+		if (ms > 120_000) throw new Error('hängt');
+		// Der Datenbank Zeit lassen, bevor die Uhr weiterläuft.
+		for (let i = 0; i < 20 && !fertig; i++) await new Promise((f) => setImmediate(f));
+		if (!fertig) await vi.advanceTimersByTimeAsync(100);
+		ms += 100;
+	}
+	vi.useRealTimers();
+	return { wert: await p, sekunden: Math.round(ms / 1000) };
+}
+/** Der Takt läuft zur Minute `m` nach dem Start. */
+async function minute(start: number, m: number) {
+	vi.useFakeTimers({ toFake: ['Date'], now: start + m * 60_000 });
+	await takt({ nachholen: true });
+}
+
+describe('Der Push-Dienst stört', () => {
+	it('reißt seine Antwort ab, geht es nach acht Sekunden weiter, und der nächste Alarm kommt durch', async () => {
+		await geraet('iphone');
+		antworten.iphone = ['nie'];
+		const { wert, sekunden } = await vorspulen(() => webhook());
+		expect(wert).toMatchObject({ zugestellt: 0, gescheitert: true });
+		expect(sekunden).toBeLessThan(10);
+		expect(await stand({ name: 'Rauch' })).toMatchObject({ neu: 1 });
+		expect(post.map((p) => p.titel)).toEqual(['Rauch']);
+	});
+
+	it.each([429, 500, 503, 'ECONNRESET', 'EAI_AGAIN'])('%s: gleich noch einmal, dann ist es da', async (stoerung) => {
+		await mit_ersatz();
+		await geraet('iphone');
+		antworten.iphone = [stoerung];
+		const { wert } = await vorspulen(() => webhook());
+		expect(wert).toMatchObject({ zugestellt: 1, ersatz: false, gescheitert: false });
+		expect(post).toHaveLength(1);
+		expect(ersatz.anfragen).toHaveLength(0);
+	});
+
+	it.each([404, 410])('%i: Das Gerät ist weg, der Ersatzweg übernimmt', async (code) => {
+		await mit_ersatz();
+		await geraet('iphone');
+		antworten.iphone = [code];
+		expect(await webhook()).toMatchObject({ zugestellt: 0, ersatz: true });
+		expect(await db.select().from(pushAnmeldung)).toHaveLength(0);
+		expect(versuche).toEqual(['iphone']);
+		expect(await webhook()).toMatchObject({ ersatz: true });
+	});
+
+	it.each([400, 403, 413])('%i: ein zweiter Versuch hilft nicht, das Gerät bleibt und nennt den Fehler', async (code) => {
+		await mit_ersatz();
+		await geraet('iphone');
+		antworten.iphone = [code];
+		expect(await webhook()).toMatchObject({ zugestellt: 0, ersatz: true });
+		expect(versuche).toEqual(['iphone']);
+		expect((await db.select().from(pushAnmeldung))[0].letzterFehler).toMatch(/unexpected response/);
+	});
+
+	it('ein kaputtes Gerät hält die anderen nicht auf', async () => {
+		await mit_ersatz();
+		for (const g of ['iphone', 'ipad', 'mac']) await geraet(g);
+		antworten = { iphone: ['nie'], ipad: [410] };
+		const { wert } = await vorspulen(() => webhook());
+		expect(wert).toMatchObject({ zugestellt: 1, ersatz: false });
+		expect(post.map((p) => p.an)).toEqual(['mac']);
+	});
+});
+
+describe('Die Nutzlast', () => {
+	/** So groß wird sie verschlüsselt (RFC 8188): Kopf 86, Ende 1, Prüfsumme 16. */
+	const verschluesselt = (s: string) => Buffer.byteLength(s) + 103;
+
+	it.each([
+		['lange Zeile', 'x'.repeat(20_000)],
+		['Umlaute', 'ü'.repeat(20_000)],
+		['Zeichen aus zwei Hälften', '🔥'.repeat(9000)],
+		['Anführungszeichen, die beim Schreiben doppelt zählen', '"\\'.repeat(5000)],
+		['Steuerzeichen, die sechsfach zählen', '\u0001'.repeat(5000)]
+	])('passt immer in einen Push: %s', async (_, text) => {
+		await geraet('iphone');
+		await stand({ text });
+		const [[, inhalt]] = sendNotification.mock.calls;
+		expect(verschluesselt(inhalt)).toBeLessThanOrEqual(4096);
+		expect(post[0]).toMatchObject({ titel: 'Platte', pfad: '/alarm/1', marke: 'gruppe:schluessel:app:Platte' });
+		expect(post[0].text!.endsWith('…')).toBe(true);
+		expect(post[0].text!.isWellFormed()).toBe(true);
+	});
+
+	it('auch mit endlosem Namen, und die Entwarnung ersetzt die Meldung', async () => {
+		await geraet('iphone');
+		await stand({ name: 'N'.repeat(3900) });
+		await stand();
+		for (const [, inhalt] of sendNotification.mock.calls) expect(verschluesselt(inhalt)).toBeLessThanOrEqual(4096);
+		expect(post).toMatchObject([{ schwere: 'warning' }, { schwere: 'behoben' }]);
+		expect(post[0].marke).toBe(post[1].marke);
+	});
+
+	it('bleibt unverändert, solange sie passt', () => {
+		const m = { titel: 'T'.repeat(300), text: 'x'.repeat(3000), pfad: '/aktiv', marke: 'gruppe:A', aktiv: 3, schwere: 'warning' };
+		expect(JSON.parse(nutzlast(m))).toEqual(m);
+	});
+
+	it('hält die Grenze auch mit der echten Verschlüsselung', async () => {
+		const { WebPushLib } = await vi.importActual<{ WebPushLib: new () => { generateRequestDetails: (g: object, n: string, o: object) => { body: Buffer } } }>('../node_modules/web-push/src/web-push-lib.js');
+		const ec = createECDH('prime256v1');
+		ec.generateKeys();
+		const g = { endpoint: 'https://push.example.org/x', keys: { p256dh: ec.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url') } };
+		const inhalt = nutzlast({ titel: 'ü'.repeat(500), text: 'ü'.repeat(9000) });
+		expect(new WebPushLib().generateRequestDetails(g, inhalt, {}).body.length).toBe(verschluesselt(inhalt));
+	});
+});
+
+describe('Was ein Gerät haben will', () => {
+	const um = (t: string) => new Date(t);
+	const g = (mehr = {}) => ({ umfang: 'alle', entwarnungen: true, ruheVon: null, ruheBis: null, ...mehr });
+	const nacht = g({ ruheVon: 22, ruheBis: 7 });
+	const WARNUNG = { kritisch: false, entwarnung: false };
+	const KRITISCH = { kritisch: true, entwarnung: false };
+	const ENDE_KRITISCH = { kritisch: true, entwarnung: true };
+
+	it('„Nur kritische, mit Entwarnung“ bekommt auch die Entwarnung dazu', () => {
+		const nur = g({ umfang: 'kritisch' });
+		expect(geraet_will(nur, WARNUNG)).toBe('nein');
+		expect(geraet_will(nur, KRITISCH)).toBe('ja');
+		expect(geraet_will(nur, ENDE_KRITISCH)).toBe('ja');
+		expect(geraet_will(nur, { kritisch: false, entwarnung: true })).toBe('nein');
+		expect(geraet_will(g({ umfang: 'kritisch', entwarnungen: false }), ENDE_KRITISCH)).toBe('nein');
+	});
+
+	it.each([
+		['20:59', '2026-12-18T19:59:00Z', 'ja'],
+		['21:59', '2026-12-18T20:59:59Z', 'ja'],
+		['22:00', '2026-12-18T21:00:00Z', 'ruhe'],
+		['0:00', '2026-12-18T23:00:00Z', 'ruhe'],
+		['6:59', '2026-12-19T05:59:59Z', 'ruhe'],
+		['7:00', '2026-12-19T06:00:00Z', 'ja'],
+		// Ende der Sommerzeit: 2:30 gibt es zweimal, und um 7 ist trotzdem Schluss.
+		['2:30, das erste Mal', '2026-10-25T00:30:00Z', 'ruhe'],
+		['2:30, das zweite Mal', '2026-10-25T01:30:00Z', 'ruhe'],
+		['6:59 danach', '2026-10-25T05:59:00Z', 'ruhe'],
+		['7:00 danach', '2026-10-25T06:00:00Z', 'ja'],
+		// Beginn der Sommerzeit: auf 1:59 folgt 3:00.
+		['1:59', '2026-03-29T00:59:00Z', 'ruhe'],
+		['3:00', '2026-03-29T01:00:00Z', 'ruhe'],
+		['7:00 danach', '2026-03-29T05:00:00Z', 'ja']
+	])('Nachtruhe 22 bis 7, um %s', (_, t, will) => {
+		expect(geraet_will(nacht, WARNUNG, um(t))).toBe(will);
+		// Kritisches weckt immer, seine Entwarnung hat Zeit bis morgen.
+		expect(geraet_will(nacht, KRITISCH, um(t))).toBe('ja');
+		expect(geraet_will(nacht, ENDE_KRITISCH, um(t))).toBe(will);
+	});
+
+	it('zur vollen Stunde fällt kein Gerät zwischen „Ruhe“ und „ja“ hindurch', async () => {
+		await geraet('iphone', { ruheVon: 22, ruheBis: 7 });
+		const Echt = Date;
+		for (let vorher = 0; vorher < 200; vorher++) {
+			await db.update(pushAnmeldung).set({ ruheVerpasst: 0 });
+			post = [];
+			// Jeder Blick auf die Uhr kostet eine Millisekunde, irgendwo dazwischen wird es sieben.
+			let t = Echt.parse('2026-12-19T06:00:00Z') - vorher;
+			vi.stubGlobal('Date', class extends Echt { constructor(...a: [string]) { super(...((a.length ? a : [t++]) as [string])); } static now() { return t++; } });
+			await webhook({ ...eingang(), groupKey: `k${vorher}` });
+			vi.unstubAllGlobals();
+			expect(post.length + (await verpasst('iphone'))!, `${vorher} ms vorher`).toBe(1);
+		}
+	});
+
+	it('eine kritische Entwarnung kommt an, auch wenn das Gerät sonst nur Kritisches will', async () => {
+		await geraet('iphone', { umfang: 'kritisch' });
+		await webhook(eingang('firing', 'critical'));
+		await webhook(eingang('resolved', 'critical'));
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Behoben: Platte']);
+		// Eilig ist nur der Alarm.
+		expect(sendNotification.mock.calls.map(([, , o]) => o.urgency)).toEqual(['high', 'normal']);
+	});
+});
+
+describe('Die Zusammenfassung am Morgen', () => {
+	const ABEND = '2026-12-18T22:00:00Z';
+	const MORGEN = new Date('2026-12-19T06:00:30Z');
+	const nachts = async (n: number) => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date(ABEND) });
+		for (let i = 0; i < n; i++) await stand(...Array.from({ length: i + 1 }, (_, j) => ({ name: `A${j}` })));
+	};
+
+	it('zählt, was leise blieb, und kommt genau einmal', async () => {
+		await geraet('iphone', { ruheVon: 22, ruheBis: 7 });
+		await geraet('mac');
+		await nachts(3);
+		await stand({ name: 'A0' }, { name: 'A1' }, { name: 'A2' }, { name: 'Rauch', schwere: 'critical' });
+		expect(post.filter((p) => p.an === 'iphone').map((p) => p.titel)).toEqual(['Rauch']);
+		await nachtruhe_pruefen(new Date('2026-12-19T05:59:59Z'));
+		await Promise.all([nachtruhe_pruefen(MORGEN), nachtruhe_pruefen(MORGEN)]);
+		await nachtruhe_pruefen(MORGEN);
+		expect(post.filter((p) => p.marke === 'nachtruhe')).toMatchObject([{ an: 'iphone', text: '3 Mitteilungen kamen leise an. Nichts davon war kritisch.' }]);
+	});
+
+	it('konnte der Push-Dienst um sieben gerade nicht, kommt sie danach', async () => {
+		await geraet('iphone', { ruheVon: 22, ruheBis: 7 });
+		await nachts(1);
+		antworten.iphone = [503, 503];
+		await vorspulen(() => nachtruhe_pruefen(MORGEN));
+		expect(post).toEqual([]);
+		expect(await verpasst('iphone')).toBe(1);
+		await nachtruhe_pruefen(MORGEN);
+		await nachtruhe_pruefen(MORGEN);
+		expect(post).toMatchObject([{ marke: 'nachtruhe', text: 'Eine Mitteilung kam leise an. Nichts davon war kritisch.' }]);
+	});
+
+	it('lehnt er sie ab, versucht Vink es nicht jede Minute wieder', async () => {
+		await geraet('iphone', { ruheVon: 22, ruheBis: 7 });
+		await nachts(1);
+		antworten.iphone = [403];
+		await nachtruhe_pruefen(MORGEN);
+		await nachtruhe_pruefen(MORGEN);
+		expect(versuche).toEqual(['iphone']);
+	});
+});
+
+describe('Niemand ist zu erreichen', () => {
+	const START = Date.parse('2026-12-20T12:00:00Z');
+	const stoerung = (n: number) => (antworten.iphone = Array(n).fill(403));
+
+	it('ein Alarm aus einem Stand kommt nach, sobald es wieder geht: einmal, mit einer Zeile im Verlauf', async () => {
+		await mit_ersatz();
+		ersatz_geht = false;
+		await geraet('iphone');
+		await geraet('ipad', { ruheVon: 11, ruheBis: 15 });
+		const gehoert: string[] = [];
+		const weg = mithoeren((e) => e.art === 'mitteilung' && gehoert.push(e.daten.titel));
+		stoerung(3);
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({});
+		expect(await verlauf()).toEqual(['Platte: niemand']);
+		for (let m = 1; m <= 12; m++) await minute(START, m);
+		weg();
+		expect(post).toMatchObject([{ an: 'iphone', titel: 'Platte' }]);
+		expect(await verlauf()).toEqual(['Platte: 1 Gerät(e)']);
+		// Ein Licht in Home Assistant blinkt einmal, und das Gerät in der Ruhe zählt eine Mitteilung.
+		expect(gehoert).toEqual(['Platte']);
+		expect(await verpasst('ipad')).toBe(1);
+		expect((await aktive())[0].meldungen).toBe(1);
+	});
+
+	it('gleich beim nächsten Takt, dann immer seltener', async () => {
+		await geraet('iphone');
+		stoerung(100);
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({});
+		const wann: number[] = [];
+		for (let m = 1; m <= 40; m++) {
+			const vorher = versuche.length;
+			await minute(START, m);
+			if (versuche.length > vorher) wann.push(m);
+		}
+		expect(wann).toEqual([1, 2, 5, 12, 22, 32]);
+	});
+
+	it('wer gerade etwas tippt oder seinen Stand schickt, wartet nicht auf einen neuen Versuch', async () => {
+		await geraet('iphone');
+		stoerung(1);
+		await stand({});
+		await takt();
+		await stand({});
+		expect(versuche).toHaveLength(1);
+	});
+
+	it('Neues wartet nicht auf das, was gerade nicht ging', async () => {
+		await geraet('iphone');
+		stoerung(1);
+		await stand({});
+		await stand({}, { name: 'Rauch', schwere: 'critical' });
+		expect(post.map((p) => p.titel)).toEqual(['Rauch']);
+	});
+
+	it('der Ersatzweg genügt', async () => {
+		await mit_ersatz();
+		ersatz_geht = false;
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({});
+		ersatz_geht = true;
+		await minute(START, 1);
+		await minute(START, 2);
+		expect(await verlauf()).toEqual(['Platte: Ersatzweg']);
+		expect(ersatz.anfragen).toHaveLength(2);
+	});
+
+	it('endet der Alarm vorher, kommt weder er noch eine Entwarnung', async () => {
+		await geraet('iphone');
+		stoerung(1);
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({});
+		await stand();
+		for (let m = 1; m <= 5; m++) await minute(START, m);
+		expect(post).toEqual([]);
+	});
+
+	it('auch eine Entwarnung kommt nach, außer es feuert schon wieder', async () => {
+		await geraet('iphone');
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({ name: 'A' }, { name: 'B' });
+		stoerung(2);
+		await stand();
+		await stand({ name: 'B' });
+		for (let m = 1; m <= 5; m++) await minute(START, m);
+		expect(post.map((p) => p.titel)).toEqual(['A', 'B', 'B', 'Behoben: A']);
+	});
+
+	it('nach zwölf Stunden hilft eine Entwarnung niemandem mehr', async () => {
+		await geraet('iphone');
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({});
+		stoerung(1);
+		await stand();
+		await minute(START, 13 * 60);
+		expect(post.map((p) => p.titel)).toEqual(['Platte']);
+	});
+
+	const schicken = (e: AmEingang) =>
+		(eingang_weg as unknown as (x: object) => Promise<Response>)({ request: new Request('https://vink.test/eingang', { method: 'POST', body: JSON.stringify(e) }), locals: { schluessel: { id: 'umgebung' } } });
+	/** Verbindet einen Alertmanager, bei dem gerade nichts feuert und nichts stumm ist. */
+	const mit_alertmanager = async () => {
+		const am = await gegenstelle(() => ({ json: [] }));
+		await verbinden('alertmanager', am.url);
+		return am;
+	};
+
+	it('bei einem Webhook versucht es Alertmanager noch einmal, der Takt mischt sich nicht ein', async () => {
+		const am = await mit_alertmanager();
+		await geraet('iphone');
+		stoerung(1);
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		const gehoert: string[] = [];
+		const weg = mithoeren((e) => e.art === 'mitteilung' && gehoert.push(e.daten.titel));
+		const erste = await schicken(eingang());
+		expect(erste.status).toBe(503);
+		expect(await erste.json()).toMatchObject({ fehler: expect.any(String), zugestellt: 0 });
+		for (let m = 1; m <= 3; m++) await minute(START, m);
+		expect(post).toEqual([]);
+		expect((await schicken(eingang())).status).toBe(200);
+		expect(post).toHaveLength(1);
+		expect(await verlauf()).toEqual(['Platte: 1 Gerät(e)']);
+		expect((await aktive())[0].meldungen).toBe(1);
+		// Die nächste Erinnerung ist wieder eine eigene Mitteilung.
+		await schicken(eingang());
+		weg();
+		expect(await verlauf()).toHaveLength(2);
+		expect(gehoert).toEqual(['Platte', 'Platte']);
+		await am.zu();
+	});
+
+	it.each([['Grafana', '1'], ['ein Alertmanager, den Vink nicht abgleicht,', '4']])('%s bekommt „angenommen“, und Vink versucht es selbst weiter', async (_, version) => {
+		await geraet('iphone');
+		stoerung(1);
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		expect((await schicken({ ...eingang(), version })).status).toBe(200);
+		for (let m = 1; m <= 3; m++) await minute(START, m);
+		expect(await verlauf()).toEqual(['Platte: 1 Gerät(e)']);
+		// Eine Erinnerung, die niemanden erreicht, schickt der Absender noch einmal: Dass der Alarm feuert, weiß er ja.
+		stoerung(1);
+		expect((await schicken({ ...eingang(), version })).status).toBe(503);
+	});
+
+	it('und endet er, bevor ihn jemand sah, feuert er nicht für immer: Wer nie ein „angenommen“ bekam, meldet auch das Ende nicht', async () => {
+		await geraet('iphone');
+		stoerung(10);
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		const angenommen = (await schicken({ ...eingang(), version: '1' })).ok;
+		await minute(START, 1);
+		if (angenommen) await schicken({ ...eingang('resolved'), version: '1' });
+		expect(await aktive()).toEqual([]);
+		stoerung(0);
+		for (let m = 2; m <= 15; m++) await minute(START, m);
+		expect(post).toEqual([]);
+	});
+
+	it('endet er während der Störung und beginnt wieder, bleibt der Absender auf dem Laufenden: Nach einer Ablehnung hielte er ihn für schon gemeldet', async () => {
+		await geraet('iphone');
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		// Wie Grafana: Was als feuernd angenommen ist, meldet es nicht noch einmal.
+		let bekannt = false;
+		const grafana = async (status: 'firing' | 'resolved', seit: string) => {
+			if (bekannt === (status === 'firing')) return;
+			const e = { ...eingang(status), version: '1', alerts: eingang(status).alerts.map((a) => ({ ...a, startsAt: seit, endsAt: status === 'resolved' ? new Date().toISOString() : '' })) };
+			if ((await schicken(e)).ok) bekannt = status === 'firing';
+		};
+		await grafana('firing', '2026-12-20T11:00:00Z');
+		stoerung(100);
+		await grafana('resolved', '2026-12-20T11:00:00Z');
+		await minute(START, 5);
+		await grafana('firing', '2026-12-20T12:04:00Z');
+		expect(await aktive()).toHaveLength(1);
+		stoerung(0);
+		for (let m = 6; m <= 20; m++) await minute(START, m);
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Platte']);
+		await grafana('resolved', '2026-12-20T12:04:00Z');
+		expect(post.at(-1)!.titel).toBe('Behoben: Platte');
+		expect(await aktive()).toEqual([]);
+	});
+
+	it('auch eine Entwarnung aus einem Webhook kommt nach', async () => {
+		await geraet('iphone');
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await schicken({ ...eingang(), version: '1' });
+		stoerung(1);
+		expect((await schicken({ ...eingang('resolved'), version: '1', alerts: eingang('resolved').alerts.map((a) => ({ ...a, endsAt: new Date().toISOString() })) })).status).toBe(200);
+		await minute(START, 1);
+		await minute(START, 2);
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Behoben: Platte']);
+	});
+
+	it('beim Umstieg: Hat ein alter Alarm niemanden erreicht, ist der zweite Versuch keine Übernahme', async () => {
+		const am = await mit_alertmanager();
+		await geraet('iphone');
+		stoerung(1);
+		// Begann vor UEBERNAHME_AM (tests/umgebung.ts), und Vink kennt ihn noch nicht.
+		const alt = { ...eingang(), alerts: eingang().alerts.map((a) => ({ ...a, startsAt: '2026-12-10T10:00:00Z' })) };
+		expect((await schicken(alt)).status).toBe(503);
+		expect((await schicken(alt)).status).toBe(200);
+		expect(post.map((p) => p.titel)).toEqual(['Platte']);
+		await am.zu();
+	});
+
+	it('gemeldet, vorbei, feuert ungemeldet wieder, vorbei: Am Ende steht „Behoben“ auf dem Handy', async () => {
+		await geraet('iphone');
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({ name: 'A' });
+		stoerung(100);
+		await stand();
+		await minute(START, 1);
+		await stand({ name: 'A' });
+		await minute(START, 2);
+		await stand();
+		stoerung(0);
+		for (let m = 3; m <= 20; m++) await minute(START, m);
+		expect(post.map((p) => p.titel)).toEqual(['A', 'Behoben: A']);
+	});
+
+	it('wird das zweite Mal noch gemeldet, kommt für das erste keine Entwarnung mehr', async () => {
+		await geraet('iphone');
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({ name: 'A' });
+		stoerung(1);
+		await stand();
+		// Beides noch vor dem nächsten Takt.
+		await stand({ name: 'A' });
+		await stand();
+		for (let m = 1; m <= 20; m++) await minute(START, m);
+		expect(post.map((p) => p.titel)).toEqual(['A', 'A', 'Behoben: A']);
+	});
+
+	it('ist gar nichts eingerichtet, ist das kein Fehler: Alertmanager versuchte es sonst ewig', async () => {
+		expect(await webhook()).toMatchObject({ zugestellt: 0, ersatz: false, gescheitert: false });
+		await geraet('iphone', { umfang: 'kritisch' });
+		expect(await webhook()).toMatchObject({ gescheitert: false });
+		await stand({ name: 'Neu' });
+		await takt();
+		expect(await verlauf()).toHaveLength(3);
+	});
+});
+
+describe('Eine Flut von Alarmen, und niemand ist zu erreichen', () => {
+	const viele = Array.from({ length: 30 }, (_, i) => ({ name: `W${i}` }));
+
+	it('hält einen neuen nicht minutenlang auf', async () => {
+		await geraet('iphone');
+		antworten.iphone = Array(30).fill('nie');
+		const { sekunden } = await vorspulen(() => stand(...viele));
+		expect(sekunden).toBeLessThan(30);
+		// Der Push-Dienst ist wieder da: Alles kommt nach, das Kritische zuerst.
+		antworten = {};
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+		const start = Date.now();
+		await stand(...viele, { name: 'Zimmerbrand', schwere: 'critical' });
+		expect(post[0].titel).toBe('Zimmerbrand');
+		for (let m = 1; m <= 3; m++) await minute(start, m);
+		expect(post.map((p) => p.titel).sort()).toEqual([...viele.map((v) => v.name), 'Zimmerbrand'].sort());
+	});
+
+	it('schweigt der Push-Dienst, geht es über den Ersatzweg, und nur der erste wartet lange', async () => {
+		await mit_ersatz();
+		// Ein eigener Dienst: Vink merkt sich eine Minute lang, wer geschwiegen hat.
+		await geraet('iphone', { endpunkt: 'https://stumm.example.org/iphone' });
+		antworten.iphone = Array(30).fill('nie');
+		const { sekunden } = await vorspulen(() => Promise.all(Array.from({ length: 12 }, (_, i) => webhook({ ...eingang(), alerts: eingang().alerts.map((a) => ({ ...a, labels: { alertname: `W${i}` }, fingerprint: `w${i}` })) }))));
+		expect(ersatz.anfragen).toHaveLength(12);
+		expect(sekunden).toBeLessThan(45);
+		// Wieder da: Der nächste kommt aufs Handy.
+		antworten = {};
+		await webhook(eingang('firing', 'critical'));
+		expect(post.map((p) => p.titel)).toEqual(['Platte']);
+	});
+
+	it('auch ein langsamer Push-Dienst bekommt jede Minute wieder die volle Zeit', async () => {
+		await geraet('iphone', { endpunkt: 'https://langsam.example.org/iphone' });
+		antworten.iphone = ['nie', 'langsam', 'langsam'];
+		const start = Date.now();
+		await vorspulen(() => webhook());
+		// Zwei Sekunden sind ihm gerade zu wenig …
+		expect((await vorspulen(() => webhook(), start + 30_000)).wert).toMatchObject({ gescheitert: true });
+		// … aber nicht für immer.
+		expect((await vorspulen(() => webhook(), start + 90_000)).wert).toMatchObject({ zugestellt: 1 });
+	});
+
+	it('ein Alarm, den der Ersatzweg nicht mag, hält die anderen höchstens eine Minute auf', async () => {
+		await ersatz.zu();
+		ersatz = await gegenstelle((a) => (a.koerper.includes('Giftig') ? { status: 500 } : { json: {} }));
+		await mit_ersatz();
+		const start = Date.parse('2026-12-20T12:00:00Z');
+		vi.useFakeTimers({ toFake: ['Date'], now: start });
+		await stand({ name: 'Giftig', schwere: 'critical' }, { name: 'A' }, { name: 'B' });
+		await minute(start, 1);
+		await minute(start, 2);
+		expect((await verlauf()).sort()).toEqual(['A: Ersatzweg', 'B: Ersatzweg', 'Giftig: niemand']);
+	});
+
+	it('hat der Absender inzwischen aufgelegt, meldet Vink nicht trotzdem noch: Er versucht es ja wieder', async () => {
+		await geraet('iphone');
+		antworten.iphone = ['nie'];
+		const auflegen = new AbortController();
+		await vorspulen(async () => {
+			const erster = webhook();
+			const e = { ...eingang(), groupKey: 'zweiter' };
+			const zweiter = webhook_annehmen(e, JSON.stringify(e), 'schluessel:x', auflegen.signal);
+			auflegen.abort();
+			await erster;
+			await expect(zweiter).rejects.toThrow(/aufgelegt/);
+		});
+		expect(versuche).toHaveLength(1);
+	});
+
+	it('wer sonst aufgelegt hat, versucht es womöglich nicht wieder: Das meldet Vink trotzdem', async () => {
+		await geraet('iphone');
+		const e = { ...eingang(), version: '1' };
+		expect(await webhook_annehmen(e, JSON.stringify(e), 'schluessel:x', AbortSignal.abort())).toMatchObject({ zugestellt: 1 });
+	});
+});
+
+it('der Zeitgeber holt nach, was niemanden erreicht hat', async () => {
+	await geraet('iphone');
+	antworten.iphone = [403];
+	await stand({});
+	expect(post).toEqual([]);
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], now: Date.now() });
+	starten();
+	await vi.advanceTimersByTimeAsync(4500);
+	for (let i = 0; i < 500 && post.length === 0; i++) await new Promise((f) => setImmediate(f));
+	await stoppen();
+	expect(post.map((p) => p.titel)).toEqual(['Platte']);
+});
+
+it('beim Beenden schreibt Vink noch auf, was der Takt gerade verschickt', async () => {
+	await geraet('iphone');
+	await db.insert(alarm).values({ fingerabdruck: 'f', name: 'A', zustand: 'feuert', beginn: new Date(), labels: { alertname: 'A' }, annotationen: {}, absender: 'schluessel:app' });
+	let angekommen = () => {};
+	sendNotification.mockImplementationOnce(() => new Promise<void>((f) => (angekommen = f)));
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+	starten();
+	await vi.advanceTimersByTimeAsync(4500);
+	while (sendNotification.mock.calls.length === 0) await new Promise((f) => setImmediate(f));
+	const zu_ende = stoppen();
+	angekommen();
+	await zu_ende;
+	expect((await aktive())[0].gemeldetAm).not.toBeNull();
+	// Und danach rührt sich nichts mehr.
+	await vi.advanceTimersByTimeAsync(300_000);
+	expect(sendNotification).toHaveBeenCalledTimes(1);
+});
+
+describe('Jede Mitteilung genau einmal', () => {
+	/** In diese Tabelle lässt sich nichts mehr einfügen, etwa weil die Platte voll ist. */
+	const voll = (tabelle: unknown) => {
+		const echt = db.insert.bind(db);
+		return vi.spyOn(db, 'insert').mockImplementation(((t: unknown) => {
+			if (t === tabelle) throw new Error('could not extend file: No space left on device');
+			return echt(t as never);
+		}) as typeof db.insert);
+	};
+
+	it('auch wenn zwei Quellen einen gleichnamigen Alarm haben: Die Entwarnung der einen ersetzt nicht den der anderen', async () => {
+		await geraet('iphone');
+		await webhook();
+		await stand({});
+		await stand();
+		await webhook(eingang('resolved'));
+		const [am, app, app_vorbei, am_vorbei] = post;
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Platte', 'Behoben: Platte', 'Behoben: Platte']);
+		expect(app.marke).not.toBe(am.marke);
+		expect([app_vorbei.marke, am_vorbei.marke]).toEqual([app.marke, am.marke]);
+	});
+
+	it('auch wenn sich der Verlauf nicht schreiben lässt', async () => {
+		await geraet('iphone');
+		voll(meldung);
+		await stand({}).catch(() => undefined);
+		for (let m = 0; m < 5; m++) await takt({ nachholen: true }).catch(() => undefined);
+		expect(post).toHaveLength(1);
+		// Alertmanager bekommt beim ersten Mal 500 und versucht es noch einmal.
+		await expect(webhook()).rejects.toThrow();
+		expect(await webhook()).toMatchObject({ gescheitert: false });
+		expect(post).toHaveLength(2);
+		expect((await aktive()).every((a) => a.gemeldetAm)).toBe(true);
+	});
+
+	it('auch wenn sich am Gerät nicht vermerken lässt, dass es ankam', async () => {
+		await mit_ersatz();
+		await geraet('iphone');
+		const echt = db.update.bind(db);
+		vi.spyOn(db, 'update').mockImplementation(((t: unknown) => (t === pushAnmeldung ? { set: () => ({ where: () => Promise.reject(new Error('Connection terminated')) }) } : echt(t as never))) as unknown as typeof db.update);
+		expect(await webhook()).toMatchObject({ zugestellt: 1, ersatz: false });
+		expect(post).toHaveLength(1);
+	});
+
+	it('auch wenn Alertmanager mittendrin auflegt und es noch einmal versucht', async () => {
+		await geraet('iphone');
+		const auflegen = new AbortController();
+		sendNotification.mockImplementationOnce(async (_, inhalt: string) => (auflegen.abort(), post.push({ an: 'iphone', ...JSON.parse(inhalt) })));
+		const e = eingang();
+		await webhook_annehmen(e, JSON.stringify(e), 'schluessel:x', auflegen.signal);
+		expect(await webhook()).toMatchObject({ zugestellt: 1, gescheitert: false });
+		expect(post).toHaveLength(1);
+		// Danach ist eine Erinnerung wieder eine Erinnerung.
+		await webhook();
+		expect(post).toHaveLength(2);
+	});
+
+	it('stolpert die Datenbank beim Nachholen, fehlt danach keine Entwarnung', async () => {
+		await geraet('iphone');
+		await stand({ name: 'A' }, { name: 'B' });
+		antworten.iphone = [403];
+		await stand();
+		const echt = db.select.bind(db);
+		let mal = 0;
+		const s = vi.spyOn(db, 'select').mockImplementation(((...a: []) => {
+			if (++mal === 4) throw new Error('Connection terminated');
+			return echt(...a);
+		}) as typeof db.select);
+		await expect(takt({ nachholen: true })).rejects.toThrow();
+		s.mockRestore();
+		for (let m = 0; m < 3; m++) await takt({ nachholen: true });
+		expect(post.map((p) => p.titel).sort()).toEqual(['A', 'B', 'Behoben: A', 'Behoben: B']);
+	});
+
+	it('auch wenn Takt, Webhooks und Stände durcheinander kommen', async () => {
+		await geraet('iphone');
+		const namen = Array.from({ length: 12 }, (_, i) => `A${i}`);
+		await Promise.all([
+			...namen.map((_, i) => stand(...namen.slice(0, i + 1).map((name) => ({ name })))),
+			...Array.from({ length: 8 }, () => takt()),
+			webhook(),
+			...namen.map(() => stand(...namen.map((name) => ({ name }))))
+		]);
+		expect(post.map((p) => p.titel).sort()).toEqual([...namen, 'Platte'].sort());
+	});
+
+	it('hundert Alarme einer Art sind eine Mitteilung, hundert Arten hundert', async () => {
+		await geraet('iphone');
+		await stand(...Array.from({ length: 100 }, (_, i) => ({ host: `h${i}` })));
+		expect(post).toMatchObject([{ titel: 'Platte', text: 'h0 ist voll\nh1 ist voll\nh2 ist voll\nund 97 weitere', aktiv: 100, pfad: '/aktiv' }]);
+		post = [];
+		await stand_uebernehmen('schluessel:andere', stand_lesen({ alarme: Array.from({ length: 100 }, (_, i) => ({ labels: { alertname: `B${i}` } })) }));
+		expect(post).toHaveLength(100);
+	});
+
+	it('wird ein Alarm von Hand beendet, während er dran wäre, gibt es keine Entwarnung für nichts', async () => {
+		await geraet('iphone');
+		await alarm_stummschalten({ name: 'Platte', labels: {} }, 'alle', new Date(Date.now() + 3600_000), 'anna');
+		await stand({});
+		await db.delete(stummschaltung);
+		const [a] = await aktive();
+		for (let i = 0; i < 12; i++) {
+			await db.update(alarm).set({ zustand: 'feuert', ende: null, gemeldetAm: null, unterdrueckt: false });
+			const lauf = takt();
+			for (let j = 0; j < i; j++) await db.select().from(stummschaltung);
+			await beenden(eq(alarm.id, a.id));
+			await lauf;
+		}
+		expect(post.filter((p) => p.titel.startsWith('Behoben'))).toEqual([]);
+	});
+});

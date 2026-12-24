@@ -78,7 +78,8 @@ export const load: PageServerLoad = async ({ params, depends }) => {
 			stumm === null
 				? null
 				: stumm
-						.filter((s) => s.status.state !== 'expired' && passt(s.matchers, a.labels))
+						// Eine erst geplante Wartung schaltet noch nichts stumm.
+						.filter((s) => s.status.state === 'active' && passt(s.matchers, a.labels))
 						.map((s) => ({ id: s.id, bis: s.endsAt, von: s.createdBy, kommentar: s.comment, alle: s.matchers.length === 1 })),
 		jetzt: new Date().toISOString()
 	};

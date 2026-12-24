@@ -11,7 +11,9 @@
  * Genau das sagt sie auch: Scheitert das Öffnen einer
  * Seite am Netz, kommt statt Safaris Fehlerseite eine eigene, im Stil
  * der App, ohne alten Stand. Sie versucht es von selbst wieder, sobald
- * das Netz zurück ist.
+ * das Netz zurück ist. Dasselbe, wenn der Proxy davor mit 502 bis 504
+ * antwortet, weil Vink gerade neu startet: Die App vom Home-Bildschirm hat
+ * keinen Neu-laden-Knopf, seine leere Seite bliebe für immer stehen.
  *
  * SvelteKit meldet ihn selbst an; der Weg `/service-worker.js` ist in
  * hooks.server.ts offen.
@@ -58,18 +60,18 @@ button:active{opacity:.6}
 <p>Vink erreicht den Server gerade nicht, deshalb steht hier kein alter Stand. Mitteilungen kommen davon unabhängig weiter an.</p>
 <button onclick="location.reload()">Erneut versuchen</button>
 </main>
-<script>addEventListener('online',()=>location.reload());setInterval(()=>navigator.onLine&&fetch('/gesundheit',{cache:'no-store'}).then(a=>a.ok&&location.reload()).catch(()=>{}),15000)</script>
+<script>navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.art==='oeffnen')location.href=e.data.pfad});addEventListener('online',()=>location.reload());setInterval(()=>navigator.onLine&&fetch('/gesundheit',{cache:'no-store'}).then(a=>a.ok&&location.reload()).catch(()=>{}),15000)</script>
 </body></html>`;
+
+const ohne_netz = () => new Response(OHNE_NETZ, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+/** Vink kennzeichnet seine eigenen Seiten, auch seine Fehlerseiten mit 503. Ohne das Zeichen antwortet der Proxy davor. */
+const vom_proxy = (a: Response) => [502, 503, 504].includes(a.status) && !a.headers.has('x-sveltekit-page');
 
 sw.addEventListener('fetch', (event) => {
 	const anfrage = event.request;
 	if (anfrage.mode !== 'navigate' || anfrage.method !== 'GET') return;
 	if (new URL(anfrage.url).origin !== sw.location.origin) return;
-	event.respondWith(
-		fetch(anfrage).catch(
-			() => new Response(OHNE_NETZ, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
-		)
-	);
+	event.respondWith(fetch(anfrage).then((a) => (vom_proxy(a) ? ohne_netz() : a), ohne_netz));
 });
 
 sw.addEventListener('push', (event) => {
@@ -121,7 +123,8 @@ sw.addEventListener('notificationclick', (event) => {
 			// Laden der ganzen Seite, mit dem Einschieben wie beim Tippen.
 			for (const f of fenster) {
 				if (new URL(f.url).origin === sw.location.origin) {
-					await f.focus();
+					// Lässt es sich nicht nach vorn holen, soll es trotzdem dort stehen, wenn man es öffnet.
+					await f.focus().catch(() => undefined);
 					f.postMessage({ art: 'oeffnen', pfad });
 					return;
 				}

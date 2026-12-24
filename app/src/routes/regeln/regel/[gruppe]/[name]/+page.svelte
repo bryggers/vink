@@ -13,6 +13,7 @@
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { live } from '#lib/live.svelte';
 	import { tick } from '#lib/haptik';
 	import { SCHWERE, schwere } from '#lib/schwere';
 	import { bereich_pfad, ohne_vorlagen, regel_pfad, wartezeit_text } from '#lib/regeln';
@@ -20,6 +21,7 @@
 	import { dauer, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import { aktion } from '#lib/aktion';
+	import { einmal } from '#lib/einmal';
 	import { DAUERN } from '#lib/stumm';
 	import { eingabe_einheit, eingabe_wert, type Ergebnis, type Probe } from '#lib/schwelle';
 
@@ -32,7 +34,7 @@
 		jetzt = new Date(data.jetzt).getTime();
 		const t = setInterval(() => {
 			jetzt = Date.now();
-			if (document.visibilityState === 'visible') void invalidate('app:regeln');
+			if (document.visibilityState === 'visible' && live.steht) void invalidate('app:regeln', true);
 		}, 30_000);
 		return () => clearInterval(t);
 	});
@@ -63,13 +65,16 @@
 			text: `„${r.titel}“ stumm bis ${zeitpunkt(r_.daten.bis, new Date())}`,
 			rueckgaengig: async () => {
 				const z = await aktion(`${hier}?/aufheben`, { id: r_.daten.id });
-				if (!z.ok) hinweis_zeigen({ text: z.fehler });
+				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 				await invalidate('app:alarme');
 			}
 		});
 	}
 
-	async function aufheben(s: { id: string; bis: string; art: string }) {
+	const je_schaltung = einmal();
+	const aufheben = (s: { id: string; bis: string; art: string }) => je_schaltung(s.id, () => laut_machen(s));
+
+	async function laut_machen(s: { id: string; bis: string; art: string }) {
 		const z = await aktion(`${hier}?/aufheben`, { id: s.id });
 		if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 		await invalidate('app:alarme');
@@ -77,7 +82,7 @@
 			text: s.art.startsWith('Wartung') ? `${s.art} aufgehoben` : `„${r.titel}“ meldet sich wieder`,
 			rueckgaengig: async () => {
 				const w = await aktion(`${hier}?/wiederherstellen`, { id: s.id, bis: s.bis });
-				if (!w.ok) hinweis_zeigen({ text: w.fehler });
+				if (!w.ok) return hinweis_zeigen({ text: w.fehler });
 				await invalidate('app:alarme');
 			}
 		});
@@ -469,6 +474,12 @@
 		font-size: var(--titel-1);
 		font-weight: 700;
 		line-height: 1.2;
+		overflow-wrap: anywhere;
+	}
+
+	/* Fehler der Quelle und Dateinamen sind oft ein einziges langes Wort. */
+	.band p,
+	.fuss {
 		overflow-wrap: anywhere;
 	}
 

@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { gruppen_name } from '#lib/bereiche';
+import { ist_kennung } from '#lib/server/alarme';
 import { bereich_loeschen, bereich_sichern, bereich_verschieben, eigene_bereiche } from '#lib/server/bereiche';
 import { EingabeFehler } from '#lib/server/fehler';
 import { regelwerk_wenn_da } from '#lib/server/regeln';
@@ -20,7 +21,7 @@ export const load: PageServerLoad = async () => {
 
 const kennung = (d: FormData) => {
 	const id = Number(d.get('id'));
-	return Number.isInteger(id) && id > 0 ? id : null;
+	return ist_kennung(id) ? id : null;
 };
 
 export const actions: Actions = {
@@ -33,8 +34,11 @@ export const actions: Actions = {
 			gruppen = null;
 		}
 		if (!Array.isArray(gruppen) || gruppen.some((g) => typeof g !== 'string')) return fail(400, { fehler: 'Die Auswahl kam nicht richtig an.' });
+		// Ohne Kennung ist es ein neuer.
+		const id = kennung(d);
+		if (id === null && d.get('id')) return fail(404, { fehler: 'Diesen Bereich gibt es nicht mehr.' });
 		try {
-			await bereich_sichern(kennung(d), {
+			await bereich_sichern(id, {
 				name: String(d.get('name') ?? ''),
 				gruppen: gruppen as string[],
 				label: { name: String(d.get('label_name') ?? ''), wert: String(d.get('label_wert') ?? '') }
