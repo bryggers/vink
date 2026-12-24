@@ -459,26 +459,28 @@
 		.navigation {
 			position: fixed;
 			z-index: 20;
-			left: 50%;
+			/* Mit Rändern in die Mitte, nicht mit `transform`: Auf einem iPhone wirkte das einmal doppelt, und die halbe Leiste lag neben dem Schirm. */
+			left: 0;
+			right: 0;
+			margin-inline: auto;
 			bottom: var(--kapsel-unten);
 			height: var(--kapsel-hoehe);
 			width: min(calc(100vw - 2 * var(--seitenrand)), 360px);
 			padding: 4px;
 			border-radius: var(--radius-rund);
 			box-sizing: border-box;
-			transform: translateX(-50%);
 			transform-origin: 50% 100%;
 			transition: transform 0.28s cubic-bezier(0.3, 0.9, 0.4, 1);
 		}
 
 		/* Beim Runterscrollen kleiner, als Ganzes skaliert. */
 		.navigation.klein {
-			transform: translateX(-50%) scale(0.84);
+			transform: scale(0.84);
 		}
 
 		@media (prefers-reduced-motion: reduce) {
 			.navigation.klein {
-				transform: translateX(-50%);
+				transform: none;
 			}
 		}
 

@@ -2,6 +2,10 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.8 (2026-12-24)
+
+- **Die Leiste unten sitzt am iPhone fest in der Mitte.** In einer Schwester-App mit derselben Leiste lag einmal ihre linke Hälfte neben dem Schirm: Safari hatte die Verschiebung, mit der sie zentriert war, doppelt gerechnet. Jetzt kommt sie ohne aus. Zu sehen ist sonst kein Unterschied.
+
 ## 0.3.7 (2026-12-24)
 
 - **Ein Tipp auf eine Mitteilung öffnet am iPhone und iPad jetzt den Alarm**, auch wenn Vink schon läuft. Bisher kam Vink dann nur nach vorn und zeigte, was zuletzt offen war: iOS sagte niemandem, dass jemand getippt hatte ([WebKit 268797](https://bugs.webkit.org/show_bug.cgi?id=268797)). Jetzt nennt die Mitteilung ihr Ziel, und iOS öffnet es selbst (ab iOS 18.4).
