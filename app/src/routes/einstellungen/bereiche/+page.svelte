@@ -10,7 +10,7 @@
 	import Symbol from '#lib/components/Symbol.svelte';
 	import { aktion } from '#lib/aktion';
 	import type { Bereich } from '#lib/bereiche';
-	import { tick } from '#lib/haptik';
+	import { spuerbar } from '#lib/haptik';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 
 	let { data } = $props();
@@ -41,7 +41,6 @@
 	}
 
 	function umschalten(g: string) {
-		tick();
 		gewaehlt = gewaehlt.includes(g) ? gewaehlt.filter((x) => x !== g) : [...gewaehlt, g];
 	}
 
@@ -112,11 +111,11 @@
 	{#snippet rechts()}
 		<button type="submit" form="bereich" class="kopfknopf fett" disabled={sendet || !name.trim()}>Sichern</button>
 	{/snippet}
-	<form id="bereich" onsubmit={sichern} novalidate>
+	<form id="bereich" onsubmit={sichern} oninput={() => (fehler = null)} novalidate>
 		<div class="blatt-karte">
 			<label class="blatt-zeile">
 				<span class="nur-vorlesen">Name</span>
-				<input class="blatt-feld links" type="text" bind:value={name} placeholder="Name, z. B. Netzwerk" maxlength="40" autocomplete="off" enterkeyhint="done" />
+				<input class="blatt-feld links" type="text" bind:value={name} placeholder="Name, z. B. Netzwerk" maxlength="40" autocomplete="off" />
 			</label>
 		</div>
 		{#if fehler}<p class="blatt-fussnote blatt-fehler" role="alert">{fehler}</p>{/if}
@@ -126,7 +125,7 @@
 			<div class="blatt-karte">
 				{#each data.gruppen as g (g.gruppe)}
 					{@const an = gewaehlt.includes(g.gruppe)}
-					<button type="button" class="blatt-zeile blatt-knopfzeile" role="checkbox" aria-checked={an} onclick={() => umschalten(g.gruppe)}>
+					<button type="button" class="blatt-zeile blatt-knopfzeile" role="checkbox" use:spuerbar aria-checked={an} onclick={() => umschalten(g.gruppe)}>
 						<span class="spalte">
 							<span>{g.name}</span>
 							<span class="klein">

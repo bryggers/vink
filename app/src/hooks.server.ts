@@ -1,13 +1,14 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { json, redirect } from '@sveltejs/kit';
 import { dev } from '$app/env';
+import { gefragt_lesen, GEFRAGT_KOPF, STAND_KOPF, stand_schreiben, ZWEIFEL_KOPF } from '#lib/frische';
 import { SCHEIN_BENUTZER } from '$app/env/private';
 import { abgleich_wenn_faellig, alle_wenn_faellig } from '#lib/server/abgleich';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
 import { aus_kopfzeile, schluessel_aufloesen, type SchluesselBereich } from '#lib/server/api_schluessel';
 import { SITZUNGS_COOKIE, benutzer_nach_namen, benutzer_uebernehmen, sitzung_pruefen, sitzungs_cookie_setzen, sitzungs_hash } from '#lib/server/auth';
 import { db_schliessen } from '#lib/server/db';
-import { alle_stroeme_schliessen } from '#lib/server/live';
+import { alle_stroeme_schliessen, stand } from '#lib/server/live';
 import { log_schuetzen } from '#lib/server/protokoll';
 import { push_bereit } from '#lib/server/push';
 import { starten, stoppen } from '#lib/server/takt';
@@ -74,7 +75,13 @@ const SCHUTZ = { 'content-security-policy': "frame-ancestors 'none'", 'x-frame-o
 const BEREICH_TEXT: Record<SchluesselBereich, string> = { melden: '„Alarme melden“', lesen: '„Nur lesen“', haushalt: '„Voller Zugriff“' };
 
 export const handle: Handle = async (anfrage) => {
+	const { event } = anfrage;
+	// Vor dem Laden: Was währenddessen geschieht, steckt womöglich nicht mehr in der Antwort.
+	event.locals.frische = { ...stand(), gefragt: gefragt_lesen(event.request.headers.get(GEFRAGT_KOPF)) };
+	event.locals.zweifel = event.request.headers.has(ZWEIFEL_KOPF);
 	const antwort = await einlassen(anfrage);
+	// Und nach einer Aktion: So erkennt die Seite ihre eigene Änderung, wenn die Leitung sie meldet.
+	if (event.request.headers.has('x-sveltekit-action')) antwort.headers.set(STAND_KOPF, stand_schreiben(stand()));
 	for (const [k, w] of Object.entries(SCHUTZ)) if (!antwort.headers.has(k)) antwort.headers.set(k, w);
 	return antwort;
 };

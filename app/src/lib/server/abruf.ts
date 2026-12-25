@@ -113,8 +113,15 @@ export async function abrufen(z: Ziel, pfad: string, init: Anfrage = {}): Promis
 	return antwort;
 }
 
-const abgebrochen = (wo: string, f: unknown, ms = 8000) =>
-	f instanceof Error && f.name === 'TimeoutError' ? new Verstummt(wo, ms) : new AbrufFehler(`${wo}: ${ursache(f)}`, 0);
+/** Die Verbindung kam gar nicht erst zustande: Geschickt ist dann sicher nichts. */
+export class NichtErreicht extends AbrufFehler {}
+const NIE_VERBUNDEN = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'];
+
+function abgebrochen(wo: string, f: unknown, ms = 8000): AbrufFehler {
+	if (f instanceof Error && f.name === 'TimeoutError') return new Verstummt(wo, ms);
+	const grund = ursache(f);
+	return new (NIE_VERBUNDEN.includes(grund) ? NichtErreicht : AbrufFehler)(`${wo}: ${grund}`, 0);
+}
 
 /** `fetch` sagt nur „fetch failed“; der Grund steckt in `cause`. */
 function ursache(f: unknown): string {

@@ -4,8 +4,9 @@
 	 * Stummschalten über Alertmanager, für diesen einen oder für alle
 	 * seiner Art. Kommt man über eine Mitteilung, landet man hier.
 	 */
-	import { enhance, type SubmitFunction } from '$app/forms';
-	import { page } from '$app/state';
+	import { slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+	import { navigating, page } from '$app/state';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
@@ -13,11 +14,13 @@
 	import PlejeKarte from '#lib/components/PlejeKarte.svelte';
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import Verlaufskurve from '#lib/components/Verlaufskurve.svelte';
+	import { aktion } from '#lib/aktion';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 	import { nachgereicht } from '#lib/nachgereicht.svelte';
+	import { nur_fuer } from '#lib/nur_fuer.svelte';
+	import { nachladen } from '#lib/nachladen';
 	import { nach_safari } from '#lib/nach_safari';
-	import { am_netz, keine_verbindung } from '#lib/netz';
-	import { tick } from '#lib/haptik';
+	import { laufende_zeit } from '#lib/uhr.svelte';
 	import { anmerkung_name, ist_adresse, LEISE_LABELS, ueberschrift, zeile } from '#lib/alarm';
 	import { SCHWERE, schwere } from '#lib/schwere';
 	import { DAUERN, WARTUNG_KOMMENTAR } from '#lib/stumm';
@@ -25,11 +28,16 @@
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import { dauer, tag_ausgeschrieben, uhrzeit, zeitpunkt } from '#lib/zeit';
 
-	let { data, form } = $props();
+	let { data } = $props();
 	const a = $derived(data.alarm);
 	const feuert = $derived(a.zustand === 'feuert');
 	const kurve = nachgereicht(() => data.alarm.id, () => data.kurve);
 	const pleje = nachgereicht(() => data.alarm.id, () => data.pleje);
+	/** Kommt sie nach, gilt bis dahin, was Pleje zuletzt sagte. */
+	const karte = $derived(pleje.unterwegs ? (data.pleje_vorerst ?? null) : pleje.wert);
+	const ruhig = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	/** Kommt doch nichts, klappt der freigehaltene Platz zu, statt zu verschwinden. */
+	const klappen = { duration: ruhig ? 0 : 280, easing: cubicOut };
 	// Woher: Aktiv, Verlauf oder eine Regel; nur eigene Pfade.
 	const von = $derived.by(() => {
 		const v = page.url.searchParams.get('von') ?? '';
@@ -52,9 +60,11 @@
 		return s.alle ? `Alle ${a.name}` : 'Nur dieser';
 	}
 
-	let blatt_offen = $state(false);
+	const blatt = nur_fuer(() => a.id);
 	let umfang = $state<'dieser' | 'alle'>('dieser');
-	let sendet = $state(false);
+	/** An welchen Alarmen gerade etwas unterwegs ist. Eine Mitteilung kann dazwischen zu einem anderen führen, dort geht alles weiter. */
+	let unterwegs = $state.raw<number[]>([]);
+	const sendet = $derived(unterwegs.includes(a.id));
 
 	const labels = $derived(Object.entries(a.labels).filter(([k]) => !LEISE_LABELS.has(k)));
 	const in_ha = $derived(ist_adresse(a.annotationen.home_assistant ?? '') ? a.annotationen.home_assistant : null);
@@ -65,36 +75,52 @@
 			.filter(([k, v]) => !(k === 'pleje' && data.pleje) && !(k === 'home_assistant' && ist_adresse(v)))
 			.map(([k, v]) => ({ k, name: anmerkung_name(k), v }))
 	);
-	// „Feuert seit“ läuft mit, auch ohne neue Daten.
-	let jetzt = $state(Date.now());
-	$effect(() => {
-		jetzt = new Date(data.jetzt).getTime();
-		const t = setInterval(() => (jetzt = Date.now()), 30_000);
-		return () => clearInterval(t);
-	});
+	const uhr = laufende_zeit(() => data.jetzt);
+	const jetzt = $derived(uhr.ms);
 	const laenge = $derived((a.ende ? new Date(a.ende).getTime() : jetzt) - new Date(a.beginn).getTime());
-	let beenden_fragen = $state(false);
+	const beenden = nur_fuer(() => a.id);
 	let beenden_form: HTMLFormElement | undefined = $state();
 	// Endet der Alarm, während ein Blatt offen ist, gibt es nichts mehr stummzuschalten oder zu beenden.
 	$effect(() => {
-		if (!feuert) blatt_offen = false;
-		if (!a.von_hand) beenden_fragen = false;
+		if (!feuert) blatt.offen = false;
+		if (!a.von_hand) beenden.offen = false;
 	});
 
-	/** Ohne Netz bleibt die Seite stehen und sagt, was offen blieb (lib/netz.ts). Ein zweiter Tipp wartet auf den ersten. */
-	const absenden = (zustand: string, danach?: () => void): SubmitFunction => ({ cancel }) => {
-		if (sendet) return cancel();
-		sendet = true;
-		return async ({ result, update }) => {
-			if (result.type === 'error' && am_netz(result.error)) keine_verbindung('der Alarm', zustand);
-			else await update();
-			sendet = false;
-			danach?.();
-		};
+	/** Was dabei schiefging, und an welchem Alarm. */
+	let fehler = $state.raw<{ alarm: number; text: string } | null>(null);
+
+	const GETAN = {
+		aufheben: (titel: string) => `Stummschaltung für ${titel} aufgehoben`,
+		stummschalten: (titel: string) => `${titel} ist stumm`,
+		beenden: (titel: string) => `${titel} ist behoben`
+	};
+	/**
+	 * Schickt ein Formular ab, auch wenn es gerade schon zurück zur Liste geht:
+	 * Der Alarm steht dann noch da, die Adresse ist aber schon ihre, und ein
+	 * `?/aufheben` ginge an sie. Deshalb nennt jedes Formular seinen Alarm. Ist
+	 * man danach nicht mehr hier, steht unten im Hinweis, was daraus wurde.
+	 * Solange es läuft, tut ein zweiter Tipp nichts.
+	 */
+	const absenden = (was: keyof typeof GETAN) => async (e: SubmitEvent) => {
+		e.preventDefault();
+		if (sendet || (was === 'stummschalten' && !blatt.offen)) return;
+		const { id } = a;
+		unterwegs = [...unterwegs, id];
+		fehler = null;
+		const titel = `„${ueberschrift(a)}“`;
+		const hier = () => page.url.pathname === `/alarm/${id}` && !navigating.to;
+		const f = e.target as HTMLFormElement;
+		const r = await aktion(f.action, Object.fromEntries(new FormData(f, e.submitter)) as Record<string, string>);
+		if (r.ok) {
+			await nachladen();
+			if (!hier()) hinweis_zeigen({ text: GETAN[was](titel) });
+		} else if (hier()) fehler = { alarm: id, text: r.fehler };
+		else hinweis_zeigen({ text: `${titel}: ${r.fehler}` });
+		unterwegs = unterwegs.filter((x) => x !== id);
+		blatt.fertig(id);
 	};
 
 	async function kopieren(wert: string) {
-		tick();
 		try {
 			await navigator.clipboard.writeText(wert);
 			hinweis_zeigen({ text: `„${wert.length > 40 ? wert.slice(0, 39) + '…' : wert}“ kopiert` });
@@ -105,7 +131,6 @@
 
 	/** Teilen-Blatt von iOS (Nachricht an jemanden, Notiz); sonst kopieren. */
 	async function teilen() {
-		tick();
 		const text = [
 			`${feuert ? SCHWERE[schwere(a.schwere)].wort : 'Behoben'}: ${ueberschrift(a)}`,
 			zeile(a),
@@ -149,10 +174,10 @@
 
 	<p class="beschreibung">{zeile(a)}</p>
 
-	{#if form?.fehler}
+	{#if fehler?.alarm === a.id}
 		<div class="band kritisch" role="alert">
 			<SchwereSymbol schwere="critical" groesse="1.3em" />
-			<p>{form.fehler}</p>
+			<p>{fehler.text}</p>
 		</div>
 	{/if}
 
@@ -174,24 +199,41 @@
 		</p>
 	{/if}
 
-	{#if pleje.wert}<PlejeKarte karte={pleje.wert} alarm_id={a.id} />{/if}
+	<!-- Ein anderer Alarm fängt neu an: Was zum vorigen gehörte, klappt nicht erst noch zu. -->
+	{#key a.id}
+		{#if karte}
+			<!-- Kommt sie überraschend spät, schiebt sie sich sanft dazwischen. War der Platz schon frei, setzt sie sich hinein. -->
+			<div in:slide={{ ...klappen, duration: data.pleje_kommt ? 0 : klappen.duration }} out:slide={klappen}>
+				<PlejeKarte {karte} alarm_id={a.id} />
+			</div>
+		{:else if pleje.unterwegs && data.pleje_kommt}
+			<!-- So hoch wie eine gewöhnliche Aufgabe in PlejeKarte.svelte: vier Angaben, der Knopf, der Fußtext. -->
+			<section class="gruppe" aria-busy="true" out:slide={{ ...klappen, duration: karte ? 0 : klappen.duration }}>
+				<h2>Pflege</h2>
+				<ul class="liste">
+					{#each { length: 5 } as _, i (i)}<li><div class="zeile"><span class="haupt">&nbsp;</span></div></li>{/each}
+				</ul>
+				<p class="fuss">Aus Pleje. Eingetragen wird es dort, der Alarm endet kurz danach von selbst.</p>
+			</section>
+		{/if}
 
-	{#if kurve.wert}
-		<section class="gruppe">
-			<h2>Verlauf</h2>
-			<Verlaufskurve
-				id={a.id}
-				anfang={kurve.wert}
-				beginn={a.beginn}
-				ende={a.ende}
-				farbe={feuert ? SCHWERE[schwere(a.schwere)].farbe : 'var(--schwere-behoben)'}
-			/>
-			<p class="fuss">
-				Der Messwert der Regel{#if kurve.wert.schwelle !== null}, gestrichelt ihre Schwelle{/if}. Getönt:
-				{feuert ? 'seit wann der Alarm feuert' : 'solange der Alarm feuerte'}.
-			</p>
-		</section>
-	{/if}
+		{#if kurve.wert || kurve.unterwegs}
+			<section class="gruppe" out:slide={klappen}>
+				<h2>Verlauf</h2>
+				<Verlaufskurve
+					id={a.id}
+					anfang={kurve.wert}
+					beginn={a.beginn}
+					ende={a.ende}
+					farbe={feuert ? SCHWERE[schwere(a.schwere)].farbe : 'var(--schwere-behoben)'}
+				/>
+				<p class="fuss">
+					Der Messwert der Regel{#if data.mit_schwelle}, gestrichelt ihre Schwelle{/if}. Getönt:
+					{feuert ? 'seit wann der Alarm feuert' : 'solange der Alarm feuerte'}.
+				</p>
+			</section>
+		{/if}
+	{/key}
 
 	<section class="gruppe">
 		<ul class="liste">
@@ -242,7 +284,7 @@
 				<ul class="liste">
 					{#each data.stumm as s (s.id)}
 						<li>
-							<form method="POST" action="?/aufheben" use:enhance={absenden('ist noch stumm')}>
+							<form method="POST" action="/alarm/{a.id}?/aufheben" onsubmit={absenden('aufheben')}>
 								<input type="hidden" name="id" value={s.id} />
 								<div class="zeile">
 									<span class="symbol-stumm"><Symbol name="stumm" gefuellt groesse="1.4em" /></span>
@@ -259,7 +301,7 @@
 			{:else}
 				<ul class="liste">
 					<li>
-						<button class="zeile knopf" type="button" onclick={() => (blatt_offen = true)}>
+						<button class="zeile knopf" type="button" onclick={() => ((umfang = 'dieser'), (blatt.offen = true))}>
 							<Symbol name="stumm" groesse="1.2em" /> Stummschalten …
 						</button>
 					</li>
@@ -273,12 +315,12 @@
 		<section class="gruppe">
 			<ul class="liste">
 				<li>
-					<button class="zeile knopf" type="button" onclick={() => (beenden_fragen = true)}>Als behoben eintragen …</button>
+					<button class="zeile knopf" type="button" onclick={() => (beenden.offen = true)}>Als behoben eintragen …</button>
 				</li>
 			</ul>
 			<p class="fuss">Sonst endet er, sobald sein Absender Entwarnung schickt.</p>
 		</section>
-		<form method="POST" action="?/beenden" use:enhance={absenden('ist unverändert')} bind:this={beenden_form} hidden></form>
+		<form method="POST" action="/alarm/{a.id}?/beenden" onsubmit={absenden('beenden')} bind:this={beenden_form} hidden></form>
 	{/if}
 
 	{#if labels.length > 0}
@@ -338,19 +380,14 @@
 	<p class="kennung">{a.name} · {a.meldungen}-mal gemeldet</p>
 </Seite>
 
-<Blatt bind:offen={blatt_offen} titel="Wie lange stumm?">
+<Blatt bind:offen={blatt.offen} titel="Wie lange stumm?">
 	<div class="umfang">
 		<div class="segmente" role="group" aria-label="Was stummschalten">
 			<button type="button" aria-pressed={umfang === 'dieser'} onclick={() => (umfang = 'dieser')}>Nur dieser</button>
 			<button type="button" aria-pressed={umfang === 'alle'} onclick={() => (umfang = 'alle')}>Alle dieser Art</button>
 		</div>
 	</div>
-	<form
-		method="POST"
-		action="?/stummschalten"
-		class="wahl"
-		use:enhance={absenden('ist noch laut', () => (blatt_offen = false))}
-	>
+	<form method="POST" action="/alarm/{a.id}?/stummschalten" class="wahl" onsubmit={absenden('stummschalten')}>
 		<input type="hidden" name="umfang" value={umfang} />
 		{#each DAUERN as d (d.wert)}
 			<button name="dauer" value={d.wert} disabled={sendet}>{d.text}</button>
@@ -359,18 +396,18 @@
 </Blatt>
 
 <Aktionsblatt
-	offen={beenden_fragen}
+	offen={beenden.offen}
 	nachricht="Meldet der Absender ihn noch einmal, feuert er wieder."
 	aktionen={[
 		{
 			text: 'Als behoben eintragen',
 			tun: () => {
-				beenden_fragen = false;
-				beenden_form?.requestSubmit();
+				if (beenden.offen) beenden_form?.requestSubmit();
+				beenden.offen = false;
 			}
 		}
 	]}
-	onabbrechen={() => (beenden_fragen = false)}
+	onabbrechen={() => (beenden.offen = false)}
 />
 
 <style>
@@ -453,6 +490,15 @@
 		overflow-wrap: anywhere;
 	}
 
+	/* Bei großer Schrift nähme das Zeichen davor dem Titel den Platz. */
+	.kopf > :global(:first-child) {
+		font-size: min(1em, 24px);
+	}
+
+	.kopf > div {
+		min-width: 0;
+	}
+
 	.beschreibung {
 		font-size: var(--koerper);
 		margin: 0 0 var(--raum-5);
@@ -510,6 +556,14 @@
 		background: var(--flaeche-gedrueckt);
 	}
 
+	/* iPhone quer: niedrigere Zeilen, die Liste rollt (app.css). */
+	@media (max-height: 499px) {
+		.wahl button {
+			flex: none;
+			min-height: var(--treffflaeche);
+		}
+	}
+
 	.umfang {
 		background: var(--flaeche-hoch);
 		padding: var(--raum-2) var(--raum-3) var(--raum-3);
@@ -526,5 +580,21 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		padding: 0 var(--raum-2);
+	}
+
+	/* Beides passt immer hinein, und abgeschnitten wäre auch die Trefffläche (app.css). */
+	.umfang .segmente button {
+		overflow: visible;
+	}
+
+	/* Treffbar 44 px hoch, zu sehen ist nur die Zeile. */
+	.verweis {
+		position: relative;
+	}
+
+	.verweis::after {
+		content: '';
+		position: absolute;
+		inset: -12px -8px;
 	}
 </style>

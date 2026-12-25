@@ -1,35 +1,38 @@
 <script lang="ts" module>
 	/**
-	 * Eine Listenzeile, die sich nach links oder rechts wischen laesst.
-	 * `farbe` ist für Aktionen, die weder Akzent noch Löschen sind (Stumm
-	 * in Indigo wie der Fokus-Modus von iOS).
+	 * Eine Listenzeile, die sich nach links oder rechts wischen lässt.
 	 *
-	 * `gestures.md` fuehrt Wischen als Standardgeste mit der Bedeutung
+	 * `gestures.md` führt Wischen als Standardgeste mit der Bedeutung
 	 * "Reveal actions and controls" – auf dem iPhone sucht der Daumen
 	 * sie von selbst. Dieselbe Seite warnt davor, eine vertraute Geste
-	 * fuer etwas Eigenes zu benutzen: Links (von rechts nach links)
-	 * liegt deshalb Loeschen oder Stummschalten, wie ueberall im System,
-	 * rechts das Aufbauende (Verlaengern).
+	 * für etwas Eigenes zu benutzen: Links (von rechts nach links)
+	 * liegt deshalb Löschen, Erledigen oder Stummschalten, wie überall
+	 * im System, rechts das Aufbauende.
 	 *
 	 * `accessibility.md > Offer alternatives to gestures`: "Make sure
 	 * your UI's core functionality is accessible through more than one
-	 * type of physical interaction." Die aufgedeckten Knoepfe sind
-	 * deshalb echte Knoepfe im Tastaturlauf – wer hineintabbt, bekommt
+	 * type of physical interaction." Die aufgedeckten Knöpfe sind
+	 * deshalb echte Knöpfe im Tastaturlauf – wer hineintabbt, bekommt
 	 * die Zeile aufgeschoben zu sehen, statt auf etwas Unsichtbares zu
 	 * tippen.
 	 *
 	 * **Die beiden Seiten verhalten sich verschieden, und zwar mit
-	 * Absicht.** Massgeblich ist, dass der Name der Zeile lesbar bleibt
-	 * – er sagt, was man da gerade loescht.
+	 * Absicht.** Maßgeblich ist, dass der Name der Zeile lesbar bleibt
+	 * – er sagt, was man da gerade löscht.
 	 *
-	 * - Nach links (Loeschen) **schiebt sich die Flaeche ueber** die
-	 *   Zeile. Rechts ist ohnehin Platz. Verschoebe man stattdessen den
-	 *   Inhalt, wanderte der Name nach links aus dem Bild, und zurueck
-	 *   bliebe eine leere Flaeche neben einem farbigen Knopf.
+	 * - Nach links **schiebt sich die Fläche über** die Zeile. Rechts ist
+	 *   ohnehin Platz. Verschöbe man stattdessen den Inhalt, wanderte der
+	 *   Name nach links aus dem Bild, und zurück bliebe eine leere Fläche
+	 *   neben einem farbigen Knopf.
 	 * - Nach rechts **wandert die Zeile mit**, wie im System. Die
-	 *   Flaeche liegt links, genau dort, wo der Name steht – verdeckte
-	 *   sie ihn, waere dasselbe Problem spiegelverkehrt. Dass dabei der
+	 *   Fläche liegt links, genau dort, wo der Name steht – verdeckte
+	 *   sie ihn, wäre dasselbe Problem spiegelverkehrt. Dass dabei der
 	 *   rechte Rand kurz abgeschnitten wird, ist der kleinere Verlust.
+	 *
+	 * Weiter als die Knöpfe breit sind, geht es nur noch zäh, und der Knopf
+	 * dehnt sich mit. Ab der Hälfte der Zeile springt er über die ganze Breite:
+	 * Wer jetzt loslässt, löst ihn aus, wie in Mail. Zurückgezogen springt er
+	 * wieder zurück. Den Finger führt lib/zug.ts, den Rest fährt lib/lauf.ts.
 	 */
 	export type Wischaktion = {
 		beschriftung: string;
@@ -39,267 +42,312 @@
 		 * vorgelesen wie "Löschen, Löschen, Löschen".
 		 */
 		vorlesen?: string;
-		/** Rot statt Akzent, und ein laengerer Weg bis zum Ausloesen. */
+		/** Rot statt Akzent. */
 		zerstoerend?: boolean;
-		/** Eigene Hintergrundfarbe (CSS-Wert), Schrift bleibt weiß. */
+		/** Eigene Hintergrundfarbe (CSS-Wert), Schrift bleibt weiß. Für Aktionen, die weder Akzent noch Löschen sind (Stumm in Indigo wie der Fokus-Modus von iOS). */
 		farbe?: string;
-		ausfuehren: () => void;
+		/** Kommt ein Versprechen zurück, bleibt die durchgewischte Zeile so lange gedeckt. */
+		ausfuehren: () => unknown;
 	};
 
 	/**
-	 * Nur eine Zeile steht offen. Ohne das bliebe im Vorrat unter dem
-	 * Daumen eine Spur offener Zeilen zurueck.
+	 * Nur eine Zeile steht offen. Ohne das bliebe unter dem Daumen eine
+	 * Spur offener Zeilen zurück.
 	 */
 	let offene_zeile: (() => void) | null = null;
 </script>
 
 <script lang="ts">
-	import { tick } from '#lib/haptik';
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
+	import { feder, geht_weiter, gummiband, gummiband_tempo, gummiband_weg, type Feder } from '#lib/feder';
+	import { spuerbar, tick } from '#lib/haptik';
+	import { Lauf, type Teil } from '#lib/lauf';
+	import { klick_schlucken, zug } from '#lib/zug';
 
 	let {
 		children,
 		links = null,
-		rechts = null
-	}: { children: Snippet; links?: Wischaktion | null; rechts?: Wischaktion | null } = $props();
+		rechts = null,
+		rechts_davor = null
+	}: {
+		children: Snippet;
+		links?: Wischaktion | null;
+		rechts?: Wischaktion | null;
+		/** Zweiter Knopf links neben `rechts`; Durchwischen löst weiter `rechts` aus. */
+		rechts_davor?: Wischaktion | null;
+	} = $props();
 
 	/**
-	 * Breite der aufgedeckten Flaeche. Mehr als eine Treffflaeche, damit
+	 * Breite der aufgedeckten Fläche. Mehr als eine Trefffläche, damit
 	 * "Auf die Liste" in eine Zeile passt.
 	 */
 	const BREITE = 112;
-	/** Ab hier bleibt die Zeile offen stehen, statt zurueckzuschnappen. */
-	const SCHWELLE = 36;
+	/** Je Knopf, wenn zwei nebeneinander stehen. */
+	const SCHMAL = 88;
+	/** Etwas flinker als ein Blatt: Der Weg ist kurz. */
+	const ZEILE: Feder = { antwort: 300, daempfung: 1 };
+	/** So viele Pixel muss er wieder zurück, bis der Knopf zurückspringt. Sonst flatterte er an der Grenze. */
+	const SPIEL = 12;
+	/** So lange bleibt eine durchgewischte Zeile höchstens gedeckt. Verschwindet sie, dann aus dieser Lage. */
+	const GEDECKT_MS = 350;
+	const LAENGSTENS_MS = 1500;
+	/** Der linke Rand gehört der Zurück-Geste. */
+	const RAND = 20;
 
-	let versatz = $state(0);
-	let zieht = $state(false);
-	let huelle: HTMLDivElement | undefined = $state();
+	let huelle: HTMLDivElement;
+	let inhalt: HTMLDivElement;
+	let flaeche_links: HTMLDivElement | undefined = $state();
+	let flaeche_rechts: HTMLDivElement | undefined = $state();
 
-	let start_x = 0;
-	let start_y = 0;
-	let grund = 0;
-	/** Der Finger, der hier wischt. Ein zweiter woanders zählt nicht. */
-	let zeiger: number | null = null;
-	let richtung: 'unklar' | 'quer' | 'laengs' = 'unklar';
-	/** Verhindert, dass das Loslassen nach einem Wischen als Tipp gilt. */
-	let gewischt = false;
+	/** Welche Seite offen steht. Nur das weiß Svelte, die Bewegung selbst nicht. */
+	let offen = $state<'links' | 'rechts' | null>(null);
 
-	function schliessen() {
-		versatz = 0;
-		if (offene_zeile === schliessen) offene_zeile = null;
-	}
+	const breite_rechts = $derived(rechts_davor ? 2 * SCHMAL : BREITE);
+	/** Ab hier löst Loslassen aus, als Anteil der Zeile. */
+	const anteil_rechts = $derived(rechts_davor ? 0.65 : 0.5);
 
-	function oeffnen(seite: 'links' | 'rechts') {
-		if (offene_zeile && offene_zeile !== schliessen) offene_zeile();
-		offene_zeile = schliessen;
-		versatz = seite === 'links' ? BREITE : -BREITE;
-	}
-
-	function ausloesen(aktion: Wischaktion) {
-		tick();
-		schliessen();
-		aktion.ausfuehren();
-	}
-
-	/** Weiter als bis zur vollen Zeilenbreite geht es nicht. */
-	function begrenzen(wert: number): number {
-		const breite = huelle?.offsetWidth ?? 320;
-		if (wert > 0) return links ? Math.min(wert, breite) : 0;
-		if (wert < 0) return rechts ? Math.max(wert, -breite) : 0;
-		return 0;
-	}
-
-	/**
-	 * Bewegung und Loslassen haengen am Fenster, nicht an der Zeile.
-	 *
-	 * Am Element hat es nicht gereicht: Verlaesst der Zeiger die Zeile –
-	 * oder kommt das Loslassen aus einer anderen Ecke –, blieb die
-	 * Zeile im Ziehzustand stehen, halb offen und ohne Knopf. Am Fenster
-	 * geht kein Loslassen verloren, auch nicht, wenn der Finger ueber
-	 * den Rand hinauswandert.
-	 */
-	function beginnen(e: PointerEvent) {
-		if (e.pointerType === 'mouse' && e.button !== 0) return;
-		zeiger = e.pointerId;
-		start_x = e.clientX;
-		start_y = e.clientY;
-		grund = versatz;
-		richtung = 'unklar';
-		gewischt = false;
-
-		window.addEventListener('pointermove', bewegen);
-		window.addEventListener('pointerup', beenden);
-		window.addEventListener('pointercancel', abbrechen);
-	}
-
-	function loesen() {
-		window.removeEventListener('pointermove', bewegen);
-		window.removeEventListener('pointerup', beenden);
-		window.removeEventListener('pointercancel', abbrechen);
-	}
-
-	function bewegen(e: PointerEvent) {
-		if (e.pointerId !== zeiger) return;
-		// Ein langer Druck hat das Kontextmenü geöffnet (lib/druck.ts). Ab da gehört der Finger dem Menü.
-		if (document.querySelector('dialog[open]')) return abbrechen(e);
-		if (richtung === 'laengs') return;
-		const dx = e.clientX - start_x;
-		const dy = e.clientY - start_y;
-
-		// Erst ab zehn Pixeln entscheiden, wohin die Bewegung gehoert.
-		// Entschiede es sofort, waere jedes Scrollen ein halbes Wischen.
-		if (richtung === 'unklar') {
-			if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
-				richtung = 'laengs';
-				return;
+	/* --- Wie die Zeile bei einer Lage aussieht ------------------------------
+	   Negativ: Die Fläche rechts ist so weit aufgedeckt. Positiv: Die Zeile ist
+	   so weit nach rechts gewandert, links steht die andere Fläche.
+	   Alles nur verschoben, nichts in seiner Größe geändert: Das kostet kein Layout. */
+	let breite = 320;
+	const lauf = new Lauf(() => {
+		const teile: Teil[] = [{ knoten: inhalt, bild: (l) => ({ translate: `${l > 0 || !rechts ? l : 0}px` }) }];
+		if (flaeche_links) {
+			teile.push({ knoten: flaeche_links, bild: (l) => ({ translate: `calc(-100% + ${Math.max(0, l)}px)` }) });
+			// Die Beschriftung bleibt in der Mitte des gedehnten Knopfs.
+			teile.push({ knoten: flaeche_links.querySelector<HTMLElement>('span'), bild: (l) => ({ translate: `${-Math.max(0, l - BREITE) / 2}px` }) });
+		}
+		if (flaeche_rechts) {
+			const [erster, zweiter] = flaeche_rechts.querySelectorAll<HTMLElement>('button');
+			const auf = (l: number) => Math.max(0, -l);
+			teile.push({ knoten: flaeche_rechts, bild: (l) => ({ translate: `calc(100% - ${auf(l)}px)` }) });
+			if (!zweiter) teile.push({ knoten: erster?.querySelector('span'), bild: (l) => ({ translate: `${Math.max(0, auf(l) - BREITE) / 2}px` }) });
+			else {
+				// Beide teilen sich die Dehnung. Springt der zweite über die ganze Breite, schiebt er sich vor den ersten.
+				const dehnbar = breite_rechts + gummiband(breite * anteil_rechts - breite_rechts, breite);
+				const kante = (r: number) => {
+					if (r <= breite_rechts) return SCHMAL;
+					const mit = SCHMAL + (Math.min(r, dehnbar) - breite_rechts) / 2;
+					return r <= dehnbar ? mit : mit * Math.max(0, 1 - (r - dehnbar) / Math.max(1, breite - dehnbar));
+				};
+				teile.push({ knoten: erster.querySelector('span'), bild: (l) => ({ translate: `${(kante(auf(l)) - SCHMAL) / 2}px` }) });
+				teile.push({ knoten: zweiter, bild: (l) => ({ translate: `${kante(auf(l)) - SCHMAL}px` }) });
+				teile.push({ knoten: zweiter.querySelector('span'), bild: (l) => ({ translate: `${Math.max(0, auf(l) - kante(auf(l)) - SCHMAL) / 2}px` }) });
 			}
-			if (Math.abs(dx) < 10) return;
-			richtung = 'quer';
-			zieht = true;
-			gewischt = true;
 		}
+		return teile;
+	});
 
-		versatz = begrenzen(grund + dx);
+	function fahren(ziel: number, tempo?: number) {
+		huelle.classList.add('bewegt');
+		// Die Zeile kann inzwischen schon weg sein.
+		void lauf.fahren(ziel, { feder: ZEILE, tempo }).then((da) => da && !gegriffen && huelle?.classList.remove('bewegt'));
 	}
 
-	// Verschwindet die Zeile unter dem Finger, darf das Loslassen nichts mehr auslösen.
-	$effect(() => loesen);
+	function schliessen(tempo?: number) {
+		offen = null;
+		if (offene_zeile === zu) offene_zeile = null;
+		fahren(0, tempo);
+	}
+	const zu = () => schliessen();
 
-	/** Das System hat die Geste übernommen, etwa die Zurück-Geste oder ein Anruf. Losgelassen hat niemand, also löst auch nichts aus. */
-	function abbrechen(e: PointerEvent) {
-		if (e.pointerId !== zeiger) return;
-		loesen();
-		richtung = 'unklar';
-		if (!zieht) return;
-		zieht = false;
-		schliessen();
+	function oeffnen(seite: 'links' | 'rechts', tempo?: number) {
+		if (gesperrt) return;
+		if (offene_zeile !== zu) offene_zeile?.();
+		offene_zeile = zu;
+		offen = seite;
+		fahren(seite === 'links' ? BREITE : -breite_rechts, tempo);
 	}
 
-	function beenden(e: PointerEvent) {
-		if (e.pointerId !== zeiger) return;
-		// Die Zeile gleitet gerade hinaus (Svelte setzt sie dann auf `inert`): Es gibt sie schon nicht mehr.
-		if (huelle?.closest('[inert]')) return abbrechen(e);
-		loesen();
-		if (richtung !== 'quer') {
-			richtung = 'unklar';
-			return;
-		}
-		zieht = false;
-		richtung = 'unklar';
+	/** Durchgewischt und unterwegs: Bis die Zeile geht oder die Antwort da ist, gilt hier kein Finger. */
+	let gesperrt = false;
 
-		const breite = huelle?.offsetWidth ?? 320;
-		const weit = Math.abs(versatz) >= breite * 0.5;
-		const aktion = versatz > 0 ? links : rechts;
-
-		// Durchgewischt loest sofort aus – wie in Mail. Ein kurzer Weg
-		// deckt nur auf und wartet auf den Tipp.
-		if (weit && aktion) {
-			ausloesen(aktion);
-		} else if (Math.abs(versatz) >= SCHWELLE && aktion) {
-			oeffnen(versatz > 0 ? 'links' : 'rechts');
-		} else {
-			schliessen();
+	/** Getippt: Die Zeile schließt sich. Durchgewischt: Sie bleibt gedeckt, bis sie verschwindet, und schließt sich erst, wenn sie stehen bleibt. */
+	async function ausloesen(aktion: Wischaktion, gedeckt = false) {
+		const davor = document.activeElement as HTMLElement | null;
+		if (!gedeckt) schliessen();
+		else {
+			gesperrt = true;
+			if (offene_zeile === zu) offene_zeile = null;
+			offen = null;
 		}
+		// Auch wenn sie scheitert, darf die Zeile nicht gesperrt bleiben.
+		const lang = (async () => aktion.ausfuehren())().catch((e) => console.error(e));
+		// Sonst gibt ein Blatt beim Schließen den Fokus an den Knopf zurück,
+		// und die Zeile klappt wieder auf. Und stand er im Eingabefeld,
+		// verdeckte die Tastatur das „Rückgängig“. Hat die Aktion ihn selbst
+		// weitergereicht, etwa an die nächste Zeile, bleibt er dort.
+		if (document.activeElement === davor) davor?.blur();
+		if (!gedeckt) return;
+		const warte = (ms: number) => new Promise((r) => setTimeout(r, ms));
+		await Promise.all([warte(GEDECKT_MS), Promise.race([lang, warte(LAENGSTENS_MS)])]);
+		gesperrt = false;
+		// Gleitet sie gerade hinaus (Svelte setzt sie dann auf `inert`), geht sie so.
+		if (huelle?.isConnected && !huelle.closest('[inert]')) schliessen();
 	}
+
+	/* --- Der Finger ---------------------------------------------------------- */
+
+	let gegriffen = false;
+	/** Hat die Zeile mitten in der Bewegung angehalten. */
+	let gehalten = false;
+	/** Weit genug: Der Knopf ist über die ganze Breite gesprungen. */
+	let durch = false;
+	/** Wo der Finger beim Griff wäre, hätte er von der geschlossenen Zeile aus gezogen. */
+	let von = 0;
+	/** Springt der Knopf zurück, fehlt der Zeile dieses Stück zum Finger. Es schwindet wie eine Feder, auch wenn der weiterzieht. */
+	let rest = 0;
+	let rest_ab = 0;
+
+	const grenze = (l: number) => (l > 0 ? (links ? BREITE : 0) : rechts ? breite_rechts : 0);
+	/** Bis zur Breite der Knöpfe folgt sie dem Finger, danach und ohne Aktion auf dieser Seite nur noch zäh. */
+	function lage_bei(w: number): number {
+		const g = grenze(w);
+		return Math.abs(w) <= g ? w : Math.sign(w) * g + gummiband(w - Math.sign(w) * g, breite);
+	}
+	function finger_bei(l: number): number {
+		const g = grenze(l);
+		return Math.abs(l) <= g ? l : Math.sign(l) * g + gummiband_weg(l - Math.sign(l) * g, breite);
+	}
+
+	function aufgesetzt(e: PointerEvent) {
+		if ((!links && !rechts) || gesperrt || (e.pointerType === 'touch' && e.clientX < RAND)) return null;
+		gehalten = lauf.faehrt;
+		if (gehalten) lauf.halt();
+		return {};
+	}
+
+	function greift() {
+		gegriffen = true;
+		if (offene_zeile !== zu) offene_zeile?.();
+		breite = huelle.offsetWidth;
+		durch = false;
+		rest = 0;
+		von = finger_bei(lauf.lage);
+		huelle.classList.add('bewegt');
+	}
+
+	function bewegt(weg: number) {
+		const w = von + weg;
+		const aktion = w > 0 ? links : rechts;
+		const ab = breite * (w > 0 ? 0.5 : anteil_rechts);
+		const war = durch;
+		durch = !!aktion && Math.abs(w) >= (war ? ab - SPIEL : ab);
+		if (durch) {
+			if (war) return;
+			tick();
+			return void lauf.fahren(Math.sign(w) * breite, { feder: ZEILE });
+		}
+		const ziel = lage_bei(w);
+		if (war) {
+			rest = lauf.halt().lage - ziel;
+			rest_ab = performance.now();
+		}
+		const noch = rest ? feder(ZEILE, rest, 0, 0, performance.now() - rest_ab) : { lage: 0, tempo: 0 };
+		if (Math.abs(noch.lage) < 0.5) rest = noch.lage = 0;
+		lauf.setzen(ziel + noch.lage);
+		// Hält der Finger jetzt still, holt sie ihn trotzdem ein.
+		if (rest) void lauf.fahren(ziel, { feder: ZEILE, tempo: noch.tempo });
+	}
+
+	function los(weg: number, tempo: number) {
+		gegriffen = false;
+		const w = von + weg;
+		const seite = w > 0 ? 1 : -1;
+		const aktion = w > 0 ? links : rechts;
+		const g = grenze(w);
+		const weiter = !!aktion && geht_weiter(Math.abs(w), tempo * seite, g / 2);
+		// Gedehnt war die Zeile langsamer als der Finger.
+		const v = Math.abs(w) > g ? gummiband_tempo(w - seite * g, tempo, breite) : tempo;
+		if (weiter && durch) void ausloesen(aktion, true);
+		else if (weiter) oeffnen(w > 0 ? 'links' : 'rechts', v);
+		else schliessen(v);
+	}
+
+	/** Kein Zug, oder abgebrochen: etwa die Zurück-Geste, ein Anruf, oder ein langer Druck hat ein Kontextmenü geöffnet. Nichts löst aus. */
+	function nichts(getippt: boolean) {
+		const war = gegriffen;
+		gegriffen = false;
+		if (war || (gehalten && !offen)) schliessen();
+		else if (gehalten) oeffnen(offen!);
+		// Der Tipp hat die Zeile angehalten und meint nicht, was darunter liegt.
+		if (gehalten && getippt && !offen) klick_schlucken();
+	}
+
+	onMount(() => zug(huelle, { achse: 'x', aufgesetzt, unserer: () => true, greift, bewegt, los, nichts }, { knoten: huelle }));
 
 	/**
-	 * Ein Tipp irgendwo sonst schliesst die offene Zeile – wie im
+	 * Ein Tipp irgendwo sonst schließt die offene Zeile – wie im
 	 * System. Ohne das bliebe sie stehen, bis man sie selbst antippt,
 	 * und ein roter Knopf, der liegen bleibt, ist einer zu viel.
 	 */
 	$effect(() => {
-		if (versatz === 0) return;
+		if (!offen) return;
 
 		const daneben = (e: PointerEvent) => {
-			if (!huelle?.contains(e.target as Node)) schliessen();
+			if (!huelle.contains(e.target as Node)) schliessen();
 		};
-		// Scrollen schliesst ebenfalls: Die Zeile wandert sonst mit
+		// Scrollen schließt ebenfalls: Die Zeile wandert sonst mit
 		// aufgedecktem Knopf aus dem Bild.
 		window.addEventListener('pointerdown', daneben, true);
-		window.addEventListener('scroll', schliessen, { passive: true });
+		window.addEventListener('scroll', zu, { passive: true });
 
 		return () => {
 			window.removeEventListener('pointerdown', daneben, true);
-			window.removeEventListener('scroll', schliessen);
+			window.removeEventListener('scroll', zu);
 		};
 	});
+	$effect(() => () => {
+		if (offene_zeile === zu) offene_zeile = null;
+	});
 
-	/**
-	 * Nach einem Wischen darf der Tipp nicht mehr durchkommen – sonst
-	 * haette man in der Einkaufsliste nebenbei etwas abgehakt. Steht die
-	 * Zeile offen, schliesst der erste Tipp sie nur.
-	 */
+	/** Steht die Zeile offen, schließt der erste Tipp auf ihren Inhalt sie nur. */
 	function tipp_abfangen(e: MouseEvent) {
-		if (gewischt) {
-			e.preventDefault();
-			e.stopPropagation();
-			gewischt = false;
-			return;
-		}
-		if (versatz !== 0) {
-			e.preventDefault();
-			e.stopPropagation();
-			schliessen();
-		}
+		if (!offen && !gesperrt) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (offen) schliessen();
 	}
 </script>
 
+{#snippet knopf(a: Wischaktion, seite: 'links' | 'rechts')}
+	<button
+		type="button"
+		class="aktion"
+		class:zerstoerend={a.zerstoerend}
+		class:eigen={Boolean(a.farbe)}
+		style:--aktion-farbe={a.farbe}
+		aria-label={a.vorlesen ?? a.beschriftung}
+		use:spuerbar
+		onclick={() => gesperrt || void ausloesen(a)}
+		onfocus={() => oeffnen(seite)}
+		onblur={() => offen && schliessen()}
+	>
+		<span>{a.beschriftung}</span>
+	</button>
+{/snippet}
+
 <div class="huelle" bind:this={huelle}>
 	{#if links}
-		<div class="flaeche links" class:zieht style="width: {Math.max(0, versatz)}px">
-			<button
-				type="button"
-				class="aktion"
-				class:zerstoerend={links.zerstoerend}
-				class:eigen={Boolean(links.farbe)}
-				style:--aktion-farbe={links.farbe}
-				aria-label={links.vorlesen ?? links.beschriftung}
-				onclick={() => ausloesen(links)}
-				onfocus={() => oeffnen('links')}
-				onblur={schliessen}
-			>
-				{links.beschriftung}
-			</button>
-		</div>
+		<div class="flaeche links" bind:this={flaeche_links}>{@render knopf(links, 'links')}</div>
 	{/if}
 
 	{#if rechts}
-		<div class="flaeche rechts" class:zieht style="width: {Math.max(0, -versatz)}px">
-			<button
-				type="button"
-				class="aktion"
-				class:zerstoerend={rechts.zerstoerend}
-				class:eigen={Boolean(rechts.farbe)}
-				style:--aktion-farbe={rechts.farbe}
-				aria-label={rechts.vorlesen ?? rechts.beschriftung}
-				onclick={() => ausloesen(rechts)}
-				onfocus={() => oeffnen('rechts')}
-				onblur={schliessen}
-			>
-				{rechts.beschriftung}
-			</button>
+		<div class="flaeche rechts" class:zwei={Boolean(rechts_davor)} bind:this={flaeche_rechts}>
+			{#if rechts_davor}{@render knopf(rechts_davor, 'rechts')}{/if}
+			{@render knopf(rechts, 'rechts')}
 		</div>
 	{/if}
 
 	<!--
-		Der Inhalt liegt obenauf und wird verschoben. Die Zeile selbst
-		bleibt bedienbar wie vorher.
-
-		Die Prüfung verlangt bei Zeigerereignissen eine ARIA-Rolle. Hier
-		ist keine richtig: Dieses Feld ist nichts, was man bedient, es
-		trägt nur die Geste. Bedient werden die Knöpfe darin und die
-		aufgedeckten Knöpfe daneben – beide sind echte Knöpfe mit
-		Beschriftung. Eine erfundene Rolle würde der Vorlesestimme ein
-		Element ankündigen, das es für sie gar nicht gibt.
+		Die Prüfung verlangt bei Klicks eine ARIA-Rolle. Hier ist keine
+		richtig: Dieses Feld ist nichts, was man bedient, es trägt nur die
+		Geste. Bedient werden die Knöpfe darin und die aufgedeckten Knöpfe
+		daneben – beide sind echte Knöpfe mit Beschriftung.
 	-->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div
-		class="inhalt"
-		class:zieht
-		style="transform: translateX({Math.max(0, versatz)}px)"
-		onpointerdown={beginnen}
-		onclickcapture={tipp_abfangen}
-	>
+	<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+	<div class="inhalt" bind:this={inhalt} onclickcapture={tipp_abfangen}>
 		{@render children()}
 	</div>
 </div>
@@ -308,44 +356,43 @@
 	.huelle {
 		position: relative;
 		overflow: hidden;
-	}
-
-	.flaeche {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		display: flex;
-		align-items: stretch;
-		/* Der Knopf hat seine feste Breite und wird hier beschnitten:
-		   So schiebt er sich von der Kante herein, statt zu wachsen. */
-		overflow: hidden;
-		transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	/* Unter dem Finger folgt die Flaeche ohne Verzoegerung. */
-	.flaeche.zieht {
-		transition: none;
+		/* Der Tastaturfokus rollte sonst den Knopf ins Bild, statt dass er sich hereinschiebt. */
+		overflow: clip;
+		/* Senkrecht scrollt die Seite, waagerecht wischen wir selbst. */
+		touch-action: pan-y pinch-zoom;
 	}
 
 	/*
+	 * So breit wie die Zeile und um so viel hereingeschoben, wie aufgedeckt
+	 * ist. Die Knöpfe hängen an der Kante, die zuerst kommt.
+	 *
 	 * Die Stapelung macht den Unterschied zwischen den beiden Seiten:
-	 * Die Flaeche rechts liegt ueber der Zeile und verdeckt sie, die
-	 * links liegt darunter und kommt zum Vorschein, weil die Zeile
-	 * wegwandert.
+	 * Die Fläche rechts liegt über der Zeile und verdeckt sie, die
+	 * links kommt zum Vorschein, weil die Zeile wegwandert.
 	 */
+	.flaeche {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: stretch;
+	}
+
 	.links {
-		left: 0;
-		justify-content: flex-start;
+		translate: -100%;
+		justify-content: flex-end;
 		z-index: 0;
 	}
 
 	.rechts {
-		right: 0;
-		justify-content: flex-end;
+		translate: 100%;
+		justify-content: flex-start;
 		z-index: 2;
 	}
 
 	.aktion {
+		position: relative;
+		/* Eigene Ebene: Schiebt sich der zweite Knopf vor den ersten, deckt er auch dessen Beschriftung. */
+		isolation: isolate;
 		flex: 0 0 auto;
 		width: 112px;
 		border: none;
@@ -355,6 +402,32 @@
 		font-weight: 500;
 		cursor: pointer;
 		padding: 0 var(--raum-2);
+	}
+
+	/* Weiter gezogen dehnt sich der Knopf: Seine Farbe reicht bis an den Rand der Zeile. Einen Pixel überlappt sie, sonst sähe man die Naht. */
+	.aktion::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: calc(100% - 1px);
+		width: 100vw;
+		background: inherit;
+	}
+
+	.links .aktion::after {
+		left: auto;
+		right: calc(100% - 1px);
+	}
+
+	.aktion span {
+		display: block;
+		position: relative;
+		z-index: 1;
+	}
+
+	.zwei .aktion {
+		width: 88px;
 	}
 
 	.aktion.eigen {
@@ -371,19 +444,11 @@
 		position: relative;
 		z-index: 1;
 		background: var(--flaeche);
-		/* Senkrecht scrollt die Seite, waagerecht wischen wir selbst. */
-		touch-action: pan-y;
-		transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
-	.inhalt.zieht {
-		transition: none;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.flaeche,
-		.inhalt {
-			transition: none;
-		}
+	/* Eigene Ebenen nur, solange sich etwas bewegt: Eine lange Liste hätte sonst Hunderte. */
+	.huelle:global(.bewegt) > .inhalt,
+	.huelle:global(.bewegt) > .flaeche {
+		will-change: transform;
 	}
 </style>

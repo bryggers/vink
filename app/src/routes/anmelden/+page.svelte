@@ -5,6 +5,7 @@
 	 * kommt niemand hierher: Der Server leitet gleich weiter.
 	 */
 	import { enhance } from '$app/forms';
+	import { eingabe } from '#lib/eingabe';
 	import { am_netz, keine_verbindung } from '#lib/netz';
 	import Anmeldeseite from '#lib/components/Anmeldeseite.svelte';
 	import Feld from '#lib/components/Feld.svelte';
@@ -18,6 +19,7 @@
 	{#if data.lokal}
 		<form
 			method="POST"
+			use:eingabe
 			use:enhance={() => {
 				sendet = true;
 				return async ({ result, update }) => {
@@ -34,10 +36,11 @@
 				wert={form?.name ?? ''}
 				autocomplete="username"
 				autocapitalize="none"
+				autocorrect="off"
 				spellcheck="false"
 				required
 			/>
-			<Feld label="Passwort" name="passwort" type="password" autocomplete="current-password" required />
+			<Feld label="Passwort" name="passwort" type="password" autocomplete="current-password" enterkeyhint="go" required />
 			{#if form?.fehler}
 				<p class="meldung" role="alert">{form.fehler}</p>
 			{/if}

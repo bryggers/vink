@@ -62,6 +62,7 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 
 	const g = await gegenstelle(async (a: Anfrage) => {
 		if (welt.aus) return { status: 503, json: { fehler: 'aus' } };
+		if (welt.langsam_ms) await new Promise((f) => setTimeout(f, welt.langsam_ms));
 		const s = a.kopf.authorization?.replace('Bearer ', '') ?? '';
 		if (!gueltig.has(s)) return { status: 401, json: { fehler: 'Dieser Schlüssel gilt nicht (mehr).' } };
 		if (o.bereich === 'lesen' && a.methode !== 'GET') return { status: 403, json: { fehler: 'Dieser Schlüssel darf nur lesen.' } };

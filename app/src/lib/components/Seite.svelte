@@ -16,6 +16,7 @@
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
 	import Symbol from './Symbol.svelte';
+	import { navigating } from '$app/state';
 	import { verlauf } from '#lib/verlauf.svelte';
 	import { zurueck_per_knopf } from '#lib/uebergang';
 
@@ -34,9 +35,13 @@
 	/** Kam man von genau dort? Dann zurück im Verlauf: Liste bleibt, wo sie war. */
 	function zurueck_tippen(e: MouseEvent) {
 		if (!zurueck || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+		// Schon auf dem Weg zurück, die Liste lädt noch: Ein zweiter Tipp ginge sonst noch eine Ebene weiter.
+		if (navigating.type === 'popstate') return e.preventDefault();
+		zurueck_per_knopf(zurueck.href);
 		const davor = verlauf.davor?.split('?')[0];
 		if (davor !== zurueck.href.split('?')[0]) return;
 		e.preventDefault();
+		// Im Verlauf davor liegt auch einmal eine Liste mit offenem Einstellungsblatt.
 		zurueck_per_knopf();
 		history.back();
 	}
@@ -51,6 +56,7 @@
 
 	/** Der Text der schmalen Leiste: `titel` oder die erste Überschrift der Seite. */
 	let kurztitel = $state('');
+	/** Der große Titel ist weg, der kleine da. Zurück erst mit etwas Abstand, sonst flackert es unter einem ruhigen Finger. */
 	let kompakt = $state(false);
 	let gescrollt = $state(false);
 
@@ -62,7 +68,7 @@
 			const h1 = haupt?.querySelector<HTMLElement>('h1');
 			kurztitel = titel ?? h1?.textContent?.trim() ?? '';
 			const grenze = leiste?.getBoundingClientRect().bottom ?? 0;
-			kompakt = !!h1 && h1.getBoundingClientRect().bottom <= grenze + 2;
+			kompakt = !!h1 && h1.getBoundingClientRect().bottom <= grenze + (kompakt ? 8 : 2);
 			gescrollt = window.scrollY > 1;
 		};
 		const pruefen = () => {
@@ -141,10 +147,14 @@
 
 <style>
 	main {
-		max-width: 720px;
+		/* Quer liegt an einer Seite die Insel: Dort beginnt der Inhalt erst hinter dem Sicherheitsabstand. Breiter oder schmaler wird er dadurch nicht. */
+		--links: max(var(--seitenrand), env(safe-area-inset-left));
+		--rechts: max(var(--seitenrand), env(safe-area-inset-right));
+		--inhalt: calc(720px - 2 * var(--seitenrand));
+		max-width: calc(var(--inhalt) + var(--links) + var(--rechts));
 		margin: 0 auto;
-		padding: var(--rand-oben) var(--seitenrand)
-			calc(var(--kapsel-hoehe) + var(--kapsel-unten) + var(--raum-6));
+		padding: var(--rand-oben) var(--rechts)
+			calc(var(--kapsel-hoehe) + var(--kapsel-unten) + var(--raum-6)) var(--links);
 		min-height: 100dvh;
 		display: flex;
 		flex-direction: column;
@@ -167,6 +177,31 @@
 		min-height: calc(var(--oben) + var(--treffflaeche));
 		margin: calc(-1 * var(--oben)) calc(-1 * var(--raum-2)) 0;
 		padding: var(--oben) var(--raum-2) 0;
+		/* Leisten wachsen kaum mit (app.css, „Große Schrift“). Sonst schöbe sich ein Knopf über den nächsten. */
+		font-size: clamp(17px, 1em - 2px, 20px);
+	}
+
+	/*
+	 * Liegt das Einstellungsblatt darüber, bleibt von der Leiste nur das Profilbild: Es
+	 * gehört dann zum Kopf des Blatts und schließt es. Dafür muss die ganze Leiste hinauf.
+	 * Sie ist eine eigene Ebene, allein kam das Bild nicht über das Blatt und verschwand
+	 * dahinter. Hinunter geht es erst, wenn das Blatt weg ist.
+	 */
+	.leiste {
+		transition:
+			z-index 0s 0.3s,
+			visibility 0s 0.3s;
+	}
+
+	:global(html.einstellungen-offen) .leiste {
+		z-index: 32;
+		visibility: hidden;
+		transition-delay: 0s;
+	}
+
+	/* Immer, auch während die Leiste noch wartet: Sonst fehlte das Bild so lange, und der Fokus fände nicht zurück. */
+	.leiste :global([data-avatar]) {
+		visibility: visible;
 	}
 
 	.leiste > :not(.leisten-grund) {
@@ -216,6 +251,11 @@
 
 	.klein.zwischen.sichtbar {
 		transform: none;
+	}
+
+	/* Kommt man auf eine gerollte Liste zurück, steht beides schon da und blendet nicht erst ein. */
+	:global(html[data-richtung]) :is(.leisten-grund, .klein) {
+		transition: none;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

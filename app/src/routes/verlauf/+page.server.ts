@@ -7,7 +7,7 @@ import { meldung } from '#lib/server/db/schema';
 
 const TAGE = 30;
 
-export const load: PageServerLoad = async ({ url, depends }) => {
+export const load: PageServerLoad = async ({ url, depends, locals: { frische } }) => {
 	depends('app:alarme');
 	const ansicht = url.searchParams.get('ansicht') === 'mitteilungen' ? 'mitteilungen' : 'alarme';
 	if (ansicht === 'mitteilungen') {
@@ -19,6 +19,7 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 			.orderBy(desc(meldung.empfangenAm))
 			.limit(400);
 		return {
+			frische,
 			ansicht,
 			tage: TAGE,
 			ersatz_name: ersatz_name(),
@@ -30,6 +31,7 @@ export const load: PageServerLoad = async ({ url, depends }) => {
 	}
 	const [alarme, tage] = await Promise.all([verlauf(TAGE), je_tag(TAGE)]);
 	return {
+		frische,
 		ansicht,
 		tage: TAGE,
 		ersatz_name: ersatz_name(),

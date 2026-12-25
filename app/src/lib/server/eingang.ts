@@ -125,8 +125,9 @@ async function zustellen(e: AmEingang, absender: string, ids: number[], roh: str
 	const pfad = ids.length === 1 ? `/alarm/${ids[0]}` : t.entwarnung ? '/verlauf' : '/aktiv';
 	const bisher = fehlschlaege.get(kennung(e.status, ids));
 
-	// Vor dem Verschicken: Ein Licht soll nicht warten, bis der Push-Dienst geantwortet hat. Und nicht bei jedem Versuch wieder blinken.
+	// Vor dem Verschicken: Weder ein Licht noch „Alles ruhig“ auf einer offenen Seite soll warten, bis der Push-Dienst geantwortet hat. Und nicht bei jedem Versuch wieder blinken.
 	if (weg === 'laut' && !bisher) {
+		melden();
 		melden({
 			art: 'mitteilung',
 			daten: { art: t.entwarnung ? 'entwarnung' : 'alarm', name: t.name, titel: t.titel, text: t.text, schwere: t.schwere, feuernd: t.feuernd, behoben: t.behoben, alarm_ids: ids }

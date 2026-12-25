@@ -1,6 +1,12 @@
 /**
- * Schließen wie bei allen modalen Dialogen, als Svelte-Action auf dem
- * `<dialog>`:
+ * Was alle modalen Blätter gemeinsam haben: wie sie schließen, und wie sie kommen und gehen.
+ */
+import type { Action } from 'svelte/action';
+import type { Feder } from './feder';
+import { blenden, klar, Lauf, ruhig } from './lauf';
+
+/**
+ * Schließen, als Svelte-Action auf dem `<dialog>`:
  *
  * - **Escape** fängt die Seite schon beim Drücken der Taste ab. Allein
  *   über `cancel` schloss Chromium den Dialog nach ein paar Escapes ohne
@@ -8,6 +14,7 @@
  *   schließen lassen). Die Komponente stand dann weiter auf „offen“,
  *   `html.blatt-offen` blieb, und nichts ließ sich mehr öffnen.
  *   `cancel` bleibt als Rückfall (Zurück-Geste unter Android).
+ * - **Zurückwischen** kommt ebenfalls als `cancel` an (lib/zurueck.ts).
  * - **Ein Tipp auf den Grund** schließt nur, wenn er dort auch begann.
  *   Wer im Blatt Text markiert und draußen loslässt, erzeugt einen Klick
  *   auf das `<dialog>` – und verlöre damit die Eingabe. Dasselbe
@@ -15,9 +22,9 @@
  *   erst geöffnet hat.
  *
  * Ob beim Schließen nachgefragt wird, entscheidet weiter die Komponente.
+ *
+ * Solange der Dialog offen ist, steht die Seite dahinter still (`html.blatt-offen`), egal wer ihn auf- und zumacht.
  */
-import type { Action } from 'svelte/action';
-
 export const schliessbar: Action<HTMLDialogElement, () => void> = (dialog, schliessen) => {
 	let tun = schliessen;
 	let auf_grund = false;
@@ -45,6 +52,11 @@ export const schliessbar: Action<HTMLDialogElement, () => void> = (dialog, schli
 	dialog.addEventListener('pointerdown', runter);
 	dialog.addEventListener('click', klick);
 
+	const sperre = () => (dialog.open ? document.documentElement.classList.add('blatt-offen') : sperre_loesen());
+	const wache = new MutationObserver(sperre);
+	wache.observe(dialog, { attributeFilter: ['open'] });
+	if (dialog.open) sperre();
+
 	return {
 		update(neu: () => void) {
 			tun = neu;
@@ -54,6 +66,9 @@ export const schliessbar: Action<HTMLDialogElement, () => void> = (dialog, schli
 			dialog.removeEventListener('cancel', abbrechen);
 			dialog.removeEventListener('pointerdown', runter);
 			dialog.removeEventListener('click', klick);
+			wache.disconnect();
+			// Verschwindet er mit der Seite, während er offen ist, bliebe die nächste sonst gesperrt.
+			sperre_loesen(dialog);
 		}
 	};
 };
@@ -61,46 +76,125 @@ export const schliessbar: Action<HTMLDialogElement, () => void> = (dialog, schli
 /**
  * Den Seitenhintergrund erst freigeben, wenn kein Dialog mehr offen ist.
  * Liegt ein Blatt über einem anderen, ließe sich sonst nach dem oberen
- * die Seite hinter dem unteren rollen.
+ * die Seite hinter dem unteren rollen. `ohne`: Der hier verschwindet gerade.
  */
-export function sperre_loesen(): void {
-	if (!document.querySelector('dialog[open]')) document.documentElement.classList.remove('blatt-offen');
+function sperre_loesen(ohne?: HTMLDialogElement): void {
+	if (![...document.querySelectorAll('dialog[open]')].some((d) => d !== ohne)) document.documentElement.classList.remove('blatt-offen');
 }
+
+/** Herein und zurück an den Platz. Zwischen den 300 und 400 ms, die Apple dafür nennt (WWDC 2018, „Designing Fluid Interfaces“), ohne Überschwingen. */
+export const BLATT: Feder = { antwort: 350, daempfung: 1 };
+/** Hinaus, so weich wie `.smooth` in SwiftUI: Der Weg ist lang, mit der flinken Feder schösse es nach einem kleinen Schnipp davon. */
+export const HINAUS: Feder = { antwort: 500, daempfung: 1 };
+
+/** Wo der letzte Finger aufsetzte, also auch der, der das Blatt geöffnet hat. */
+let letzter = { x: 0, y: 0, t: -Infinity };
+let hoert_zu = false;
+/** So lange nach dem Aufgehen gilt ein Tipp an derselben Stelle als zweite Hälfte eines Doppeltipps. */
+const DOPPELT_MS = 350;
 
 /**
- * Öffnen und Schließen mit Bewegung. `dialog.close()` allein schließt
- * sofort, das Blatt verschwände einfach.
- * `hinaus` setzt die Klasse `schliesst`, wartet auf die Animationen, die
- * das CSS der Komponente daran hängt, und schließt dann. Ohne Animation
- * („Bewegung reduzieren“) geht es sofort.
+ * Kommen und Gehen eines Blatts. Es fährt von unten herein, und ruft es jemand unterwegs zurück, kehrt es
+ * dort um, wo es gerade ist, mit dem Tempo, das es gerade hat. Der Grund dahinter hängt an der Lage und hellt
+ * mit auf. Ab 768 px steht es in der Mitte und blendet, ebenso bei „Bewegung reduzieren“.
  *
- * Unterwegs ist `flaeche` inert: Ein zweiter Tipp auf „Sichern“ schickte
- * sonst noch einmal ab, und die Tastatur soll gleich mitgehen.
+ * Unterwegs hinaus ist `blatt` inert: Ein zweiter Tipp auf „Sichern“ schickte sonst noch einmal ab, und die
+ * Tastatur soll gleich mitgehen.
  */
-export function hinein(dialog: HTMLDialogElement, flaeche: HTMLElement): void {
-	dialog.classList.remove('schliesst');
-	flaeche.inert = false;
-	if (!dialog.open) dialog.showModal();
-}
+export class Auftritt {
+	readonly lauf: Lauf;
+	/** Auf dem Weg hinaus, oder schon draußen und noch nicht zu. */
+	geht = false;
+	draussen = false;
+	#weit = 1;
+	#auf = -Infinity;
+	#oeffner = letzter;
 
-/** Liefert false, wenn der Dialog unterwegs wieder geöffnet wurde. */
-export async function hinaus(dialog: HTMLDialogElement, flaeche: HTMLElement): Promise<boolean> {
-	dialog.classList.add('schliesst');
-	flaeche.inert = true;
-	const laeufe = dialog
-		.getAnimations({ subtree: true })
-		.filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
-	// Die Uhr ist nur Rückfall: In einem verdeckten Tab stehen Animationen.
-	await Promise.race([
-		Promise.allSettled(laeufe.map((a) => a.finished)),
-		new Promise((weiter) => setTimeout(weiter, 900))
-	]);
-	if (!dialog.classList.contains('schliesst')) return false;
-	dialog.close();
-	dialog.classList.remove('schliesst');
-	flaeche.inert = false;
-	// Hier und nicht im Blatt: Schließen Blatt und Rückfrage zusammen,
-	// gibt der letzte von beiden die Seite frei.
-	sperre_loesen();
-	return true;
+	constructor(
+		readonly dialog: HTMLDialogElement,
+		readonly blatt: HTMLElement,
+		readonly grund: HTMLElement
+	) {
+		this.lauf = new Lauf(() => [
+			{ knoten: blatt, bild: (l) => ({ translate: `0 ${l}px` }) },
+			{ knoten: grund, bild: (l) => ({ opacity: String(Math.min(1, Math.max(0, 1 - l / this.#weit))) }) }
+		]);
+		if (!hoert_zu) window.addEventListener('pointerdown', (e) => (letzter = { x: e.clientX, y: e.clientY, t: performance.now() }), { capture: true, passive: true });
+		hoert_zu = true;
+		dialog.addEventListener('click', this.#doppelt, true);
+	}
+
+	/** Wer doppelt tippt, trifft sonst schon etwas im Blatt, oder daneben, und es ist gleich wieder zu. Woanders gilt jeder Tipp sofort. */
+	#doppelt = (e: MouseEvent) => {
+		// Tastatur und Vorlesestimme tippen nicht doppelt.
+		if (e.detail === 0 || performance.now() - this.#auf > DOPPELT_MS) return;
+		if (Math.hypot(e.clientX - this.#oeffner.x, e.clientY - this.#oeffner.y) > 24) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	};
+
+	/** So weit muss es hinunter, bis es samt Schatten draußen ist. Nur fragen, wenn es steht. */
+	aus(): number {
+		this.#weit = Math.max(1, window.innerHeight - this.blatt.getBoundingClientRect().top + this.lauf.lage + 24);
+		return this.#weit;
+	}
+
+	#art(): 'unten' | 'mitte' | 'blende' {
+		if (ruhig()) return 'blende';
+		return matchMedia('(min-width: 768px)').matches ? 'mitte' : 'unten';
+	}
+
+	herein(): void {
+		const zu = !this.dialog.open;
+		this.geht = this.draussen = false;
+		this.blatt.inert = false;
+		if (zu) {
+			this.#auf = performance.now();
+			this.#oeffner = letzter;
+			this.dialog.showModal();
+		}
+		const { tempo } = this.lauf.halt();
+		const art = this.#art();
+		const weit = this.aus();
+		if (zu && art !== 'blende') this.lauf.setzen(art === 'unten' ? weit : 34);
+		void this.lauf.fahren(0, { feder: BLATT, tempo: zu ? 0 : tempo });
+		if (art !== 'unten') void blenden([this.blatt, this.grund], true, 220);
+	}
+
+	/** Hinaus, aber noch nicht zu. Falsch, wenn es unterwegs gegriffen oder wieder geöffnet wurde. */
+	async raus(tempo?: number): Promise<boolean> {
+		if (this.draussen) return true;
+		if (!this.dialog.open) return false;
+		this.geht = true;
+		this.blatt.inert = true;
+		const jetzt = this.lauf.halt();
+		const weit = this.aus();
+		const art = this.#art();
+		if (art === 'unten' || (art === 'mitte' && jetzt.lage > 40)) {
+			// Etwas weiter gezielt, als man es sieht: So ist es mit Schwung weg und schleicht nicht über den Rand.
+			if (!(await this.lauf.fahren(weit * 1.15, { feder: HINAUS, tempo: tempo ?? jetzt.tempo, ende: weit }))) return false;
+		} else {
+			if (art === 'mitte') void this.lauf.fahren(26, { feder: BLATT });
+			await blenden([this.blatt, this.grund], false, 180);
+			if (!this.geht) return false;
+		}
+		this.draussen = true;
+		return true;
+	}
+
+	/** Hinaus und zu. Falsch, wenn es unterwegs gegriffen oder wieder geöffnet wurde. */
+	async hinaus(tempo?: number): Promise<boolean> {
+		if (!(await this.raus(tempo)) || !this.geht) return false;
+		if (this.dialog.open) this.dialog.close();
+		this.aufraeumen();
+		return true;
+	}
+
+	/** Alles wie im CSS. Auch, wenn der Browser den Dialog selbst geschlossen hat. */
+	aufraeumen(): void {
+		this.geht = this.draussen = false;
+		this.lauf.setzen(0);
+		klar([this.blatt, this.grund]);
+		this.blatt.inert = false;
+	}
 }

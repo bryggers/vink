@@ -80,8 +80,11 @@ jobs:
           test "$(frage "select anzeigename from benutzer")" = Anna
           docker compose exec -T vink sha256sum /geheim/db_passwort /geheim/vapid.json | diff /tmp/vorher -
           # Ohne laufende Datenbank muss das Skript scheitern, nicht „OK“ sagen.
-          docker compose stop db
-          ! sicherung/backup_run.sh
+          # Und ohne laufendes Vink auch, sonst fehlten die Schlüssel unbemerkt.
+          for dienst in vink db; do
+            docker compose stop "$dienst"
+            if sicherung/backup_run.sh; then echo "Ohne $dienst meldet die Sicherung Erfolg"; exit 1; fi
+          done
           docker compose down -v
 
       - name: Komplette Überwachung

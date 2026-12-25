@@ -8,13 +8,16 @@
 	 * noch ein Tipp aufs Profilbild, Hochschieben, Tipp auf den Grund,
 	 * Escape oder die Zurück-Geste. Das Profilbild bleibt dabei über dem
 	 * Blatt stehen und gehört so zu seinem Kopf.
+	 *
+	 * Bewegt wird es wie die Blätter von unten, nur gespiegelt (lib/blattzug.ts).
 	 */
-	import { onMount, tick, untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
-	import { cubicOut, quintOut } from 'svelte/easing';
+	import { tick, untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { preloadData, refreshAll } from '$app/navigation';
-	import { blatt_schliessen, type EinstellungenDaten } from '#lib/einstellungen';
+	import { laden as seite_laden } from '#lib/aktualisieren';
+	import { blattzug } from '#lib/blattzug';
+	import { BLATT, HINAUS } from '#lib/dialog';
+	import { blatt_schliessen, einstellungen_laden, type EinstellungenDaten } from '#lib/einstellungen';
+	import { blenden, Lauf, ruhig } from '#lib/lauf';
 	import { keine_verbindung } from '#lib/netz';
 	import EinstellungenInhalt from './EinstellungenInhalt.svelte';
 
@@ -23,47 +26,44 @@
 	/** Zuletzt gezeigter Stand – das Blatt braucht ihn noch beim Wegfahren. */
 	let daten = $state<EinstellungenDaten | null>(null);
 
-	async function laden() {
-		const r = await preloadData('/einstellungen');
-		if (r.type === 'loaded') daten = r.data as EinstellungenDaten;
-		return r.type === 'loaded';
-	}
-
 	/**
-	 * Bei jedem Öffnen frisch: Die App lebt tagelang, und was hier steht (die
-	 * eigenen Geräte, Störungen), ändert sich ohne sie. Kommt beim ersten Mal
-	 * nichts, geht das Blatt wieder zu, sonst stünde die Seite still und
-	 * niemand wüsste, warum.
+	 * Bei jedem Öffnen frisch: Die App lebt tagelang, und Personen, Schlüssel und
+	 * Verbindungen ändern sich ohne sie. Bis es da ist, steht das vom letzten Mal.
 	 */
-	async function oeffnen() {
-		if ((await laden().catch(() => false)) || daten || !offen) return;
-		blatt_schliessen();
-		keine_verbindung();
+	async function laden(wieder: boolean, leise = false) {
+		clearTimeout(nochmal);
+		const neu = await einstellungen_laden(wieder).catch(() => null);
+		if (neu) daten = neu;
+		else if (offen) {
+			// Ohne Daten gibt es kein Blatt, und die Seite dahinter bliebe trotzdem gesperrt. Sonst steht da, was vorhin galt, bis der Server wieder antwortet.
+			if (!daten) blatt_schliessen();
+			else nochmal = setTimeout(() => offen && void laden(true, true), NOCHMAL_MS);
+			if (!leise) keine_verbindung();
+		}
 	}
+	const NOCHMAL_MS = 3000;
+	let nochmal: ReturnType<typeof setTimeout> | undefined;
 
 	/** Nach einer Änderung: erst die Seite darunter (Zahl, Banner), dann das Blatt. */
 	async function neu_laden() {
-		await refreshAll();
-		await laden();
+		await seite_laden();
+		await laden(false);
 	}
 
+	let huelle: HTMLDivElement | undefined = $state();
+	let grund: HTMLDivElement | undefined = $state();
 	let blatt: HTMLDivElement | undefined = $state();
 	let inhalt: HTMLDivElement | undefined = $state();
 	/** Wie tief das Profilbild steht: daran richtet sich der Kopf aus. */
 	let anker_oben = $state(16);
-	let ruhig = $state(false);
-	onMount(() => {
-		ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
-	});
 
 	$effect(() => {
 		if (!offen) return;
 		untrack(() => {
-			zug = 0;
 			inhalt?.scrollTo(0, 0);
 			const a = document.querySelector('[data-avatar]')?.getBoundingClientRect();
 			if (a) anker_oben = Math.max(8, a.top + (a.height - 40) / 2);
-			void oeffnen();
+			void laden(daten !== null);
 		});
 	});
 
@@ -80,7 +80,7 @@
 	});
 
 	const FOKUSSIERBAR =
-		'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
+		'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 	/** Tab bleibt im Blatt (es ist kein `<dialog>`, deshalb selbst gehalten). */
 	function fokus_halten(e: KeyboardEvent) {
 		if (!blatt) return;
@@ -109,166 +109,137 @@
 		} else if (e.key === 'Tab') fokus_halten(e);
 	}
 
-	/* --- Hochschieben zum Schließen ------------------------------------- */
-
-	let zug = $state(0);
-	let zieht = $state(false);
-	let start_y = 0;
-	let verlauf_y: { y: number; t: number }[] = [];
-
-	function zug_start(y: number) {
-		zieht = true;
-		start_y = y;
-		verlauf_y = [{ y, t: performance.now() }];
-	}
-
-	function zug_weiter(y: number) {
-		const d = y - start_y;
-		// Nach unten nur ein Stück, mit Widerstand: Das Blatt ist schon ganz offen.
-		zug = d < 0 ? d : Math.min(40, d * 0.25);
-		verlauf_y.push({ y, t: performance.now() });
-		if (verlauf_y.length > 5) verlauf_y.shift();
-	}
-
-	function zug_ende() {
-		if (!zieht) return;
-		zieht = false;
-		const a = verlauf_y[0];
-		const b = verlauf_y[verlauf_y.length - 1];
-		const tempo = a && b && b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;
-		const hoehe = blatt?.offsetHeight ?? 400;
-		if (zug < -Math.min(120, hoehe * 0.25) || (zug < -16 && tempo < -0.5)) blatt_schliessen();
-		else zug = 0;
-	}
-
-	/** Vom System abgebrochen (Zurück-Geste, Anruf): Losgelassen hat niemand, das Blatt bleibt. */
-	function zug_abbruch() {
-		zieht = false;
-		zug = 0;
-	}
-
-	function zeiger_runter(e: PointerEvent) {
-		if (e.button !== 0) return;
-		if ((e.target as HTMLElement).closest('button, a, input')) return;
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-		zug_start(e.clientY);
-	}
-	function zeiger_weiter(e: PointerEvent) {
-		if (zieht) zug_weiter(e.clientY);
-	}
-
-	/** Im Inhalt: Wischt der Finger am Ende weiter nach oben, schiebt das das Blatt weg. */
-	function inhalt_wischen(knoten: HTMLDivElement) {
-		let y0: number | null = null;
-		let am_ende = false;
-		const start = (e: TouchEvent) => {
-			if (e.touches.length !== 1 || (e.target as Element).closest('dialog')) return;
-			y0 = e.touches[0].clientY;
-			am_ende = knoten.scrollTop + knoten.clientHeight >= knoten.scrollHeight - 1;
-		};
-		const weiter = (e: TouchEvent) => {
-			if (y0 === null) return;
-			const y = e.touches[0].clientY;
-			if (!zieht) {
-				if (am_ende && y - y0 < -8) zug_start(y0);
-				else return;
-			}
-			e.preventDefault();
-			zug_weiter(Math.min(y, start_y));
-		};
-		const ende = () => {
-			y0 = null;
-			zug_ende();
-		};
-		const abbruch = () => {
-			y0 = null;
-			zug_abbruch();
-		};
-		knoten.addEventListener('touchstart', start, { passive: true });
-		knoten.addEventListener('touchmove', weiter, { passive: false });
-		knoten.addEventListener('touchend', ende);
-		knoten.addEventListener('touchcancel', abbruch);
-		return {
-			destroy() {
-				knoten.removeEventListener('touchstart', start);
-				knoten.removeEventListener('touchmove', weiter);
-				knoten.removeEventListener('touchend', ende);
-				knoten.removeEventListener('touchcancel', abbruch);
-			}
-		};
-	}
-
 	/* --- Herunter- und Hochfahren ---------------------------------------- */
 
-	function fahren(knoten: HTMLElement, { rein }: { rein: boolean }) {
-		if (ruhig) return { duration: 180, css: (t: number) => `opacity: ${t}` };
-		const weg = knoten.offsetHeight + 40;
-		const von = rein ? 0 : zug;
-		return {
-			duration: rein ? 420 : von < 0 ? 220 : 280,
-			easing: rein ? quintOut : von < 0 ? (t: number) => t : cubicOut,
-			css: (t: number) => `transform: translateY(${von * t - (1 - t) * weg}px)`
-		};
+	/** Im Baum: von den ersten Daten, bis es ganz hinausgefahren ist. */
+	let da = $state(false);
+	let geht = false;
+	let draussen = false;
+	/** So hoch muss es, bis es samt Schatten draußen ist. */
+	let weit = 400;
+	const messen = () => (weit = (blatt?.offsetHeight ?? 360) + 40);
+
+	const lauf = new Lauf(() => [
+		{ knoten: blatt, bild: (l) => ({ translate: `0 ${l}px` }) },
+		{ knoten: grund, bild: (l) => ({ opacity: String(Math.min(1, Math.max(0, 1 + l / weit))) }) }
+	]);
+
+	$effect(() => {
+		if (sichtbar) untrack(() => void kommen());
+		else untrack(() => void gehen());
+	});
+
+	async function kommen() {
+		const neu = !da;
+		da = true;
+		geht = draussen = false;
+		if (neu) await tick();
+		if (!blatt || !sichtbar) return;
+		blatt.inert = false;
+		if (neu) lauf.setzen(ruhig() ? 0 : -messen());
+		void lauf.fahren(0, { feder: BLATT });
+		if (ruhig()) void blenden([blatt, grund], true, 200);
 	}
 
-	const grund_deckt = $derived(zug < 0 && blatt ? Math.max(0, 1 + zug / blatt.offsetHeight) : 1);
+	/** Hinaus. Falsch, wenn es unterwegs gegriffen oder wieder geöffnet wurde. */
+	async function raus(tempo?: number): Promise<boolean> {
+		if (draussen) return true;
+		geht = true;
+		if (blatt) blatt.inert = true;
+		const jetzt = lauf.halt();
+		messen();
+		if (ruhig()) await blenden([blatt, grund], false, 180);
+		else if (!(await lauf.fahren(-weit * 1.15, { feder: HINAUS, tempo: tempo ?? jetzt.tempo, ende: -weit }))) return false;
+		draussen = geht;
+		return geht;
+	}
+
+	async function gehen() {
+		if (!da || !(await raus()) || sichtbar) return;
+		da = geht = draussen = false;
+	}
+
+	function zurueck(tempo: number) {
+		geht = false;
+		if (blatt) blatt.inert = false;
+		void lauf.fahren(0, { feder: BLATT, tempo });
+	}
+
+	/** Erst hinaus, dann den Eintrag im Verlauf zurück: Bis dahin lässt es sich greifen und zurückholen. */
+	async function hinausziehen(tempo: number) {
+		if (!(await raus(tempo))) return;
+		blatt_schliessen();
+		// Kommt der Verlauf nicht zurück, stünde die Seite sonst still, und niemand sähe, warum.
+		setTimeout(() => offen && draussen && void kommen(), 1200);
+	}
+
+	$effect(() => {
+		if (!huelle || !blatt || !inhalt) return;
+		return blattzug({
+			// Unterwegs hinaus ist das Blatt inert, und der Finger landet auf dem Grund.
+			knoten: huelle,
+			blatt,
+			inhalt,
+			lauf,
+			zu: -1,
+			// So weit reicht der Streifen über dem Blatt.
+			platz: () => 90,
+			weit: messen,
+			zaeh: () => false,
+			offen: () => offen,
+			hinausziehen: (tempo) => void hinausziehen(tempo),
+			zurueck,
+			weiter_hinaus: () => void gehen()
+		});
+	});
 </script>
 
 <svelte:window onkeydown={taste} />
 
-{#if offen && daten}
-	<!-- Der Grund ist nur eine Abkürzung: Profilbild, Escape und Zurück tun dasselbe. -->
-	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-	<div class="grund" transition:fade={{ duration: 260 }} style:opacity={grund_deckt} onclick={blatt_schliessen}></div>
+{#if da && daten}
+	<div class="huelle" bind:this={huelle}>
+		<!-- Der Grund ist nur eine Abkürzung: Profilbild, Escape und Zurück tun dasselbe. -->
+		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+		<div class="grund" bind:this={grund} onclick={blatt_schliessen}></div>
 
-	<div
-		class="blatt"
-		class:zieht
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="einstellungen-blatt-titel"
-		tabindex="-1"
-		bind:this={blatt}
-		in:fahren={{ rein: true }}
-		out:fahren={{ rein: false }}
-		style:--anker-oben="{anker_oben}px"
-		style:transform={zug ? `translateY(${zug}px)` : undefined}
-	>
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<header
-			class="kopf"
-			onpointerdown={zeiger_runter}
-			onpointermove={zeiger_weiter}
-			onpointerup={zug_ende}
-			onpointercancel={zug_abbruch}
-		>
-			<h2 id="einstellungen-blatt-titel">Einstellungen</h2>
-		</header>
-
-		<div class="inhalt" bind:this={inhalt} use:inhalt_wischen>
-			<EinstellungenInhalt data={daten} {neu_laden} />
-		</div>
-
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
-			class="griffzone"
-			onpointerdown={zeiger_runter}
-			onpointermove={zeiger_weiter}
-			onpointerup={zug_ende}
-			onpointercancel={zug_abbruch}
+			class="blatt"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="einstellungen-blatt-titel"
+			tabindex="-1"
+			bind:this={blatt}
+			style:--anker-oben="{anker_oben}px"
 		>
-			<span class="griff" aria-hidden="true"></span>
+			<header class="kopf">
+				<h2 id="einstellungen-blatt-titel">Einstellungen</h2>
+			</header>
+
+			<div class="inhalt" bind:this={inhalt}>
+				<EinstellungenInhalt data={daten} {neu_laden} />
+			</div>
+
+			<div class="griffzone">
+				<span class="griff" aria-hidden="true"></span>
+			</div>
 		</div>
 	</div>
 {/if}
 
 <style>
+	.huelle {
+		display: contents;
+	}
+
 	.grund {
 		position: fixed;
 		inset: 0;
 		z-index: 30;
 		background: rgb(0 0 0 / 0.35);
 		-webkit-tap-highlight-color: transparent;
+		/* Neben dem Blatt scrollt nichts, auch nicht die Seite dahinter. */
+		touch-action: pinch-zoom;
+		will-change: opacity;
 	}
 
 	.blatt {
@@ -285,6 +256,7 @@
 		box-shadow: var(--schatten-schwebend);
 		color: var(--text);
 		outline: none;
+		will-change: transform;
 		padding-left: max(var(--seitenrand), env(safe-area-inset-left));
 		padding-right: max(var(--seitenrand), env(safe-area-inset-right));
 	}
@@ -300,12 +272,6 @@
 		background: var(--flaeche-tief);
 	}
 
-	@media (prefers-reduced-motion: no-preference) {
-		.blatt:not(.zieht) {
-			transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
-		}
-	}
-
 	/* Titel auf der Höhe des Profilbilds, rechts Platz für es. */
 	.kopf {
 		flex: 0 0 auto;
@@ -315,7 +281,7 @@
 		padding-top: var(--anker-oben);
 		padding-right: calc(var(--treffflaeche) + var(--raum-4));
 		padding-bottom: var(--raum-4);
-		touch-action: none;
+		touch-action: pinch-zoom;
 		user-select: none;
 		-webkit-user-select: none;
 	}
@@ -344,7 +310,7 @@
 		place-items: center;
 		height: 28px;
 		cursor: grab;
-		touch-action: none;
+		touch-action: pinch-zoom;
 	}
 
 	.griff {

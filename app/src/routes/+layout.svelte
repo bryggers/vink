@@ -22,26 +22,34 @@
 	 *   Inhalt läuft unten weich aus.
 	 *
 	 * Live: Ein Ereigniskanal (`/live`, lib/leitung.ts) meldet neue Alarme,
-	 * dann lädt die Seite ihre Daten neu. Kommt die App aus dem Hintergrund,
-	 * ebenso, sobald der Server wieder antwortet.
+	 * dann lädt die Seite ihre Daten still nach (lib/nachladen.ts). Im
+	 * Hintergrund ruht das. Kommt die App wieder nach vorn, fragt sie zuerst
+	 * nach, und so lange sagt nirgends etwas „Alles ruhig“.
 	 * Dazu Ziehen zum Aktualisieren und Hinweise mit Rückgängig.
 	 */
 	import '../app.css';
 	import { flushSync, onMount, untrack } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { navigating, page } from '$app/state';
-	import { afterNavigate, goto, invalidate, onNavigate, preloadCode } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, onNavigate, preloadCode } from '$app/navigation';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import Aktualisieren from '#lib/components/Aktualisieren.svelte';
 	import Hinweis from '#lib/components/Hinweis.svelte';
 	import EinstellungenBlatt from '#lib/components/EinstellungenBlatt.svelte';
 	import Plakette from '#lib/components/Plakette.svelte';
 	import { nach_tipp_sehen } from '#lib/angetippt';
-	import { uebergang } from '#lib/uebergang';
-	import { merken } from '#lib/verlauf.svelte';
+	import { nur_gemeintes } from '#lib/gemeint';
+	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { bereich_getippt, bewegung_zu_ende, laeuft, tipp_weiterreichen, uebergang } from '#lib/uebergang';
+	import { merken, verlassen } from '#lib/verlauf.svelte';
+	import { abrufe_begleiten } from '#lib/nachladen';
+	import { antwortet, keine_verbindung } from '#lib/netz';
+	import { neue_fassung } from '#lib/neue_fassung';
+	import { geht_los, seite_da, start_merken, wechsel_absichern } from '#lib/seitenwechsel';
+	import { zeitpunkt } from '#lib/zeit';
+	import { blatt_zuerst, ueber_den_einstellungen } from '#lib/zurueck';
 	import { kapsel_gross, kapsel_rollen } from '#lib/kapsel';
-	import { leitung, nachlader } from '#lib/leitung';
-	import { live } from '#lib/live.svelte';
+	import { gewissheit, live, live_bleiben } from '#lib/live.svelte';
 	import type { Symbolname } from '#lib/symbole';
 
 	let { data, children } = $props();
@@ -91,15 +99,49 @@
 
 	const in_einstellungen = $derived(page.url.pathname.startsWith('/einstellungen'));
 
-	onNavigate(uebergang);
-	afterNavigate(({ from, to }) => {
-		if (to) merken(from?.url ?? null);
-		if (from?.url.pathname !== to?.url.pathname) kapsel = kapsel_gross(window.scrollY);
+	beforeNavigate((weg) => {
+		if (!blatt_zuerst(weg)) neue_fassung(weg, antwortet);
+	});
+	/* Einen Augenblick später: Erst dann hört SvelteKit auf Verweise. */
+	onMount(() => void setTimeout(() => window.nachholen?.()));
+	onMount(() => {
+		window.addEventListener('popstate', ueber_den_einstellungen, true);
+		return () => window.removeEventListener('popstate', ueber_den_einstellungen, true);
+	});
+
+	onNavigate((nav) => {
+		verlassen(!!page.state.einstellungen);
+		return uebergang(nav);
+	});
+	afterNavigate((nav) => {
+		const { from, to } = nav;
+		merken(nav);
+		if (to) seite_da(to.url);
+		if (from?.url.pathname !== to?.url.pathname) void bewegung_zu_ende().then(() => (kapsel = kapsel_gross(window.scrollY)));
+	});
+
+	onMount(nur_gemeintes);
+
+	/*
+	 * Ist das Netz weg, steht nach dem Tipp da, was dort zuletzt stand, oder Vink bleibt, wo es ist.
+	 * Entwarnen kann eine Seite von vorhin nicht, und nachgeladen wird sie von selbst (lib/live.svelte.ts).
+	 */
+	onMount(() => {
+		wechsel_absichern({
+			erreichbar: antwortet,
+			von_vorhin: (um) => hinweis_zeigen({ text: `Keine Verbindung – Stand: ${zeitpunkt(um)}.` }),
+			geblieben: () => keine_verbindung()
+		});
+		return start_merken(abrufe_begleiten());
+	});
+	$effect(() => {
+		if (navigating.to) geht_los(navigating.to.url);
 	});
 
 	/** Der gewählte Tab noch einmal: aus der Tiefe an den Anfang, oben nach oben (tab-bars.md). */
 	function tab_tippen(e: MouseEvent, ziel: string) {
 		if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+		bereich_getippt(ziel, aktiver_tab === ziel);
 		if (aktiver_tab !== ziel) return;
 		e.preventDefault();
 		if (page.url.pathname !== ziel) {
@@ -114,6 +156,8 @@
 	let kapsel = $state.raw(kapsel_gross(0));
 	onMount(() => {
 		const rollen = () => {
+			// Beim Wechsel springt die Seite nach oben. Das hat niemand gerollt.
+			if (laeuft()) return;
 			const seite = document.documentElement;
 			kapsel = kapsel_rollen(kapsel, window.scrollY, seite.scrollHeight - window.innerHeight);
 		};
@@ -240,14 +284,15 @@
 		return () => clearTimeout(t);
 	});
 
-	$effect(() => {
-		if (!ich) return;
-		return leitung({ neu: nachlader(() => invalidate('app:alarme', true)), steht: (ja) => (live.steht = ja) });
-	});
+	live_bleiben(() => ich !== null, () => data.frische);
+	const gewiss = $derived(gewissheit(data.frische));
 
 	// Die Zahl am App-Symbol stimmt auch nach dem Öffnen (Badging API,
-	// iOS ab 16.4 nur in der installierten Fassung).
+	// iOS ab 16.4 nur in der installierten Fassung). Eine Mitteilung hat sie
+	// vielleicht eben erst hochgesetzt: Ein Stand von vorhin nimmt sie nicht weg,
+	// auch nicht einer, den Alertmanager noch nicht bestätigt hat.
 	$effect(() => {
+		if (!ich || gewiss !== 'sicher' || !data.aktiv.gilt) return;
 		const n = data.aktiv.laut;
 		const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
 		if (n > 0) nav.setAppBadge?.(n).catch(() => undefined);
@@ -257,6 +302,7 @@
 
 <svelte:window
 	onkeydown={taste}
+	onclickcapture={tipp_weiterreichen}
 	onpointerdowncapture={() => document.documentElement.classList.add('zeiger')}
 	onkeydowncapture={(e) => {
 		// Fokusrahmen nur für die Tastatur (app.css, `html.zeiger`).
@@ -308,6 +354,9 @@
 								<span class="zahl" class:kritisch={data.aktiv.kritisch > 0}>
 									{data.aktiv.laut}<span class="nur-vorlesen"> aktiv</span>
 								</span>
+							{:else if t.href === '/aktiv' && (gewiss === 'unbekannt' || !data.aktiv.gilt)}
+								<!-- Keine Zahl hieße sonst: nichts los. Sehende lesen es am Band darunter. -->
+								<span class="nur-vorlesen">Stand unbekannt,</span>
 							{/if}
 						</span>
 						<span class="text">{t.text}</span>

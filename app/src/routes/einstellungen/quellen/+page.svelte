@@ -67,6 +67,17 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		/* Eine lange Adresse soll den Wert daneben nicht nach unten schieben. */
+		contain: inline-size;
+	}
+
+	@container style(--ab-xl: 1px) {
+		.neben {
+			contain: none;
+			white-space: normal;
+			overflow-wrap: anywhere;
+			hyphens: manual;
+		}
 	}
 
 	.wert {

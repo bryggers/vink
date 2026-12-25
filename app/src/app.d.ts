@@ -1,3 +1,4 @@
+import type { Frische } from '#lib/frische';
 import type { Treffer } from '#lib/server/api_schluessel';
 import type { Benutzer } from '#lib/server/db/schema';
 
@@ -9,6 +10,13 @@ declare global {
 			sitzung?: string;
 			/** Gesetzt, wenn die Anfrage mit einem Schlüssel kam (/api/, /eingang). */
 			schluessel?: Treffer;
+			/** Wie frisch die Antwort auf diese Anfrage sein wird. Jede Seite mit Alarmen gibt es weiter. */
+			frische: Frische;
+			/** Die Seite zweifelt an dem, was sie zeigt, etwa nach dem Aufwachen: nichts aus einem Zwischenspeicher nehmen, was entwarnt. */
+			zweifel?: boolean;
+		}
+		interface PageData {
+			frische?: Frische;
 		}
 		interface Error {
 			message: string;
@@ -19,6 +27,10 @@ declare global {
 			/** Einstellungsblatt offen (flaches Routing, EinstellungenBlatt.svelte). */
 			einstellungen?: boolean;
 		}
+	}
+	interface Window {
+		/** Holt einen Tipp nach, der kam, bevor die App übernommen hatte (app.html). */
+		nachholen?: () => Promise<void>;
 	}
 }
 

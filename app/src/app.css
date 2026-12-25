@@ -105,21 +105,26 @@
 
 	/* Grundschrift 17 px, der Standard aus typography.md. Auf iPhone und
 	   iPad ersetzt sie der @supports-Block unten durch Dynamic Type. Alle
-	   Groessen unten sind Vielfache davon, nicht feste Pixel. */
+	   Groessen unten haengen daran. */
 	font: -apple-system-body;
 	font-family: var(--schrift);
 	font-size: 17px;
 
-	--gross-titel: 2em;
-	--titel-1: 1.65em;
-	--titel-2: 1.3em;
-	--titel-3: 1.18em;
+	/* Apples Tabelle (typography.md › Dynamic Type) als Formel: Grundgröße
+	   plus fester Betrag, die Titel bei den großen Stufen gedämpft, Kleines
+	   nie unter 12 und 11 px. Feste Vielfache machten aus dem großen Titel
+	   bei „AX5“ 106 px, Apple nimmt 60. Die krummen Beträge treffen bei 17 px
+	   genau die Maße, mit denen alles gebaut ist. */
+	--gross-titel: min(1em + 17px, 0.667em + 24.7px);
+	--titel-1: min(1em + 11.05px, 0.8em + 15.6px);
+	--titel-2: calc(1em + 5.1px);
+	--titel-3: calc(1em + 3.06px);
 	--kopfzeile: 1em;
 	--koerper: 1em;
-	--hinweis: 0.94em;
-	--unterzeile: 0.88em;
-	--fussnote: 0.76em;
-	--bildunterschrift: 0.7em;
+	--hinweis: calc(1em - 1.02px);
+	--unterzeile: min(1em - 2.04px, 0.933em - 0.5px);
+	--fussnote: max(12px, min(1em - 4.08px, 0.833em - 0.2px));
+	--bildunterschrift: max(11px, min(1em - 5.1px, 0.833em - 1.2px));
 
 	color-scheme: light dark;
 	accent-color: var(--akzent);
@@ -295,6 +300,31 @@
 html {
 	-webkit-text-size-adjust: 100%;
 	height: 100%;
+	/* Zweimal schnell getippt zoomt nicht hinein, und Safari wartet nie auf einen zweiten Tipp. Aufziehen mit zwei Fingern geht weiter. */
+	touch-action: manipulation;
+	/* Was die Tastatur mit Tab ins Bild holt, liegt nicht unter Kopf und Leiste. */
+	scroll-padding: calc(var(--rand-oben) + var(--treffflaeche)) 0 var(--raum-5);
+}
+@media (max-width: 767.98px), (max-height: 499.98px) {
+	html {
+		scroll-padding-bottom: calc(var(--kapsel-unten) + var(--kapsel-hoehe) + var(--raum-3));
+	}
+}
+
+/* Langes Drücken auf Leiste, Zeile oder Knopf öffnete sonst Safaris Linkvorschau und markierte die Beschriftung, wie es keine App tut.
+   Verweise nach draußen behalten die Vorschau, Texte und Werte lassen sich weiter markieren. */
+a[href^='/'],
+button,
+summary {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+/* Und nichts davon lässt sich mit dem Finger wegziehen wie ein Verweis auf einer Webseite. */
+a[href^='/'],
+a[href^='/'] img {
+	-webkit-user-drag: none;
 }
 
 /* Grund einer Leiste über scrollendem Inhalt, als Randeffekt: die
@@ -464,6 +494,28 @@ html.zeiger :focus-visible:not(input, textarea, select) {
 	outline-offset: 2px;
 }
 
+/* Das leere Label über einem Knopf, das den Finger spüren lässt, dass es geschaltet hat (lib/haptik.ts). */
+label.spuerbar {
+	position: absolute;
+	inset: var(--spuerbar-rand, 0px);
+	z-index: 1;
+	border-radius: inherit;
+	cursor: inherit;
+	-webkit-tap-highlight-color: transparent;
+}
+
+label.spuerbar.fleck {
+	inset: auto;
+	width: 60px;
+	height: 60px;
+	margin: -30px;
+	border-radius: 50%;
+}
+
+:disabled > label.spuerbar {
+	pointer-events: none;
+}
+
 .nur-vorlesen {
 	position: absolute;
 	width: 1px;
@@ -601,6 +653,380 @@ button.zeile:active {
 	color: var(--ruhend-inhalt);
 }
 
+/* --- Große Schrift --------------------------------------------------------- */
+/* Vier Schalter, die CSS selbst umlegt: 1px, sobald die Systemschrift über dem
+   Standard liegt (ab „XL“, 19 px), ab der ersten Stufe der Bedienungshilfen
+   („AX1“, 28 px), ab der dritten („AX3“, 40 px) und ab der letzten („AX5“,
+   53 px). Abgefragt werden sie mit `@container style(…)`, das braucht weder
+   Skript noch Behälter. */
+@property --ab-xl {
+	syntax: '<length>';
+	inherits: true;
+	initial-value: 0px;
+}
+
+@property --ab-ax1 {
+	syntax: '<length>';
+	inherits: true;
+	initial-value: 0px;
+}
+
+@property --ab-ax3 {
+	syntax: '<length>';
+	inherits: true;
+	initial-value: 0px;
+}
+
+@property --ab-ax5 {
+	syntax: '<length>';
+	inherits: true;
+	initial-value: 0px;
+}
+
+:root {
+	--ab-xl: clamp(0px, 1em - 18px, 1px);
+	--ab-ax1: clamp(0px, 1em - 27px, 1px);
+	--ab-ax3: clamp(0px, 1em - 39px, 1px);
+	--ab-ax5: clamp(0px, 1em - 52px, 1px);
+	/* Ring und Kalender vor einer Stummschaltung (stumm/+page.svelte) wachsen
+	   mit, bis sie dem Text den Platz nähmen. */
+	--kaestchen: round(clamp(30px, 1.76rem, 52px), 1px);
+}
+
+/* Leisten wachsen kaum mit, der Inhalt darunter schon (typography.md: „they don’t
+   expect the tab titles to increase in size“). Bei „XL“ sind es noch 17 px, damit
+   „Alertmanager“ zwischen die Knöpfe passt. Die Leiste der Seite macht es in
+   Seite.svelte genauso. */
+dialog header {
+	font-size: clamp(17px, 1em - 2px, 20px);
+}
+
+.segmente > :is(a, button) {
+	font-size: min(var(--hinweis), 20px);
+}
+
+/* Die Knöpfe hinter einer Zeile (Wischzeile.svelte) sind immer gleich breit.
+   Größere Schrift bräche ihr Wort: „Erledi-gt“. */
+.huelle > .flaeche > .aktion {
+	font-size: min(var(--unterzeile), 17px);
+}
+
+/* Passt neben den Wert nicht einmal das längste Wort, rückt der Wert unter den
+   Text, statt dass es mitten im Wort bricht (typography.md: „consider using a
+   stacked layout“). Der Winkel zählt dabei nicht mit, er steht immer am Rand in
+   der Mitte. */
+.zeile:where(:has(> :is(.inhalt, .haupt))) {
+	flex-wrap: wrap;
+	row-gap: 2px;
+}
+
+.zeile > :is(.inhalt, .haupt) {
+	flex: 1 1 min-content;
+	min-width: min(5em, 100%);
+	max-width: calc(100% - var(--einzug, 0px));
+}
+
+/* Steht vorn ein Zeichen, bleibt der Text daneben, auch mit einem sehr langen
+   Wort. */
+.zeile:has(> :is(.schwere, .symbol-stumm)) {
+	--einzug: calc(min(1.4em, 52px) + var(--raum-3));
+}
+
+.zeile:has(> .zustand) {
+	--einzug: calc(clamp(24px, 1.41em, 52px) + var(--raum-3));
+}
+
+.zeile:has(> :is(.ring, .plakette-kalender)) {
+	--einzug: calc(var(--kaestchen) + var(--raum-3));
+}
+
+.zeile:has(> .geraet-symbol) {
+	--einzug: calc(min(1.5em, 55px) + var(--raum-3));
+}
+
+.zeile:has(> .plakette) > :is(.inhalt, .haupt) {
+	flex-basis: 0;
+}
+
+.zeile :is(.haupt, .neben) {
+	overflow-wrap: break-word;
+}
+
+.zeile > :is(.inhalt, .haupt) ~ * {
+	margin-left: auto;
+}
+
+.zeile:has(> .winkel) {
+	padding-right: calc(var(--raum-4) + min(var(--winkel, 1em), 28px) + var(--raum-3));
+}
+
+.zeile > .winkel {
+	position: absolute;
+	inset-block: 0;
+	right: var(--raum-4);
+	height: fit-content;
+	margin-block: auto;
+	font-size: min(1em, 28px);
+}
+
+.zeile:has(> .winkel > svg[width='0.9em']) {
+	--winkel: 0.9em;
+}
+
+/* Dasselbe für Überschriften mit einer Zahl daneben. */
+.gruppe > h2.kopf,
+h2.kopf {
+	flex-wrap: wrap;
+	overflow-wrap: break-word;
+}
+
+h2.kopf > .anzahl {
+	flex: 1 1 min-content;
+}
+
+/* Ab „XL“ trennt der Browser in Zeilen und Überschriften Silben: „Lüftungs-anlage“.
+   Fließtext erst ab „AX1“, vorher hat er Platz genug. Adressen, Schlüssel und
+   Eingaben nie, dort hieße ein Strich etwas anderes. */
+@container style(--ab-xl: 1px) {
+	:is(main, dialog, [role='dialog']) :is(.zeile, h1, h2, h3) {
+		hyphens: auto;
+		-webkit-hyphenate-limit-before: 4;
+		-webkit-hyphenate-limit-after: 5;
+		hyphenate-limit-chars: 12 4 5;
+		/* Lässt ein Wort eher ganz in die nächste Zeile, statt es zu trennen. */
+		text-wrap-style: pretty;
+	}
+
+	:is(code, pre, input, textarea, select, .adresse, .schluessel, .schluessel ~ .wert) {
+		hyphens: manual;
+	}
+
+	/* Noch schmaler liest sich eine Spalte nicht mehr, dann rückt der Wert auch darunter. */
+	.zeile > :is(.inhalt, .haupt) {
+		min-width: min(7.5em, 100%);
+	}
+
+	/* Die Trennlinie beginnt beim Text, auch wenn das Zeichen davor gewachsen ist. */
+	.liste > li:has(.zeile > :is(.schwere, .symbol-stumm)) {
+		--trenner-links: calc(var(--raum-4) + min(1.4em, 52px) + var(--raum-3));
+	}
+
+	.liste > li:has(.zeile > .zustand) {
+		--trenner-links: calc(var(--raum-4) + clamp(24px, 1.41em, 52px) + var(--raum-3));
+	}
+
+	.liste > li:has(.zeile > :is(.ring, .plakette-kalender)) {
+		--trenner-links: calc(var(--raum-4) + var(--kaestchen) + var(--raum-3));
+	}
+
+	.liste > li:has(.zeile > .geraet-symbol) {
+		--trenner-links: calc(var(--raum-4) + min(1.5em, 55px) + var(--raum-3));
+	}
+}
+
+/* Ab „AX1“ steht der Wert immer darunter, auf der Achse des Textes und so breit,
+   wie er will. Die Zeilen rücken zusammen wie bei Apple (28/34 bis 53/62). */
+@container style(--ab-ax1: 1px) {
+	body {
+		line-height: 1.25;
+	}
+
+	/* In Knöpfen `anywhere`: Nur damit wird ihr Text schmaler als sein längstes Wort. */
+	button {
+		overflow-wrap: anywhere;
+	}
+
+	:is(main, dialog, [role='dialog']),
+	:is(main, dialog, [role='dialog']) :is(.zeile, .neben, h1, h2, h3) {
+		overflow-wrap: break-word;
+		hyphens: auto;
+		-webkit-hyphenate-limit-before: 3;
+		-webkit-hyphenate-limit-after: 3;
+		hyphenate-limit-chars: 12 3 3;
+		text-wrap-style: pretty;
+	}
+
+	.zeile > :is(.inhalt, .haupt) {
+		min-width: min(7.5em, 100% - var(--einzug, 0px));
+	}
+
+	.zeile > :is(.inhalt, .haupt) ~ :is(.wert, .zeit) {
+		flex: 1 1 100%;
+		justify-content: flex-start;
+		max-width: 100%;
+		margin-left: var(--einzug, 0px);
+		text-align: left;
+	}
+
+	/* Schalter.svelte: Auch der Schalter rückt darunter, sobald das längste Wort nicht daneben passt. */
+	label.zeile:has(> [role='switch']) {
+		flex-wrap: wrap;
+	}
+
+	label.zeile > :has(+ [role='switch']) {
+		flex: 1 1 min-content;
+		min-width: min(5em, 100%);
+		overflow-wrap: break-word;
+	}
+
+	label.zeile > [role='switch'] {
+		margin-left: auto;
+	}
+}
+
+/* Je größer die Schrift, desto kürzer die Wörter, die nicht mehr in eine Zeile
+   passen. Was passt, soll ganz bleiben: „Filter tau-schen“ liest sich schlechter
+   als eine kurze Zeile. Absätze haben die volle Breite, dort trennt der Browser
+   erst ab 13 Buchstaben. */
+@container style(--ab-ax3: 1px) {
+	:is(main, dialog, [role='dialog']),
+	:is(main, dialog, [role='dialog']) :is(.zeile, .neben, h1, h2, h3) {
+		hyphenate-limit-chars: 10 3 3;
+	}
+
+	:is(main, dialog, [role='dialog']) :is(h1, h2, h3, .kopf) {
+		hyphenate-limit-chars: 9 3 3;
+	}
+}
+
+@container style(--ab-ax5: 1px) {
+	:is(main, dialog, [role='dialog']),
+	:is(main, dialog, [role='dialog']) :is(.zeile, .neben) {
+		hyphenate-limit-chars: 9 3 3;
+	}
+}
+
+@container style(--ab-ax1: 1px) {
+	:is(main, dialog, [role='dialog']) p:not(.zeile, .zeile *, .band *) {
+		hyphenate-limit-chars: 13 3 3;
+	}
+
+	/* Neben dem Zeichen im Band ist es enger. */
+	.band > p {
+		min-width: 0;
+	}
+}
+
+/* Am iPhone bliebe ab „AX3“ neben dem Zeichen kaum Platz: Es steht dann über dem
+   Text. */
+@container style(--ab-ax3: 1px) {
+	@media (max-width: 767px) {
+		.zeile:has(> :is(.schwere, .symbol-stumm, .zustand, .ring, .plakette-kalender, .geraet-symbol)) {
+			--einzug: 0px;
+		}
+
+		.zeile > :is(.schwere, .symbol-stumm, .zustand, .ring, .plakette-kalender, .geraet-symbol) {
+			margin-bottom: var(--raum-1);
+		}
+
+		.zeile > :is(.schwere, .symbol-stumm, .zustand, .ring, .plakette-kalender, .geraet-symbol) ~ :is(.inhalt, .haupt) {
+			flex-basis: 100%;
+		}
+
+		.liste > li:has(.zeile > :is(.schwere, .symbol-stumm, .zustand, .ring, .plakette-kalender, .geraet-symbol)) {
+			--trenner-links: var(--raum-4);
+		}
+	}
+}
+
+/* Das Zeichen der Schwere wächst mit dem Text, aber nicht darüber hinaus. */
+.zeile > :is(.schwere, .geraet-symbol, .symbol-stumm) {
+	font-size: min(1em, 37px);
+}
+
+/* Kontextmenü (Kontextmenue.svelte): Seine Mindestbreite wächst mit der Schrift
+   und geht der Höchstbreite vor, dann stünde es rechts aus dem Bild. */
+dialog > .menue[class] {
+	min-width: min(15rem, 100% - 16px);
+}
+
+dialog > .menue[class] .segmente > button {
+	font-size: min(var(--fussnote), 17px);
+}
+
+@container style(--ab-ax1: 1px) {
+	dialog > .menue[class] > button {
+		padding-block: 0.25em;
+	}
+}
+
+/* --- Treffflächen ----------------------------------------------------------- */
+/* accessibility.md: 44 px, auch wo weniger zu sehen ist. Hinter jedem Feld des
+   Umschalters liegen oben und unten 6 px dazu. */
+.segmente > :is(a, button) {
+	--spuerbar-rand: -6px 0px;
+	position: relative;
+}
+
+.segmente > :is(a, button)::after {
+	content: '';
+	position: absolute;
+	inset: -6px 0;
+}
+
+/* Zu sehen sind 38 px, das Eingabefeld darin ist 44 hoch und gibt die Höhe vor.
+   Mit großer Schrift wächst beides, statt den Text unten abzuschneiden.
+   `[class]` hebt die Regel über die auf den Seiten. */
+search.suchfeld[class] {
+	height: auto;
+}
+
+search.suchfeld[class] input[type='search'] {
+	height: auto;
+	min-height: var(--treffflaeche);
+	margin-block: calc((38px - var(--treffflaeche)) / 2);
+	padding-block: 0.3em;
+	text-overflow: ellipsis;
+}
+
+.suchfeld button.leeren {
+	position: relative;
+	flex: none;
+	min-width: 1.3em;
+	min-height: 1.3em;
+}
+
+.suchfeld button.leeren::after {
+	content: '';
+	position: absolute;
+	inset: -6px;
+}
+
+/* --- iPhone quer: Auswahl zwischen vielen Dauern ----------------------------- */
+/* Sie ist höher als der Schirm. Dann rollt die Liste für sich, und „Abbrechen“
+   bleibt darunter stehen, frei von der Home-Anzeige (Blatt.svelte und
+   Aktionsblatt.svelte). */
+@media (max-height: 499px) {
+	dialog > .blatt:has(> .abbrechen) {
+		overflow: hidden;
+	}
+
+	dialog > .blatt > :is(.titel, .umfang, .abbrechen) {
+		flex: none;
+	}
+
+	dialog > .stapel {
+		max-height: calc(100% - 2 * max(var(--raum-2), env(safe-area-inset-bottom)));
+	}
+
+	dialog > .blatt > .wahl,
+	dialog > .stapel > .gruppe-knoepfe:first-child {
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		touch-action: pan-y;
+	}
+
+	dialog > .stapel > .gruppe-knoepfe:last-child {
+		flex: none;
+	}
+
+	dialog > .blatt > .abbrechen,
+	dialog > .stapel > .gruppe-knoepfe > button {
+		min-height: var(--treffflaeche);
+	}
+}
+
 /* Hinweisband oben (Alertmanager nicht erreichbar, kein Gerät). */
 .band {
 	display: flex;
@@ -668,22 +1094,47 @@ button.zeile:active {
 
 /* --- Bewegung --------------------------------------------------------- */
 
-/* Solange das Einstellungsblatt offen ist, steht die Seite darunter still. */
+/* Solange ein Blatt offen ist, steht die Seite darunter still (lib/dialog.ts). Am body nur `clip`:
+   Mit `hidden` rollte er selbst, und alles, was am Schirm klebt, rutschte mit der Seite weg. */
 html.blatt-offen,
-html.blatt-offen body,
-html.einstellungen-offen,
-html.einstellungen-offen body {
+html.einstellungen-offen {
 	overflow: hidden;
 }
 
-/* Schieben wie in einer iOS-Navigation (lib/uebergang.ts). Die Tab-Kapsel
-   bleibt stehen (eigener Name), nur die Seite bewegt sich. Ohne View
-   Transitions oder bei reduzierter Bewegung greift nichts davon. */
-.kapsel {
-	view-transition-name: kapsel;
+html.blatt-offen body,
+html.einstellungen-offen body {
+	overflow: clip;
 }
 
+/* Schieben wie in einer iOS-Navigation (lib/uebergang.ts). Ohne View Transitions
+   oder bei reduzierter Bewegung greift nichts davon. */
 @media (prefers-reduced-motion: no-preference) {
+	/* Der Rahmen bleibt stehen: Leiste, Unschärfe darunter und ein Hinweis mit „Rückgängig“. Nur
+	   während es schiebt, das Einklappen der Seitenleiste (iPad, Mac) ist auch ein Übergang. */
+	html[data-richtung] .navigation {
+		view-transition-name: leiste;
+	}
+	html[data-richtung] .rand-unten {
+		view-transition-name: leistenrand;
+	}
+	html[data-richtung] .platz:popover-open {
+		view-transition-name: hinweis;
+	}
+	/* So und nicht anders: Mit bewegter Gruppe wandert die Leiste in Safari weg, ohne das alte Bild darin verschwindet sie. */
+	::view-transition-group(leiste),
+	::view-transition-group(leistenrand),
+	::view-transition-group(hinweis) {
+		animation: none;
+	}
+	/* Ein Standbild kennt keine Unschärfe dahinter, seine Hülle schon. Ab 768 px ist die Leiste deckend. */
+	@media (max-width: 767.98px), (max-height: 499.98px) {
+		::view-transition-group(leiste) {
+			border-radius: 999px;
+			-webkit-backdrop-filter: blur(16px) saturate(170%);
+			backdrop-filter: blur(16px) saturate(170%);
+		}
+	}
+
 	html[data-richtung]::view-transition-old(root),
 	html[data-richtung]::view-transition-new(root) {
 		animation-duration: 0.38s;

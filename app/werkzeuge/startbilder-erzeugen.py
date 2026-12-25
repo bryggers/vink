@@ -224,9 +224,11 @@ def main():
             w, h, zeile = bild(bw, bh, dichte, unten_pt, farben)
             png(os.path.join(ZIEL, name), w, h, zeile)
             farbschema = 'light' if schema == 'hell' else 'dark'
+            # Am iPhone genügen Breite und Dichte. Mit der Höhe dazu fand iOS 27 kein Bild mehr (WebKit 326500).
+            hoehe = '' if w_pt < 500 else f'(device-height: {h_pt}px) and '
             zeilen.append(
                 f'\t\t<link rel="apple-touch-startup-image" href="%sveltekit.assets%/start/{name}" '
-                f'media="(device-width: {w_pt}px) and (device-height: {h_pt}px) and '
+                f'media="(device-width: {w_pt}px) and {hoehe}'
                 f'(-webkit-device-pixel-ratio: {dichte}) and (orientation: {lage}) and '
                 f'(prefers-color-scheme: {farbschema})" />'
             )

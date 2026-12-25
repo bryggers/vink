@@ -50,7 +50,8 @@ Programme denselben Alarm melden können, ohne sich in die Quere zu kommen.
 `/api/v2/alerts`. Was dort aktiv ist, feuert; was von dort kam und dort fehlt,
 ist behoben. Alarme anderer Absender fasst das nicht an. Kam während der Anfrage
 ein Webhook, gilt der, denn die Antwort war schon alt. Startet Alertmanager neu,
-ist seine Liste erst leer. Vink entwarnt deshalb nichts, bis er zehn Minuten läuft.
+ist seine Liste erst leer. Vink entwarnt deshalb nichts, bis er zehn Minuten läuft,
+auch nicht, wenn er nicht sagt, seit wann.
 
 **Aufräumen:** Behobene Alarme und Mitteilungen bleiben ein Jahr.
 
@@ -100,6 +101,68 @@ Kritisches zuerst; einen Alarm, solange er feuert, eine Entwarnung zwölf Stunde
 lang. Im Verlauf bleibt es eine Zeile. Wen Vink nicht abgleicht, den weist es
 nicht ab: Er hielte sonst an dem fest, was er vorher wusste, und meldete
 womöglich nie, dass ein Alarm vorbei ist oder wieder feuert.
+
+## Offene Seiten
+
+„Alles ruhig“ darf nur dastehen, solange es belegt ist. Dafür gibt es eine Regel
+(`lib/frische.ts`): Was die Seite zeigt, reicht bis zur letzten Meldung, von der
+sie weiß. Auf die Uhr sieht sie dabei nicht, sie zählt:
+
+- **Die Nummer des Servers** steigt mit jeder Änderung an Alarmen und
+  Stummschaltungen. Sie steht an jeder Seite (`frische`), an jeder Antwort auf
+  eine Aktion und an jeder Meldung über `/live`, auch gleich nach dem Verbinden.
+  Zeigt die Seite schon eine so hohe, lädt sie nicht noch einmal. So kostet eine
+  eigene Aktion einen Abruf, und die Änderung von jemand anderem, die
+  gleichzeitig kommt, trägt eine höhere und geht nicht verloren.
+- **Die Zahl des Browsers** geht mit jedem Abruf hin und unverändert zurück. Beim
+  Aufwachen zählt er hoch. Erst eine Antwort mit dieser Zahl war danach
+  angefragt und darf wieder entwarnen. Auch ein aufgesetzter Finger und die Maus
+  auf einem Verweis zählen hoch, denn SvelteKit lädt dabei vor und hebt die
+  Antwort ohne Verfallszeit auf.
+
+Eine Schonfrist hat nur, was schon entwarnt dastand, als etwas gemeldet wurde. Es
+bleibt, bis die Antwort kommt, höchstens fünf Sekunden: Sonst flackerte es bei
+jeder Kleinigkeit. Neue Daten haben sie nicht.
+
+`lib/nachladen.ts` sorgt dafür, dass die Seite aufholt: eins nach dem anderen,
+mit Frist, und ob es angekommen ist, sagt nur die Zahl an den gezeigten Daten.
+Scheitert es, bleibt die Seite stehen, wie sie ist. SvelteKit ersetzte sie sonst
+durch die Fehlerseite, samt den Alarmen, die man schon kennt. Was als gescheitert
+gilt, entscheidet `lib/behutsam.ts`: auch ein `429` von einem Proxy und ein Fehler
+des Servers, der mit Status 200 in der ersten Zeile steckt. Nach fünf Sekunden
+ohne Antwort heißt es „Stand unbekannt“.
+
+Die Leitung ist davon getrennt (`lib/leitung.ts`). Reißt sie, versucht sie es mit
+wachsender Pause neu. Solange sie nicht steht, fragt die Seite selbst, jeweils fünf
+Sekunden nach der letzten Antwort. Was dabei ankommt, ändert am Verbinden nichts.
+
+Ob der Server selbst Bescheid weiß, sagt der Abgleich mit Alertmanager
+(`zahl_gilt` in `lib/server/alarme.ts`). Nach einem Neustart gilt nichts, bevor er
+geantwortet hat. Überholen sich zwei Abgleiche, zählt der, der später fragte, auch
+wenn er scheiterte. Eine Seite liest das vor der Datenbank: Gelänge er dazwischen,
+stünde sonst „gilt“ neben den Alarmen von vorher.
+
+**Ein Auftrag nennt, was er meint,** und der Server prüft es unmittelbar vor dem
+Schreiben, einen nach dem anderen (`lib/server/stummschaltungen.ts`): genau dieser
+Alarm, und er feuert noch. Diese Regel, mit Gruppe, Name und Schwere. Verlängern bis
+zu diesem Ende, nicht „eine Stunde mehr“. Passt es nicht mehr, geschieht nichts, und
+die Seite sagt es. Dann darf ein Auftrag auch zu spät oder zweimal ankommen.
+„Rückgängig“ gibt es nur, wenn der eigene Tipp etwas geändert hat, und es nimmt genau
+das zurück, solange niemand etwas daran geändert hat.
+
+**Geht die Antwort auf einen Tipp verloren**, weiß die Seite nicht, ob er wirkte. Das
+sagt sie dann auch (`lib/aktion.ts`), lädt nach und zeigt, was gilt. Reißt es zwischen
+Vink und Alertmanager, sieht der Server einmal in dessen Liste nach (`sicher_aendern`).
+Steht es dort, hat es geklappt. Sonst ist auch das unklar: Vielleicht ist er noch
+dabei. „Ging nicht“ heißt es nur, wenn es sicher ist.
+
+Im Hintergrund ruht alles nach fünf Sekunden, die Leitung ist zu, die Uhren
+stehen (`lib/leitung.ts`, `lib/uhr.svelte.ts`). Mitteilungen brauchen das nicht,
+sie kommen über den Service Worker. Was an Alarmen neu ist, erfährt eine offene
+Seite, bevor der Push hinausgeht: Sonst wartete sie mit, wenn der Push-Dienst hängt.
+
+Eine Seite mit Alarmen gibt `locals.frische` in ihrem `load` weiter
+(`tests/frische.test.ts` prüft das).
 
 ## Stummschalten
 

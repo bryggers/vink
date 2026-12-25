@@ -64,6 +64,7 @@ async function alertmanager(alarme: () => object[] = () => []) {
 	const stumm = new Map<string, any>();
 	const g = await gegenstelle((a) => {
 		if (a.pfad.startsWith('/api/v2/alerts')) return { json: alarme() };
+		if (a.pfad === '/api/v2/status') return { json: { uptime: '2026-12-01T00:00:00Z' } };
 		if (a.pfad === '/api/v2/silences' && a.methode === 'GET') return { json: [...stumm.values()] };
 		if (a.pfad === '/api/v2/silences') {
 			const s = JSON.parse(a.koerper);
@@ -217,7 +218,7 @@ describe('Voller Stand einer App', () => {
 	});
 
 	it('meldet, was stumm war, sobald es wieder laut ist', async () => {
-		const id = await alarm_stummschalten({ name: 'BackupAlt', labels: {} }, 'alle', new Date(Date.now() + 3600_000), 'anna');
+		const { id } = await alarm_stummschalten({ name: 'BackupAlt', labels: {} }, 'alle', new Date(Date.now() + 3600_000), 'anna');
 		await melden('nas');
 		await takt();
 		expect(gemeldet()).toEqual([]);
@@ -243,13 +244,12 @@ describe('Stummschalten', () => {
 	const einer = { name: 'A', labels: { alertname: 'A', host: 'nas' } };
 
 	it('ohne Alertmanager in Vink selbst: anlegen, verlängern, aufheben, zurückholen', async () => {
-		const id = await alarm_stummschalten(einer, 'dieser', in_1h(), 'anna');
-		const { id: gleich, bis } = await verlaengern(id, 3600_000);
-		expect(gleich).toBe(id);
+		const { id } = await alarm_stummschalten(einer, 'dieser', in_1h(), 'anna');
+		const bis = (await verlaengern(id, new Date(Date.now() + 7200_000)))!;
 		expect(bis.getTime() - Date.now()).toBeGreaterThan(7000_000);
 		await aufheben(id);
 		expect((await stummschaltungen())[0].status.state).toBe('expired');
-		const neu = await wiederherstellen(id, bis);
+		const { id: neu } = await wiederherstellen(id, bis);
 		expect((await stummschaltungen()).find((s) => s.id === neu)).toMatchObject({ status: { state: 'active' }, createdBy: 'anna', matchers: [{ name: 'alertname', value: 'A' }, { name: 'host', value: 'nas' }] });
 	});
 

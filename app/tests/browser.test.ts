@@ -41,6 +41,28 @@ describe('Mitteilungen auf diesem Gerät', () => {
 		expect(await zustand_lesen(true, ['https://push.example.org/alt'])).toBe('an');
 	});
 
+	it('zeigen sofort, was vermutlich gilt: Sonst rückten die Einstellungen, sobald der Browser geantwortet hat', async () => {
+		const { vom_konto_abmelden, zustand_lesen, zustand_vermutet } = await import('#lib/push');
+		const speicher = new Map<string, string>();
+		vi.stubGlobal('localStorage', { getItem: (k: string) => speicher.get(k) ?? null, setItem: (k: string, w: string) => void speicher.set(k, w), removeItem: (k: string) => void speicher.delete(k) });
+		const HIER = 'https://push.example.org/hier';
+		hier = anmeldung(HIER);
+		// Beim allerersten Mal weiß es noch niemand.
+		expect(zustand_vermutet(true, [HIER]).zustand).toBe('aus');
+		await zustand_lesen(true, [HIER]);
+		expect(zustand_vermutet(true, [HIER])).toEqual({ zustand: 'an', endpunkt: HIER });
+		// Hat der Push-Dienst das Gerät abgemeldet, gilt das Gemerkte nicht mehr.
+		expect(zustand_vermutet(true, []).zustand).toBe('aus');
+		vi.stubGlobal('Notification', { permission: 'denied' });
+		expect(zustand_vermutet(true, [HIER])).toEqual({ zustand: 'verweigert', endpunkt: null });
+		vi.stubGlobal('Notification', { permission: 'granted' });
+		vi.stubGlobal('fetch', async () => ({ ok: true, status: 200 }));
+		await vom_konto_abmelden();
+		expect(speicher.size).toBe(0);
+		vi.stubGlobal('localStorage', { getItem: () => { throw new Error('gesperrt'); } });
+		expect(zustand_vermutet(true, [HIER]).zustand).toBe('aus');
+	});
+
 	it('holen beim Einschalten eine frische Anmeldung statt der toten', async () => {
 		const { anmelden } = await import('#lib/push');
 		hier = anmeldung('https://push.example.org/tot');

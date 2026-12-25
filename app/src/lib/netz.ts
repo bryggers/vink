@@ -5,6 +5,9 @@
  */
 import { hinweis_zeigen } from './hinweis.svelte';
 
+/** Ist Vink da? Ein Proxy davor antwortet auch, wenn es gerade neu startet, dann aber mit 502. */
+export const antwortet = (ms = 2000) => fetch('/gesundheit', { cache: 'no-store', signal: AbortSignal.timeout(ms) }).then((r) => r.ok, () => false);
+
 /** Mit `was` („das Konto“) sagt der Hinweis, was offen blieb. */
 export function keine_verbindung(was?: string, zustand = 'ist unverändert') {
 	hinweis_zeigen({ text: was ? `Keine Verbindung – ${was} ${zustand}.` : 'Keine Verbindung – später noch einmal versuchen.' });

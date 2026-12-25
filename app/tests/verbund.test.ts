@@ -9,7 +9,8 @@ import { schluessel_aufloesen } from '#lib/server/api_schluessel';
 import { stand_uebernehmen } from '#lib/server/eingang';
 import { am_alarm_erledigen, erledigtes_zuruecknehmen } from '#lib/server/erledigen';
 import { EingabeFehler } from '#lib/server/fehler';
-import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, batterie_zusaetze, pleje_karte, zuruecknehmen } from '#lib/server/pleje';
+import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, batterie_zusaetze, batterien_bereithalten, karte_zur_seite, pleje_karte, zuruecknehmen } from '#lib/server/pleje';
+import { verlaengern } from '#lib/server/stummschaltungen';
 import { bei_pleje_anmelden, ha_annehmen, ha_stand, pleje_annehmen, pleje_stand, pleje_verbinden, pleje_zugang, verbund_nachholen, verbund_trennen } from '#lib/server/verbund';
 import { verbinden as verbindung_verbinden, zugang } from '#lib/server/verbindungen';
 import { adresse_glatt, link_glatt, pleje_deuten } from '../src/lib/verbund';
@@ -353,13 +354,33 @@ describe('Vom Alarm bis zur Quittung', () => {
 		expect(r.text).toMatch(/^Wechsel in Pleje eingetragen/);
 		expect(anfragen('POST', '/api/v1/batterien/gewechselt').map((a) => JSON.parse(a.koerper))).toEqual([{ id: MELDER }]);
 		const [s] = await db.select().from(stummschaltung);
-		expect(s).toMatchObject({ id: r.stumm_id, von: 'anna', kommentar: 'Vink: Batterie gewechselt' });
+		expect(s).toMatchObject({ id: r.stumm!.id, ende: r.stumm!.bis, von: 'anna', kommentar: 'Vink: Batterie gewechselt' });
 		expect(s.ende.getTime() - Date.now()).toBeGreaterThan(23.9 * 3600_000);
 		expect((await zeile()).unterdrueckt).toBe(true);
 
-		await erledigtes_zuruecknehmen(r.zurueck!, r.stumm_id);
+		await erledigtes_zuruecknehmen(r.zurueck!, r.stumm);
 		expect(anfragen('DELETE', '/api/v1/batteriewechsel/3')).toHaveLength(1);
 		expect((await zeile()).unterdrueckt).toBe(false);
+	});
+
+	it('hat jemand die Stummschaltung inzwischen verlängert, bleibt sie dabei', async () => {
+		await verbinden();
+		await melden(schwach);
+		const r = await am_alarm_erledigen(await zeile(), 'gewechselt', 'anna');
+		await verlaengern(r.stumm!.id, new Date(r.stumm!.bis.getTime() + 3600_000));
+		await erledigtes_zuruecknehmen(r.zurueck!, r.stumm);
+		expect(anfragen('DELETE', '/api/v1/batteriewechsel/3')).toHaveLength(1);
+		expect((await zeile()).unterdrueckt).toBe(true);
+	});
+
+	it('ist der Alarm inzwischen behoben und feuert neu, bleibt der neue laut', async () => {
+		await verbinden();
+		await melden(schwach);
+		const voriger = await zeile();
+		await melden();
+		await melden(schwach);
+		expect(await am_alarm_erledigen(voriger, 'gewechselt', 'anna')).toMatchObject({ text: expect.stringMatching(/^Wechsel in Pleje eingetragen/), stumm: null });
+		expect(await db.select().from(stummschaltung)).toEqual([]);
 	});
 
 	it('verschwindet er in dieser Zeit, kommt keine Entwarnung für das, was man selbst erledigt hat', async () => {
@@ -381,7 +402,7 @@ describe('Vom Alarm bis zur Quittung', () => {
 	it('Einkaufsliste: Die Batterie bleibt schwach und der Alarm laut', async () => {
 		await verbinden();
 		await melden(schwach);
-		expect(await am_alarm_erledigen(await zeile(), 'liste', 'anna')).toEqual({ text: 'Auf der Einkaufsliste: 2 × AAA', zurueck: null, stumm_id: null });
+		expect(await am_alarm_erledigen(await zeile(), 'liste', 'anna')).toEqual({ text: 'Auf der Einkaufsliste: 2 × AAA', zurueck: null, stumm: null });
 		expect((await zeile()).unterdrueckt).toBe(false);
 	});
 
@@ -423,5 +444,39 @@ describe('Kleinteile', () => {
 		delete process.env.ORIGIN;
 		expect(await bei_pleje_anmelden({ link: null })).toMatchObject({ gegenseitig: false, grund: expect.stringContaining('eigene Adresse') });
 		if (vorher !== undefined) process.env.ORIGIN = vorher;
+	});
+});
+
+describe('Die Karte auf der Seite des Alarms', () => {
+	const aufgabe = { labels: { quelle: 'pleje', aufgabe_id: '9' }, annotationen: {} };
+	const melder = { labels: { device_id: MELDER }, annotationen: {} };
+
+	it('kommt gleich mit, wenn Pleje schnell antwortet: Dann schiebt sich nichts mehr dazwischen', async () => {
+		await verbinden();
+		expect(await karte_zur_seite(aufgabe)).toEqual({ karte: expect.objectContaining({ art: 'aufgabe', titel: 'Filter tauschen' }), vorerst: null, kommt: false });
+		expect(await karte_zur_seite(melder)).toMatchObject({ karte: { art: 'batterie', zellen: 'AAA × 2' }, vorerst: null });
+		expect(await karte_zur_seite({ labels: { host: 'nas' }, annotationen: {} })).toEqual({ karte: null, vorerst: null, kommt: false });
+	});
+
+	it('hält die Seite nicht auf, wenn Pleje trödelt, und sagt, dass eine kommt', async () => {
+		await verbinden();
+		p.welt.langsam_ms = 600;
+		const start = Date.now();
+		const r = await karte_zur_seite(aufgabe);
+		expect(Date.now() - start).toBeLessThan(400);
+		expect(r).toMatchObject({ karte: expect.any(Promise), vorerst: null, kommt: true });
+		expect(await r.karte).toMatchObject({ titel: 'Filter tauschen' });
+	});
+
+	it('zeigt bei einer Batterie so lange, was Pleje zuletzt sagte', async () => {
+		await verbinden();
+		await batterien_bereithalten();
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 60_000 }); // nicht mehr frisch, aber brauchbar
+		p.welt.langsam_ms = 600;
+		p.welt.batterien = [p.batterie({ vorrat: 5 })];
+		const r = await karte_zur_seite(melder);
+		expect(r).toMatchObject({ karte: expect.any(Promise), vorerst: { vorrat: { kurz: 'keine' } }, kommt: false });
+		expect(await r.karte).toMatchObject({ vorrat: { kurz: '5 Stück' } });
+		vi.useRealTimers();
 	});
 });

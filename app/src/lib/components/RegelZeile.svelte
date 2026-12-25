@@ -53,7 +53,8 @@
 <style>
 	.zustand {
 		flex: none;
-		width: 24px;
+		width: max(24px, 1.41em);
+		font-size: min(1em, 37px);
 		display: grid;
 		place-items: center;
 		align-self: flex-start;

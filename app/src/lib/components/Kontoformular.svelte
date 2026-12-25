@@ -5,6 +5,7 @@
 	 * steht nur, was beim Tippen hilft.
 	 */
 	import { enhance } from '$app/forms';
+	import { eingabe } from '#lib/eingabe';
 	import { am_netz, keine_verbindung } from '#lib/netz';
 	import Feld from './Feld.svelte';
 
@@ -22,6 +23,7 @@
 
 <form
 	method="POST"
+	use:eingabe
 	use:enhance={() => {
 		sendet = true;
 		return async ({ result, update }) => {
@@ -36,6 +38,7 @@
 		name="anzeigename"
 		wert={form?.anzeigename ?? ''}
 		autocomplete="name"
+		autocapitalize="words"
 		placeholder="Anna"
 		fehler={fehler_bei('anzeigename')}
 		required
@@ -46,6 +49,7 @@
 		wert={form?.benutzername ?? ''}
 		autocomplete="username"
 		autocapitalize="none"
+		autocorrect="off"
 		spellcheck="false"
 		placeholder="anna"
 		fehler={fehler_bei('benutzername')}

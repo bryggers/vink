@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mit_schwelle, zerlegen } from '../src/lib/ausdruck';
 import { GRUPPEN } from '../werkzeuge/probewelt/regeln.mjs';
-import { eingabe_einheit, eingabe_wert, nachrechnen, raster } from '../src/lib/schwelle';
+import { eingabe_einheit, eingabe_lesen, eingabe_wert, nachrechnen, raster } from '../src/lib/schwelle';
 
 const REGELN: { name: string; query: string }[] = GRUPPEN.flatMap((g) => g.regeln);
 
@@ -63,6 +63,10 @@ describe('Eingabe', () => {
 		expect(eingabe_einheit('anteil', 0.9)).toEqual({ faktor: 0.01, text: '%' });
 		expect(eingabe_einheit('bytes', 5 * 1024 ** 3)).toEqual({ faktor: 1024 ** 3, text: 'GiB' });
 		expect(eingabe_einheit('zahl', 70, '°C')).toEqual({ faktor: 1, text: '°C' });
+	});
+	it('versteht, was jemand tippt', () => {
+		for (const [s, n] of [['80', 80], ['80 %', 80], ['0,5', 0.5], ['0.5', 0.5], [',5', 0.5], ['1.234,5', 1234.5], ['1.234.567,5 GiB', 1234567.5], ['-3', -3], ['+4', 4], ['12 Min.', 12], [' 70°C ', 70]] as const) expect(eingabe_lesen(s), s).toBe(n);
+		for (const s of ['', ' ', '%', 'viel', '1,2,3', '3-4', '1e5']) expect(eingabe_lesen(s), s).toBeNull();
 	});
 	it('rundet die Vorgabe', () => {
 		expect(eingabe_wert(0.9, 0.01)).toBe('90');

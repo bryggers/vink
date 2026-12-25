@@ -31,16 +31,51 @@ als Wort im Vorlesetext.
 
 - **Wischen:** in „Aktiv“ nach links „1 Std. stumm“, in „Stumm“ nach rechts
   „+1 Std.“ und nach links „Aufheben“. Danach ein Hinweis mit Rückgängig.
+  Bis das Ergebnis dasteht, zeigt die Zeile in „Aktiv“ einen Kringel.
   Alles geht auch ohne Wischen: über die Seite des Alarms, die Tastatur und
   das Kontextmenü.
 - **Langer Druck** (am Mac Rechtsklick): Kontextmenü mit allen Dauern.
 - **Herunterziehen** aktualisiert. Nötig ist es selten, offene Seiten laden
-  bei jedem Alarm selbst nach.
+  bei jedem Alarm selbst nach. Antwortet Vink nicht, bleibt alles stehen, und
+  nach fünf Sekunden heißt es „Stand unbekannt“.
 - **Tasten:** 1 bis 4 oder ⌘1 bis ⌘4 für die Bereiche, `/` und ⌘F für die
   Suche, ctrl ⌘ S für die Seitenleiste.
 - **Tabs** springen beim Tippen sofort um. Ein zweiter Tipp führt nach oben
   oder zurück an den Anfang. Der Bereich darunter schiebt sich ein und wieder
   hinaus wie in einer iOS-Navigation.
+
+## Wie es sich anfühlt
+
+Blätter, Zeilen und Seitenwechsel sollen sich verhalten wie in iOS. Dafür gibt es
+eigene Bausteine, die Begründung steht im Kopf jeder Datei:
+
+| Baustein | Wofür |
+|---|---|
+| `lib/zug.ts`, `lib/feder.ts`, `lib/lauf.ts` | ein Finger zieht etwas: ab wann es ein Zug ist, Tempo, Gummiband, Feder auf dem Compositor |
+| `lib/dialog.ts`, `lib/blattzug.ts` | wie Blätter kommen, gehen und sich unterwegs greifen lassen |
+| `lib/uebergang.ts`, `lib/ebenen.ts` | Schieben zwischen den Ebenen, die Leiste unten bleibt stehen |
+| `lib/zurueck.ts`, `lib/verlauf.svelte.ts` | Zurückwischen schließt zuerst das Blatt, „‹ …“ findet die Liste wieder |
+| `lib/haptik.ts`, `lib/eingabe.ts` | der spürbare Tipp, die Eingabetaste |
+| `lib/seitenwechsel.ts` | ohne Netz steht da, was dort zuletzt stand, oder die App bleibt, wo sie ist |
+| `lib/gemeint.ts` | ein Tipp gilt dem, worauf der Finger aufsetzte, nicht dem, was inzwischen dort steht |
+| `lib/neue_fassung.ts` | nach einem Update lädt der nächste Wechsel ganz neu |
+
+Was man dabei leicht wieder kaputtmacht:
+
+- **Haptik** gibt iOS seit 26.5 nur, wenn der Finger selbst ein Label trifft, zu
+  dem ein `<input switch>` gehört. Aus Code ausgelöst bleibt es stumm. Der
+  Schalter muss im Label liegen, sonst tut der Knopf mit VoiceOver nichts. Und
+  das Label muss den Tipp überleben: Baut ihn jemand im selben Augenblick neu,
+  ist nichts zu spüren.
+- **Blätter haben `overflow: clip`,** nicht `hidden`: Sonst rollt Safari den
+  Dialog zum Knopf mit dem Fokus, während das Blatt noch draußen ist, und alles
+  kommt zu hoch herein.
+- **`invalidate` nie von Hand,** sondern über `lib/nachladen.ts`: Ohne Netz
+  ersetzt SvelteKit sonst die Seite durch die Fehlerseite.
+- **Nach dem Warten** nichts mehr aus den Daten der Seite lesen: Sie gehören
+  dann vielleicht schon zu einem anderen Alarm.
+- **Startbilder** im Kopf der Seite ohne `device-height`
+  ([WebKit 326500](https://bugs.webkit.org/show_bug.cgi?id=326500)).
 
 ## Entscheidungen
 
@@ -60,6 +95,21 @@ als Wort im Vorlesetext.
   im Voraus. Was länger stumm sein soll, ist eine Regel, die geändert gehört.
 - **Das Band „Keine Live-Verbindung“ kommt erst nach fünf Sekunden**, sonst
   blitzte es bei jeder Rückkehr aus dem Hintergrund auf.
+- **„Alles ruhig“ braucht einen Beleg.** Nach dem Aufwachen steht dort „Prüfe
+  Alarme …“, bis der Server geantwortet hat, und nach fünf Sekunden ohne Antwort
+  „Stand unbekannt“ mit „Erneut versuchen“. Dasselbe gilt für die Zahl der Alarme
+  darüber und für „Alle 82 Regeln ruhig“. Alarme, die schon bekannt sind, bleiben
+  stehen, und an derselben Stelle ist immer gleich viel Platz: Nichts springt.
+- **Bleibt eine Antwort aus**, sagt Vink nach neun Sekunden, dass es unklar ist, und
+  zeigt an der Zeile, was gilt. Von selbst schickt es nichts noch einmal.
+- **„Rückgängig“ gibt es nur, wenn der eigene Tipp etwas geändert hat.** War der
+  Alarm schon stumm, steht nur da, bis wann. Hat inzwischen jemand etwas daran
+  geändert, bleibt das, und Vink sagt es.
+- **Ein Blatt gehört zu dem, wofür es aufging.** Führt eine Mitteilung die Seite
+  zu einem anderen Alarm, schließt es sich, und ein Tipp darin tut nichts mehr
+  (`lib/nur_fuer.svelte.ts`).
+- **Was nachkommt, hat seinen Platz schon.** Kurve und Pleje-Karte am Alarm
+  blenden sich in einen freien Rahmen ein. Kommt doch keine, klappt er zu.
 - **Ab fünf Alarmen klappt eine Gruppe auf drei ein.**
 - **Beschreibungen mit Vorlagen** (`{{ $labels… }}`) zeigt die Seite einer
   Regel nicht; die gefüllten Texte stehen an den einzelnen Alarmen.

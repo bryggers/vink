@@ -98,6 +98,17 @@ describe('Stummschalten', () => {
 		expect((await ruf(stumm_aufheben, { params: { id: s.daten.id } })).status).toBe(404);
 	});
 
+	it('läuft sie schon so lange, ändert sich nichts. Ein behobener Alarm wird nicht mehr stumm, auch wenn seine Schaltung noch läuft', async () => {
+		await melden(ha, { name: 'Rauch' });
+		const [a] = (await ruf(alarme)).daten.alarme;
+		const s = await ruf(stummschalten, { koerper: { alarm_id: a.id, minuten: 60 } });
+		expect((await ruf(stummschalten, { koerper: { alarm_id: a.id, minuten: 30 } })).daten).toEqual(s.daten);
+		expect((await ruf(stumm)).daten.stumm).toHaveLength(1);
+
+		await melden(ha);
+		expect((await ruf(stummschalten, { koerper: { alarm_id: a.id, minuten: 30 } })).status).toBe(409);
+	});
+
 	it('alle dieser Art, auch künftige', async () => {
 		await ruf(stummschalten, { koerper: { alarm_id: null, name: 'Batterie', minuten: 5 } });
 		await melden(ha, { name: 'Batterie', id: 'neu' }, { name: 'Rauch' });

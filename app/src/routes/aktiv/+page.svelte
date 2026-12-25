@@ -14,6 +14,9 @@
 	 *
 	 * In einem frischen Vink, bei dem noch nichts ankommen kann, stehen
 	 * hier die ersten Schritte statt „Alles ruhig“: Das wäre gelogen.
+	 * Ebenso nach dem Aufwachen, bis der Server geantwortet hat. Dann steht
+	 * „Prüfe Alarme …“ an derselben Stelle, und nichts verrutscht. Was schon
+	 * bekannt ist, bleibt stehen.
 	 */
 	import { goto } from '$app/navigation';
 	import { slide } from 'svelte/transition';
@@ -21,42 +24,32 @@
 	import Kontextmenue from '#lib/components/Kontextmenue.svelte';
 	import { langer_druck } from '#lib/druck';
 	import { DAUERN } from '#lib/stumm';
-	import { invalidate } from '$app/navigation';
 	import Wischzeile from '#lib/components/Wischzeile.svelte';
 	import { aktion } from '#lib/aktion';
-	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
-	import { live } from '#lib/live.svelte';
+	import { gewissheit, von_vorhin } from '#lib/live.svelte';
+	import { nachladen, nachsehen } from '#lib/nachladen';
+	import { alle, laufende_zeit } from '#lib/uhr.svelte';
+	import Kringel from '#lib/components/Kringel.svelte';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
+	import Ungewiss from '#lib/components/Ungewiss.svelte';
 	import { ueberschrift, zeile } from '#lib/alarm';
 	import { dauer, dauer_vorlesen, gruss, tage_seit, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
 	import { SCHWERE, schwere } from '#lib/schwere';
 
 	let { data } = $props();
 
-	// Die Uhr läuft weiter, auch wenn nichts Neues kommt („seit …“).
-	let jetzt = $state(Date.now());
-	$effect(() => {
-		const t = setInterval(() => (jetzt = Date.now()), 30_000);
-		return () => clearInterval(t);
-	});
-	$effect(() => {
-		jetzt = new Date(data.jetzt).getTime();
-	});
+	const uhr = laufende_zeit(() => data.jetzt);
+	const jetzt = $derived(uhr.ms);
 	/*
 	 * Einmal in der Minute nachfragen, so oft gleicht der Server ab. Antwortet
 	 * Alertmanager nicht mehr, ist das kein Live-Ereignis, und ohne Nachfrage
 	 * stünde „Alles ruhig“ weiter da, als wäre gerade abgeglichen worden.
 	 */
-	$effect(() => {
-		const t = setInterval(() => {
-			if (document.visibilityState === 'visible' && live.steht) void invalidate('app:alarme', true);
-		}, 60_000);
-		return () => clearInterval(t);
-	});
+	alle(60_000, nachsehen);
 
 	type Gruppe = { name: string; titel: string; schwere: string; stumm: boolean; alarme: typeof data.alarme };
 
@@ -75,6 +68,15 @@
 		return [...nach_name.values()];
 	});
 	const laut = $derived(gruppen.filter((g) => !g.stumm));
+	/** Antwortet Alertmanager nicht, kennt auch der Server nur den Stand von vorhin. Das Band oben sagt es, und „Alles ruhig“ weiß dann niemand. */
+	const am_schweigt = $derived(data.abgleich?.ok === false);
+	/** Gleich nach einem Neustart hat Vink ihn noch gar nicht gefragt. */
+	const am_noch_offen = $derived(data.alertmanager && !data.abgleich);
+	const gewiss = $derived.by(() => {
+		if (am_schweigt && laut.length === 0) return 'unbekannt';
+		const g = gewissheit(data.frische);
+		return g === 'sicher' && am_noch_offen ? 'prueft' : g;
+	});
 	const vorname = $derived((data.benutzer?.anzeigename ?? '').split(' ')[0]);
 	const zahl_laut = $derived(laut.reduce((n, g) => n + g.alarme.length, 0));
 	const zahl_kritisch = $derived(
@@ -93,6 +95,9 @@
 		}
 		return null;
 	});
+
+	/** Auch „Ruhig seit“ ist eine Entwarnung: Solange sie nicht belegt ist, bleibt die Kachel leer. */
+	const belegt = (wert: string) => (gewiss === 'sicher' ? wert : gewiss === 'unbekannt' ? '–' : '\u00a0');
 
 	type Alarm = (typeof data.alarme)[number];
 
@@ -126,31 +131,56 @@
 	// Ohne animate:flip: Das nimmt die gehende Zeile sofort aus dem Fluss, und alles darunter springt.
 	const gleiten = { duration: ruhig ? 0 : 280, easing: cubicOut };
 
-	const je_alarm = einmal();
-	const stummschalten = (a: Alarm, titel: string, dauer_wert = '1h', umfang: 'dieser' | 'alle' = 'dieser') =>
-		je_alarm(a.id, () => stumm_machen(a, titel, dauer_wert, umfang));
+	/** Woran Vink gerade arbeitet: welche Alarme, und ob sie danach stumm sind. */
+	type Auftrag = { ids: number[]; stumm: boolean };
+	let auftraege = $state.raw<Auftrag[]>([]);
+	/** Die Zeile zeigt es, bis dort steht, was daraus geworden ist. */
+	const arbeitet = (a: Alarm) => auftraege.some((x) => x.stumm !== a.unterdrueckt && x.ids.includes(a.id));
 
-	async function stumm_machen(a: Alarm, titel: string, dauer_wert: string, umfang: 'dieser' | 'alle') {
-		const r = await aktion<{ stumm_id: string; bis: string }>('/aktiv?/stumm', {
+	/** Solange an einem dieser Alarme noch etwas läuft, tut ein zweiter Tipp oder Wisch nichts: Sonst wäre er zweimal stumm, und „Rückgängig“ nähme nur das zweite zurück. */
+	async function arbeiten(x: Auftrag, tun: () => Promise<void>) {
+		if (auftraege.some((y) => y.ids.some((id) => x.ids.includes(id)))) return;
+		auftraege = [...auftraege, x];
+		try {
+			await tun();
+		} finally {
+			auftraege = auftraege.filter((y) => y !== x);
+		}
+	}
+
+	function stummschalten(a: Alarm, titel: string, dauer_wert = '1h', umfang: 'dieser' | 'alle' = 'dieser') {
+		const ids = umfang === 'alle' ? data.alarme.filter((x) => x.name === a.name && !x.unterdrueckt).map((x) => x.id) : [a.id];
+		return arbeiten({ ids, stumm: true }, () => stumm_machen(a, ids, titel, dauer_wert, umfang));
+	}
+
+	async function stumm_machen(a: Alarm, ids: number[], titel: string, dauer_wert: string, umfang: 'dieser' | 'alle') {
+		const was = umfang === 'alle' ? `Alle „${titel}“` : `„${titel}“`;
+		const r = await aktion<{ stumm_id: string | null; bis: string }>('/aktiv?/stumm', {
 			id: String(a.id),
 			dauer: dauer_wert,
 			umfang
 		});
-		if (!r.ok) {
-			hinweis_zeigen({ text: r.fehler });
-			return;
-		}
-		await invalidate('app:alarme', true);
+		if (!r.ok) return hinweis_zeigen({ text: r.unklar ? `${was}: ${r.fehler}` : r.fehler }, r.unklar && 6000);
+		await nachladen();
+		const { stumm_id, bis } = r.daten;
 		hinweis_zeigen({
-			text: `${umfang === 'alle' ? `Alle „${titel}“` : `„${titel}“`} stumm bis ${zeitpunkt(r.daten.bis, new Date())}`,
-			rueckgaengig: async () => {
-				const z = await aktion('/aktiv?/aufheben', { id: r.daten.stumm_id });
-				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-				await invalidate('app:alarme', true);
-			}
+			text: `${was} stumm bis ${zeitpunkt(bis, new Date())}`,
+			// War er es schon, gibt es nichts zurückzunehmen.
+			rueckgaengig: stumm_id
+				? () =>
+						arbeiten({ ids, stumm: false }, async () => {
+							const z = await aktion('/aktiv?/aufheben', { id: stumm_id, bis });
+							if (!z.ok) return hinweis_zeigen({ text: z.fehler });
+							await nachladen();
+						})
+				: undefined
 		});
 	}
+
 	const stumm = $derived(gruppen.filter((g) => g.stumm));
+
+	/* Auf wischbaren Zeilen lädt ein aufgesetzter Finger nichts vor: Er will meist scrollen oder wischen, der Alarm käme umsonst. Mit der Maus schon. */
+	const vorladen = typeof matchMedia === 'function' && matchMedia('(hover: hover)').matches ? undefined : 'false';
 
 	/* --- Kontextmenü -------------------------------------------------------- */
 
@@ -207,7 +237,7 @@
 		<div class="band warnung" role="status">
 			<SchwereSymbol schwere="warning" groesse="1.3em" />
 			<p>
-				Alertmanager antwortet nicht. Die Liste zeigt den Stand von {uhrzeit(data.abgleich.am)};
+				Alertmanager antwortet nicht. Die Liste zeigt {data.abgleich.stand ? `den Stand von ${zeitpunkt(data.abgleich.stand, new Date(jetzt))}` : 'den letzten Stand'};
 				neue Alarme kommen trotzdem an, sobald er sie schickt.
 			</p>
 		</div>
@@ -295,32 +325,38 @@
 			</ol>
 		</section>
 	{:else if laut.length === 0}
-		<div class="ruhig">
-			<!-- Ein Haken, der sich einmal zeichnet – nur beim Aufrufen, nicht
-			     bei jedem Nachladen (die Animation hängt am ersten Zeichnen). -->
-			<svg class="haken" viewBox="0 0 64 64" aria-hidden="true">
-				<circle cx="32" cy="32" r="29" />
-				<path d="M19 33.5l9 9 18-20" />
-			</svg>
-			<h2>Alles ruhig</h2>
-			<p>
-				{gruss(new Date(jetzt))}{vorname ? `, ${vorname}` : ''}. Kein Alarm feuert.
-			</p>
+		<!-- Ist die Entwarnung gerade nicht belegt, steht an ihrer Stelle, was
+		     Vink weiß. Ihr Platz bleibt, sonst spränge alles darunter bei
+		     jedem Aufwachen hin und her. -->
+		<div class="lage" class:offen={gewiss !== 'sicher'}>
+			<div class="ruhig">
+				<!-- Ein Haken, der sich einmal zeichnet – nur beim Aufrufen, nicht
+				     bei jedem Nachladen (die Animation hängt am ersten Zeichnen). -->
+				<svg class="haken" viewBox="0 0 64 64" aria-hidden="true">
+					<circle cx="32" cy="32" r="29" />
+					<path d="M19 33.5l9 9 18-20" />
+				</svg>
+				<h2>Alles ruhig</h2>
+				<p>
+					{gruss(new Date(jetzt))}{vorname ? `, ${vorname}` : ''}. {data.alarme.length > 0 ? 'Nur Stummgeschaltetes feuert.' : 'Kein Alarm feuert.'}
+				</p>
+			</div>
+			{#if gewiss !== 'sicher'}<div class="statt"><Ungewiss {gewiss} gross ohne_knopf={am_schweigt} /></div>{/if}
 		</div>
 
 		{#if ruhig_seit || ohne_kritisch}
-			<div class="kacheln">
+			<div class="kacheln" class:offen={gewiss !== 'sicher'}>
 				{#if ruhig_seit}
 					<div class="kachel">
 						<span class="kachel-titel">Ruhig seit</span>
-						<span class="kachel-wert">{dauer(jetzt - new Date(ruhig_seit).getTime())}</span>
+						<span class="kachel-wert">{belegt(dauer(jetzt - new Date(ruhig_seit).getTime()))}</span>
 						<span class="kachel-neben">{data.ruhe.ruhig_seit ? `letzte Entwarnung ${uhrzeit(ruhig_seit)}` : 'seit Beginn der Aufzeichnung'}</span>
 					</div>
 				{/if}
 				{#if ohne_kritisch}
 					<div class="kachel">
 						<span class="kachel-titel">Ohne kritischen Alarm</span>
-						<span class="kachel-wert" class:serie={!ohne_kritisch.heute}>{ohne_kritisch.wert}</span>
+						<span class="kachel-wert" class:serie={gewiss === 'sicher' && !ohne_kritisch.heute}>{belegt(ohne_kritisch.wert)}</span>
 						<span class="kachel-neben">
 							{ohne_kritisch.zusatz ?? (data.ruhe.letzter_kritisch ? `zuletzt ${zeitpunkt(data.ruhe.letzter_kritisch, new Date(jetzt))}` : '')}
 						</span>
@@ -329,8 +365,10 @@
 			</div>
 		{/if}
 		{#if data.abgleich?.ok}
-			<p class="abgeglichen">Mit Alertmanager abgeglichen {vor(data.abgleich.am, new Date(jetzt)).replace(/\.$/, "")}.</p>
+			<p class="abgeglichen" class:offen={gewiss !== 'sicher'}>Mit Alertmanager abgeglichen {vor(data.abgleich.am, new Date(jetzt)).replace(/\.$/, "")}.</p>
 		{/if}
+	{:else if gewiss === 'unbekannt' || von_vorhin(data.frische)}
+		<div class="zusammenfassung"><Ungewiss {gewiss} /></div>
 	{:else}
 		<p class="zusammenfassung" role="status">
 			{zahl_laut === 1 ? 'Ein Alarm feuert' : `${zahl_laut} Alarme feuern`}{#if zahl_kritisch > 0}, <strong
@@ -403,6 +441,7 @@
 				<li
 					use:langer_druck={(r) => menue_auf(a, g, r)}
 					class:neu={neu.has(a.id)}
+					aria-busy={arbeitet(a) || undefined}
 					transition:slide={gleiten}
 				>
 					<Wischzeile
@@ -412,10 +451,10 @@
 									beschriftung: '1 Std. stumm',
 									vorlesen: `Eine Stunde stummschalten: ${zeile(a)}`,
 									farbe: 'var(--stumm)',
-									ausfuehren: () => void stummschalten(a, g.titel)
+									ausfuehren: () => stummschalten(a, g.titel)
 								}}
 					>
-					<a class="zeile" href="/alarm/{a.id}">
+					<a class="zeile" href="/alarm/{a.id}" data-sveltekit-preload-data={vorladen}>
 						<div class="inhalt">
 							<div class="haupt">{zeile(a)}</div>
 							<div class="neben">
@@ -423,7 +462,13 @@
 								<span class="nur-vorlesen">seit {dauer_vorlesen(ms)}</span>{#if a.zusatz}{` · ${a.zusatz}`}{/if}
 							</div>
 						</div>
-						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+						<span class="winkel">
+							{#if arbeitet(a)}
+								<Kringel groesse="1em" /><span class="nur-vorlesen">Einen Moment …</span>
+							{:else}
+								<Symbol name="winkel-rechts" groesse="1em" />
+							{/if}
+						</span>
 					</a>
 					</Wischzeile>
 				</li>
@@ -468,6 +513,14 @@
 		line-clamp: 1;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
+	}
+
+	/* Bei größerer Schrift ganz: Sonst stünde da nur noch das halbe Wichtige. */
+	@container style(--ab-xl: 1px) {
+		.behoben .neben {
+			-webkit-line-clamp: none;
+			line-clamp: none;
+		}
 	}
 
 	.behoben .zeit {
@@ -544,6 +597,26 @@
 		text-align: center;
 		gap: var(--raum-2);
 		padding: var(--raum-6) var(--raum-4) var(--raum-5);
+	}
+
+	/* Entwarnung und „Prüfe Alarme …“ liegen übereinander, der Platz reicht immer für beide. */
+	.lage {
+		display: grid;
+	}
+
+	.lage > * {
+		grid-area: 1 / 1;
+	}
+
+	.statt {
+		padding: var(--raum-6) var(--raum-4) var(--raum-5);
+	}
+
+	/* Unsichtbar, auch für VoiceOver, aber mit seinem Platz. */
+	.offen .ruhig,
+	.offen .kachel-neben,
+	.offen.abgeglichen {
+		visibility: hidden;
 	}
 
 	.winken {

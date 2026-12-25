@@ -5,12 +5,11 @@ import { sortieren } from '#lib/regeln';
 import { eigene_bereiche } from '#lib/server/bereiche';
 import { kurz, laufende_wenn_da, regelwerk } from '#lib/server/regeln';
 
-export const load: PageServerLoad = async ({ params, depends }) => {
+export const load: PageServerLoad = async ({ params, depends, locals: { frische, zweifel } }) => {
 	depends('app:alarme');
-	depends('app:regeln');
 	let werk;
 	try {
-		werk = await regelwerk();
+		werk = await regelwerk(zweifel);
 	} catch {
 		error(503, 'Die Regeln lassen sich gerade nicht lesen.');
 	}
@@ -26,5 +25,5 @@ export const load: PageServerLoad = async ({ params, depends }) => {
 			const laut = (g: typeof x) => g.regeln.some((r) => r.zustand !== 'ruhig' || r.fehler);
 			return Number(laut(y)) - Number(laut(x)) || x.name.localeCompare(y.name, 'de');
 		});
-	return { bereich: { schluessel: b.schluessel, name: b.name }, gruppen, jetzt: new Date().toISOString() };
+	return { frische, bereich: { schluessel: b.schluessel, name: b.name }, gruppen, jetzt: new Date().toISOString() };
 };

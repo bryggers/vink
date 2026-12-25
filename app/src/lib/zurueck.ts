@@ -1,0 +1,47 @@
+/**
+ * Zurückwischen bei offenem Blatt schließt nur das Blatt.
+ *
+ * iOS geht beim Wischen vom Rand einen Schritt im Verlauf zurück, und ein Blatt ist dort kein
+ * eigener Eintrag: Die Seite darunter verschwand mit, samt allem, was im Blatt schon getippt
+ * war. Jetzt bleibt sie stehen, und das oberste Blatt schließt wie mit Escape. Ob es vorher
+ * nachfragt, entscheidet es selbst (`schliessbar` in lib/dialog.ts). Unter Android kommt die
+ * Geste ohnehin zuerst beim Blatt an.
+ */
+import type { BeforeNavigate } from '$app/navigation';
+import { page } from '$app/state';
+
+/** Alles unter dem obersten Blatt ist `inert`: Am Rand trifft man deshalb immer nur seinen Grund. */
+const oberstes = () => document.elementFromPoint(1, 1)?.closest('dialog');
+
+function schliessen(blatt: HTMLDialogElement) {
+	// Vor iOS 18.4 gibt es `requestClose` nicht.
+	if (blatt.requestClose) blatt.requestClose();
+	else if (blatt.dispatchEvent(new Event('cancel', { cancelable: true }))) blatt.close();
+}
+
+/** Aus `beforeNavigate` im Layout. `true`: Der Schritt schließt nur ein Blatt, die Seite bleibt. */
+export function blatt_zuerst(weg: BeforeNavigate): boolean {
+	const blatt = weg.type === 'popstate' && oberstes();
+	if (!blatt) return false;
+	weg.cancel();
+	schliessen(blatt);
+	return true;
+}
+
+let geht_wieder_vor = false;
+
+/**
+ * Dasselbe für ein Blatt über den Einstellungen. Die sind im Verlauf nur ein flacher Eintrag,
+ * dafür gibt es kein `beforeNavigate`: Das `popstate` hier abfangen, bevor SvelteKit es sieht
+ * (`capture`), und wieder vorgehen.
+ */
+export function ueber_den_einstellungen(e: PopStateEvent) {
+	if (geht_wieder_vor) return void (geht_wieder_vor = false);
+	// Nur der Schritt auf die Seite darunter. Führt er woandershin, etwa vorwärts, regelt es `blatt_zuerst`.
+	const blatt = page.state.einstellungen && location.href === page.url.href && oberstes();
+	if (!blatt) return;
+	e.stopImmediatePropagation();
+	geht_wieder_vor = true;
+	history.forward();
+	schliessen(blatt);
+}

@@ -8,6 +8,7 @@ import { alarm_stummschalten, passt, stummschaltungen } from '#lib/server/stumms
 import { laufende_wartung, nachziehen } from '#lib/server/wartung';
 
 const nicht_da = (f: unknown): never => {
+	if (f instanceof EingabeFehler) throw f;
 	console.error('[stumm] Alertmanager:', (f as Error).message);
 	throw new EingabeFehler('Alertmanager ist gerade nicht erreichbar.', 503);
 };
@@ -41,10 +42,9 @@ export const POST: RequestHandler = antworten(async (e) => {
 	const name = text_feld(d.name, 'name');
 	if ((d.alarm_id === undefined || d.alarm_id === null) === (name === null)) throw new EingabeFehler('Bitte entweder „alarm_id“ oder „name“ angeben.');
 	if (d.umfang !== undefined && d.umfang !== 'dieser' && d.umfang !== 'alle') throw new EingabeFehler('„umfang“ kennt nur dieser und alle.');
-	const a = name ? { name, labels: {}, zustand: 'feuert' } : await einzeln(ganze_zahl(d.alarm_id, 'alarm_id', 1, 2 ** 31 - 1));
+	const a = name ? { name, labels: {} } : await einzeln(ganze_zahl(d.alarm_id, 'alarm_id', 1, 2 ** 31 - 1));
 	if (!a) throw new EingabeFehler('Diesen Alarm gibt es nicht (mehr).', 404);
-	if (a.zustand !== 'feuert') throw new EingabeFehler('Dieser Alarm ist schon behoben.', 409);
-	const id = await alarm_stummschalten(a, name || d.umfang === 'alle' ? 'alle' : 'dieser', bis, wer(e)).catch(nicht_da);
+	const r = await alarm_stummschalten(a, name || d.umfang === 'alle' ? 'alle' : 'dieser', bis, wer(e)).catch(nicht_da);
 	await nachziehen();
-	return { id, bis: bis.toISOString() };
+	return { id: r.id, bis: r.bis.toISOString() };
 });

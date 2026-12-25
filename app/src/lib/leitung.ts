@@ -1,156 +1,197 @@
 /**
- * Die offene Leitung zum Server (`/live`). Sie sagt Bescheid, wenn etwas
- * anders ist, und kommt von selbst wieder:
+ * Die offene Leitung zum Server (`/live`). Sie sagt, bei welcher Nummer Vink
+ * steht (lib/frische.ts), gleich nach dem Verbinden und bei jeder Änderung, und
+ * kommt von selbst wieder:
  *
- * - Antwortet der Server mit einem Fehler, etwa beim Neustart oder vom Proxy
- *   davor, gibt der Browser eine `EventSource` für immer auf. Vink fragt
- *   dann alle paar Sekunden nach und verbindet neu.
- * - Friert iOS die App im Hintergrund ein oder wechselt das Netz, ist die
- *   Leitung tot, ohne dass es jemand sagt. Deshalb schickt der Server alle
- *   25 Sekunden ein Lebenszeichen; bleibt es aus, wird neu verbunden.
+ * - Reißt sie, versucht sie es neu, erst nach einer Sekunde, dann immer
+ *   seltener. Nicht der Browser: Der gibt nach einem Fehler des Servers für
+ *   immer auf.
+ * - Wechselt das Netz, ist die Leitung tot, ohne dass es jemand sagt. Deshalb
+ *   schickt der Server alle 25 Sekunden ein Lebenszeichen; bleibt es aus, wird
+ *   neu verbunden.
  * - Ist das VPN weg, antwortet niemand, auch nicht mit einem Fehler. Was
- *   nach einer Sekunde nicht steht, gilt deshalb als weg: Sonst stünde
- *   „Alles ruhig“ da, ohne dass es jemand weiß.
+ *   nach einer Sekunde nicht steht, gilt deshalb als weg. Der Versuch läuft
+ *   trotzdem weiter: In einem langsamen Netz käme sonst nie einer durch.
  *
- * Jede neue Verbindung lädt einmal alles, auch die erste: Was zwischen dem
- * Laden der Seite und dem Verbinden geschah, reicht niemand nach. Neu geladen
- * wird erst, wenn die Leitung steht. Vorher scheiterte es auch, und statt der
- * Seite stünde die Fehlerseite da.
+ * Im Hintergrund ruht sie: Nach einer Schonzeit ist sie zu, und nichts versucht
+ * es weiter. iOS friert die App dort ohnehin bald ein und trennt sie. Beim
+ * Aufwachen verbindet sie sich neu. Mitteilungen kommen auf einem anderen Weg
+ * (service-worker.ts), sie brauchen das hier nicht.
+ *
+ * Ob und wann geladen wird, auch solange sie nicht steht, entscheidet
+ * lib/nachladen.ts.
  */
+import { stand_lesen, type Stand } from './frische';
+import { moment, seit } from './vergangen';
 
 /** Ohne Lebenszeichen so lange, gilt die Leitung als tot. */
 const STILLE_MS = 60_000;
-const NOCHMAL_MS = 3000;
+/** Bis zum nächsten Versuch: 1 s, 2 s, 4 s … */
+const pause = (versuche: number) => Math.min(1000 * 2 ** versuche, 30_000);
+/** Erst wenn sie so lange stand, geht es wieder von vorn los. Beendet ein Proxy jede gleich wieder, hämmerte es sonst dagegen. */
+const STABIL_MS = 5000;
 /** So lange darf das Verbinden dauern, bevor die Leitung als weg gilt. */
 const GEDULD_MS = 1000;
-/** Und so lange, bevor der Versuch als verloren gilt und ein neuer beginnt. */
+/** Und so lange, bevor der Versuch als verloren gilt. */
 const FRIST_MS = 15_000;
+/** So lange im Hintergrund bleibt alles, wie es ist: Wer nur kurz wegsieht, merkt nichts. */
+const SCHONZEIT_MS = 5000;
 
-/** Aus einem Effekt oder `onMount`. Gibt das Aufräumen zurück. */
-export function leitung({ neu, steht }: { neu: () => void; steht: (ja: boolean) => void }): () => void {
+type Zeitgeber = ReturnType<typeof setTimeout>;
+
+export type Leitung = { verbinden: () => void; beenden: () => void };
+
+/** Aus einem Effekt oder `onMount`. */
+export function leitung({
+	gemeldet,
+	steht,
+	ruht,
+	wacht
+}: {
+	/** Vink steht bei dieser Nummer. `null`: Ab hier kann etwas geschehen sein, aber niemand sagt, was. `verbunden`: Das ist die erste Meldung einer neuen Leitung. */
+	gemeldet: (stand: Stand | null, verbunden: boolean) => void;
+	steht: (ja: boolean) => void;
+	/** Die App liegt im Hintergrund. */
+	ruht: () => void;
+	/** Sie ist wieder da. Was sie zeigt, ist womöglich Stunden alt. */
+	wacht: () => void;
+}): Leitung {
+	/** Die Leitung oder der Versuch, sie aufzubauen. Sonst läuft die Pause bis zum nächsten. */
 	let quelle: EventSource | undefined;
-	let zuletzt = Date.now();
-	let nochmal: ReturnType<typeof setTimeout> | undefined;
-	let geduld: ReturnType<typeof setTimeout> | undefined;
-	let frage: AbortController | undefined;
-	/** War sie weg oder noch nie da, kann etwas verpasst sein. */
-	let war_weg = true;
+	let zuletzt = moment();
+	let naechster: Zeitgeber | undefined;
+	let geduld: Zeitgeber | undefined;
+	let stabil: Zeitgeber | undefined;
+	let schonzeit: Zeitgeber | undefined;
+	let takt: ReturnType<typeof setInterval> | undefined;
+	let versuche = 0;
+	/** Hörte bis eben jemand zu? Die Seite kam frisch vom Server, das zählt auch. */
+	let gehoert = true;
+	let schlaeft = false;
 
-	function oeffnen() {
-		clearTimeout(nochmal);
-		clearTimeout(geduld);
-		frage?.abort();
-		frage = undefined;
+	function trennen() {
+		for (const t of [naechster, geduld, stabil]) clearTimeout(t);
 		quelle?.close();
-		const q = (quelle = new EventSource('/live'));
-		zuletzt = Date.now();
-		geduld = setTimeout(() => {
-			steht(false);
-			geduld = setTimeout(oeffnen, FRIST_MS - GEDULD_MS);
-		}, GEDULD_MS);
-		const lebt = () => {
-			if (q !== quelle) return;
-			clearTimeout(geduld);
-			zuletzt = Date.now();
-			steht(true);
-			if (!war_weg) return;
-			war_weg = false;
-			neu();
-		};
-		q.onopen = lebt;
-		q.addEventListener('puls', lebt);
-		q.addEventListener('aenderung', () => {
-			war_weg = true;
-			lebt();
-		});
-		q.onerror = () => {
-			if (q !== quelle) return;
-			clearTimeout(geduld);
-			war_weg = true;
-			steht(false);
-			if (q.readyState === EventSource.CLOSED) spaeter();
-		};
+		quelle = undefined;
+	}
+
+	/** Ab jetzt geschieht etwas, und niemand sagt es. */
+	function verloren() {
+		steht(false);
+		if (gehoert) gemeldet(null, false);
+		gehoert = false;
 	}
 
 	function spaeter() {
-		clearTimeout(nochmal);
-		nochmal = setTimeout(() => void nachfragen(), NOCHMAL_MS);
+		trennen();
+		verloren();
+		naechster = setTimeout(verbinden, pause(versuche++));
 	}
 
-	/** Ist der Server wieder da? Eine `EventSource` verrät nicht, warum sie zu ist. 401 heißt: Die Sitzung ist vorbei, neu laden führt zur Anmeldung. */
-	async function nachfragen() {
-		const halt = (frage = new AbortController());
-		const frist = setTimeout(() => halt.abort(), FRIST_MS);
-		const status = await fetch('/live', { signal: halt.signal, cache: 'no-store' }).then((r) => r.status, () => 0);
-		clearTimeout(frist);
-		// Inzwischen neu verbunden oder die Seite verlassen: Diese Antwort zählt nicht mehr.
-		if (frage !== halt) return;
-		frage = undefined;
-		halt.abort();
-		if (status === 200) oeffnen();
-		else if (status === 401) neu();
-		else spaeter();
+	function verbinden() {
+		trennen();
+		const q = (quelle = new EventSource('/live'));
+		zuletzt = moment();
+		geduld = setTimeout(() => {
+			verloren();
+			geduld = setTimeout(spaeter, FRIST_MS - GEDULD_MS);
+		}, GEDULD_MS);
+		const lebt = () => {
+			if (q !== quelle) return false;
+			clearTimeout(geduld);
+			zuletzt = moment();
+			gehoert = true;
+			steht(true);
+			return true;
+		};
+		const sagt = (verbunden: boolean) => (e: Event) => {
+			if (lebt()) gemeldet(stand_aus((e as MessageEvent<string>).data), verbunden);
+		};
+		q.onopen = () => {
+			if (!lebt()) return;
+			stabil = setTimeout(() => (versuche = 0), STABIL_MS);
+			// Gleich sagt der Server, wo er steht. Hält ein Proxy davor die Zeile zurück, kann alles geschehen sein.
+			geduld = setTimeout(() => gemeldet(null, true), GEDULD_MS);
+		};
+		q.addEventListener('stand', sagt(true));
+		q.addEventListener('aenderung', sagt(false));
+		q.addEventListener('puls', lebt);
+		q.onerror = () => q === quelle && spaeter();
 	}
 
-	oeffnen();
-	const takt = setInterval(() => {
-		if (document.visibilityState === 'visible' && Date.now() - zuletzt > STILLE_MS) {
-			war_weg = true;
-			oeffnen();
-		}
-	}, 10_000);
-	let versteckt = 0;
-	const sicht = () => {
-		if (document.visibilityState === 'hidden') return void (versteckt = Date.now());
-		if (Date.now() - versteckt < 5000) return;
-		war_weg = true;
+	/** Ein guter Anlass, es sofort zu versuchen. */
+	function neu_verbinden() {
+		versuche = 0;
+		verbinden();
+	}
+
+	const still = () => seit(zuletzt) > STILLE_MS;
+	const takten = () => {
+		clearInterval(takt);
+		takt = setInterval(() => still() && verbinden(), 10_000);
+	};
+
+	function einschlafen() {
+		if (schlaeft) return;
+		schlaeft = true;
+		clearTimeout(schonzeit);
+		clearInterval(takt);
+		trennen();
+		ruht();
+	}
+
+	function aufwachen() {
+		einschlafen();
+		schlaeft = gehoert = false;
 		// Die Wartezeit fürs Band fängt neu an.
 		steht(true);
-		oeffnen();
+		wacht();
+		neu_verbinden();
+		takten();
+	}
+
+	let versteckt = moment();
+	const sicht = () => {
+		clearTimeout(schonzeit);
+		if (document.visibilityState === 'hidden') {
+			versteckt = moment();
+			schonzeit = setTimeout(einschlafen, SCHONZEIT_MS);
+		}
+		// Friert iOS die App vorher ein, steht auch die Schonzeit. Dann sagt es die Uhr.
+		else if (schlaeft || seit(versteckt) >= SCHONZEIT_MS) aufwachen();
+		else if (!quelle || still()) neu_verbinden();
 	};
-	const netz = () => {
-		war_weg = true;
-		oeffnen();
-	};
+	const netz = () => schlaeft || neu_verbinden();
+	/** Safari holt eine Seite manchmal eingefroren aus dem Verlauf zurück. */
+	const geholt = (e: Event) => (e as PageTransitionEvent).persisted && aufwachen();
+
+	verbinden();
+	takten();
+	if (document.visibilityState === 'hidden') sicht();
 	document.addEventListener('visibilitychange', sicht);
+	// Andere Browser sagen es, bevor sie einfrieren.
+	document.addEventListener('freeze', einschlafen);
 	window.addEventListener('online', netz);
-	return () => {
-		clearInterval(takt);
-		clearTimeout(nochmal);
-		clearTimeout(geduld);
-		frage?.abort();
-		frage = undefined;
-		document.removeEventListener('visibilitychange', sicht);
-		window.removeEventListener('online', netz);
-		quelle?.close();
-		quelle = undefined;
+	window.addEventListener('pageshow', geholt);
+	return {
+		verbinden: () => void (schlaeft || neu_verbinden()),
+		beenden() {
+			schlaeft = true;
+			clearTimeout(schonzeit);
+			clearInterval(takt);
+			trennen();
+			document.removeEventListener('visibilitychange', sicht);
+			document.removeEventListener('freeze', einschlafen);
+			window.removeEventListener('online', netz);
+			window.removeEventListener('pageshow', geholt);
+		}
 	};
 }
 
-/** Länger wartet ein Nachladen nicht auf das vorige; vielleicht hängt es. */
-const HOECHSTENS_MS = 10_000;
-
-/**
- * Lädt nach, eins nach dem anderen. SvelteKit verwirft ein laufendes
- * Nachladen, sobald das nächste beginnt: Meldet sich in einem Sturm alle paar
- * Millisekunden etwas, käme sonst nie eines an, und „Alles ruhig“ bliebe
- * stehen, bis der Sturm vorbei ist.
- */
-export function nachlader(laden: () => Promise<unknown>, pause = 150): () => void {
-	let laeuft = false;
-	let noch_eins = false;
-	const warten = (ms: number) => new Promise((weiter) => setTimeout(weiter, ms));
-	const lauf = async () => {
-		laeuft = true;
-		while (noch_eins) {
-			await warten(pause);
-			noch_eins = false;
-			await Promise.race([laden().catch(() => undefined), warten(HOECHSTENS_MS)]);
-		}
-		laeuft = false;
-	};
-	return () => {
-		noch_eins = true;
-		if (!laeuft) void lauf();
-	};
+function stand_aus(zeile: string): Stand | null {
+	try {
+		return stand_lesen(JSON.parse(zeile));
+	} catch {
+		return null;
+	}
 }

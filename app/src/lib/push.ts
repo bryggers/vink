@@ -82,17 +82,57 @@ async function anmeldung_holen(): Promise<PushSubscription | null> {
 	return (await registrierung?.pushManager.getSubscription()) ?? null;
 }
 
+/** Was ohne Warten feststeht. `null`: Dazu muss der Browser erst nach der Anmeldung sehen. */
+function gleich_klar(eingerichtet: boolean): Zustand | null {
+	if (!push_moeglich()) return 'unmoeglich';
+	if (!eingerichtet) return 'nicht_eingerichtet';
+	if (Notification.permission === 'denied') return 'verweigert';
+	return Notification.permission === 'granted' ? null : 'aus';
+}
+
+const angemeldet = (hier: string | null, bekannt: string[]): Zustand => (hier && bekannt.includes(hier) ? 'an' : 'aus');
+
 /**
  * Was auf diesem Gerät gerade gilt – ohne etwas zu verändern. `bekannt` sind
  * die Endpunkte, an die Vink schickt: Hat der Push-Dienst das Gerät
  * abgemeldet, weiß der Browser davon nichts, und es käme nie etwas an.
  */
 export async function zustand_lesen(eingerichtet: boolean, bekannt: string[]): Promise<Zustand> {
-	if (!push_moeglich()) return 'unmoeglich';
-	if (!eingerichtet) return 'nicht_eingerichtet';
-	if (Notification.permission === 'denied') return 'verweigert';
+	const klar = gleich_klar(eingerichtet);
+	if (klar) return klar;
 	const hier = await eigener_endpunkt();
-	return hier && bekannt.includes(hier) ? 'an' : 'aus';
+	merken(hier);
+	return angemeldet(hier, bekannt);
+}
+
+const GEMERKT = 'vink_endpunkt';
+function merken(endpunkt: string | null) {
+	try {
+		if (endpunkt) localStorage.setItem(GEMERKT, endpunkt);
+		else localStorage.removeItem(GEMERKT);
+	} catch {
+		// Ohne Speicher rückt die Seite beim Öffnen eben kurz.
+	}
+}
+function gemerkt(): string | null {
+	try {
+		return localStorage.getItem(GEMERKT);
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Was vermutlich gilt, sofort: Der Browser braucht für die Antwort einen
+ * Augenblick, und danach rückte in den Einstellungen sonst alles nach unten.
+ * Zum Ansehen, bis `zustand_lesen()` da ist. Auf dem Server und beim allerersten
+ * Mal: aus.
+ */
+export function zustand_vermutet(eingerichtet: boolean, bekannt: string[]): { zustand: Zustand; endpunkt: string | null } {
+	if (typeof window === 'undefined') return { zustand: 'aus', endpunkt: null };
+	const klar = gleich_klar(eingerichtet);
+	const endpunkt = klar ? null : gemerkt();
+	return { zustand: klar ?? angemeldet(endpunkt, bekannt), endpunkt };
 }
 
 const DIENST_MS = 10_000;
@@ -188,6 +228,7 @@ export async function vom_konto_abmelden(): Promise<boolean> {
 	const koerper = new URLSearchParams({ endpunkt: anmeldung?.endpoint ?? '' });
 	const ab = await fetch('/abmelden', { method: 'POST', body: koerper, signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
 	if (ab && anmeldung) await hoechstens(anmeldung.unsubscribe());
+	if (ab) merken(null);
 	return ab;
 }
 

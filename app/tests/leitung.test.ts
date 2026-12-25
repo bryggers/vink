@@ -4,7 +4,8 @@
  * niemand mehr zuhört.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { leitung, nachlader } from '#lib/leitung';
+import type { Stand } from '#lib/frische';
+import { leitung, type Leitung } from '#lib/leitung';
 
 class Quelle extends EventTarget {
 	static CONNECTING = 0;
@@ -30,36 +31,40 @@ class Quelle extends EventTarget {
 		this.readyState = zu ? 2 : 0;
 		this.onerror?.();
 	}
-	kommt(name: string) {
-		this.dispatchEvent(new Event(name));
+	kommt(name: string, daten?: unknown) {
+		this.dispatchEvent(Object.assign(new Event(name), { data: JSON.stringify(daten) }));
+	}
+	/** Offen, und der Server hat gesagt, wo er steht. */
+	verbunden(nummer = 40) {
+		this.steht();
+		this.kommt('stand', { lauf: 'a', nummer });
 	}
 }
 const letzte = () => Quelle.alle.at(-1)!;
 const offene = () => Quelle.alle.filter((q) => q.readyState !== 2);
 
 let sicht: 'visible' | 'hidden';
-let antwort: () => Promise<{ status: number }>;
-let neu: ReturnType<typeof vi.fn<() => void>>;
+let gemeldet: ReturnType<typeof vi.fn<(stand: Stand | null, verbunden: boolean) => void>>;
 let steht: ReturnType<typeof vi.fn<(ja: boolean) => void>>;
-let zu: () => void;
+let ruht: ReturnType<typeof vi.fn<() => void>>;
+let wacht: ReturnType<typeof vi.fn<() => void>>;
+let l: Leitung;
 
 beforeEach(() => {
 	vi.useFakeTimers();
 	Quelle.alle = [];
 	sicht = 'visible';
-	antwort = async () => ({ status: 200 });
 	const doc = new EventTarget();
 	Object.defineProperty(doc, 'visibilityState', { get: () => sicht });
 	vi.stubGlobal('EventSource', Quelle);
 	vi.stubGlobal('document', doc);
 	vi.stubGlobal('window', new EventTarget());
-	vi.stubGlobal('fetch', (_: string, o: { signal: AbortSignal }) => Promise.race([antwort(), new Promise((_, nein) => o.signal.addEventListener('abort', () => nein(new Error('abgebrochen'))))]));
-	neu = vi.fn();
-	steht = vi.fn();
-	zu = leitung({ neu, steht });
+	[gemeldet, steht, ruht, wacht] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+	l = leitung({ gemeldet, steht, ruht, wacht });
 });
 afterEach(() => {
-	zu();
+	l.beenden();
+	expect(vi.getTimerCount()).toBe(0);
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
@@ -68,167 +73,252 @@ const wechsel = (s: 'visible' | 'hidden') => {
 	sicht = s;
 	document.dispatchEvent(new Event('visibilitychange'));
 };
+const geht = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 describe('Leitung', () => {
-	it('lädt nach dem ersten Verbinden einmal: Was dazwischen geschah, reicht niemand nach', () => {
-		expect(neu).not.toHaveBeenCalled();
+	it('sagt nach dem Verbinden, bei welcher Nummer Vink steht, und danach jede Änderung', () => {
 		letzte().steht();
-		expect(neu).toHaveBeenCalledTimes(1);
-		letzte().kommt('puls');
-		expect(neu).toHaveBeenCalledTimes(1);
-		letzte().kommt('aenderung');
-		expect(neu).toHaveBeenCalledTimes(2);
+		expect(gemeldet).not.toHaveBeenCalled();
+		letzte().kommt('stand', { lauf: 'a', nummer: 40 });
+		expect(gemeldet).toHaveBeenLastCalledWith({ lauf: 'a', nummer: 40 }, true);
+		letzte().kommt('puls', 1);
+		letzte().kommt('aenderung', { lauf: 'a', nummer: 41 });
+		expect(gemeldet).toHaveBeenLastCalledWith({ lauf: 'a', nummer: 41 }, false);
+		expect(gemeldet).toHaveBeenCalledTimes(2);
 	});
 
-	it('verbindet neu, wenn der Browser nach einer 502 aufgibt, und lädt erst dann', async () => {
+	it('nimmt an, dass etwas war, wenn ein Proxy die erste Zeile zurückhält oder sie unlesbar ist', async () => {
 		letzte().steht();
-		antwort = async () => ({ status: 502 });
-		letzte().bricht(true);
+		await geht(1100);
+		expect(gemeldet.mock.calls).toEqual([[null, true]]);
+		letzte().kommt('aenderung', {});
+		expect(gemeldet).toHaveBeenLastCalledWith(null, false);
+	});
+
+	it('versucht es nach einem Abriss selbst neu, immer seltener, höchstens alle dreißig Sekunden', async () => {
+		letzte().verbunden();
+		await geht(6000);
+		const wann: number[] = [];
+		const anfang = Date.now();
+		letzte().bricht(false);
 		expect(steht).toHaveBeenLastCalledWith(false);
-		await vi.advanceTimersByTimeAsync(9500);
-		expect(Quelle.alle).toHaveLength(1);
-		antwort = async () => ({ status: 200 });
-		await vi.advanceTimersByTimeAsync(3000);
-		expect(Quelle.alle).toHaveLength(2);
-		expect(neu).toHaveBeenCalledTimes(1);
-		letzte().steht();
-		expect(steht).toHaveBeenLastCalledWith(true);
-		expect(neu).toHaveBeenCalledTimes(2);
+		for (let i = 0, n = Quelle.alle.length; i < 1200; i++) {
+			await geht(100);
+			if (Quelle.alle.length === n) continue;
+			n = Quelle.alle.length;
+			wann.push(Math.round((Date.now() - anfang) / 1000));
+			letzte().bricht(true);
+		}
+		expect(wann).toEqual([1, 3, 7, 15, 31, 61, 91]);
+		expect(offene()).toHaveLength(0);
 	});
 
-	it('führt zur Anmeldung, wenn die Sitzung vorbei ist, statt ewig zu fragen', async () => {
-		letzte().steht();
-		neu.mockClear();
-		antwort = async () => ({ status: 401 });
-		letzte().bricht(true);
-		await vi.advanceTimersByTimeAsync(20_000);
-		expect(neu).toHaveBeenCalledTimes(1);
+	it('fängt erst wieder bei einer Sekunde an, wenn sie ein paar Sekunden stand: Beendet ein Proxy jede gleich, hämmert sie nicht', async () => {
+		for (let i = 0; i < 50; i++) {
+			if (letzte().readyState === 0) letzte().verbunden();
+			await geht(45);
+			if (letzte().readyState === 1) letzte().bricht(false);
+			await geht(5);
+		}
+		// Zweieinhalb Sekunden: der erste und einer nach der ersten Pause.
+		expect(Quelle.alle).toHaveLength(2);
+		await geht(2000);
+		letzte().verbunden();
+		await geht(5100);
+		const n = Quelle.alle.length;
+		letzte().bricht(false);
+		await geht(1000);
+		expect(Quelle.alle).toHaveLength(n + 1);
+	});
+
+	it('lässt einem langsamen Verbinden seine Zeit', async () => {
+		await geht(7100);
+		expect(steht).toHaveBeenLastCalledWith(false);
+		expect(Quelle.alle).toHaveLength(1);
+		letzte().verbunden();
+		expect(steht).toHaveBeenLastCalledWith(true);
+	});
+
+	it('sagt einmal je Abriss, dass ab jetzt etwas geschehen kann, ohne dass es jemand erfährt', async () => {
+		letzte().verbunden();
+		gemeldet.mockClear();
+		for (let i = 0; i < 2; i++) {
+			letzte().bricht(false);
+			await geht(3000);
+		}
+		expect(gemeldet.mock.calls).toEqual([[null, false]]);
+		letzte().verbunden(41);
+		letzte().bricht(false);
+		expect(gemeldet).toHaveBeenCalledTimes(3);
 	});
 
 	it('merkt am ausbleibenden Lebenszeichen, dass die Leitung tot ist', async () => {
-		letzte().steht();
+		letzte().verbunden();
 		for (let i = 0; i < 6; i++) {
-			await vi.advanceTimersByTimeAsync(25_000);
-			letzte().kommt('puls');
+			await geht(25_000);
+			letzte().kommt('puls', 1);
 		}
 		expect(Quelle.alle).toHaveLength(1);
-		await vi.advanceTimersByTimeAsync(71_000);
+		await geht(71_000);
 		expect(Quelle.alle.length).toBeGreaterThan(1);
 	});
 
 	it('sagt, dass sie weg ist, auch wenn niemand mit einem Fehler antwortet (VPN aus)', async () => {
-		letzte().steht();
+		letzte().verbunden();
 		steht.mockClear();
 		wechsel('hidden');
-		await vi.advanceTimersByTimeAsync(3600_000);
+		await geht(3600_000);
 		wechsel('visible');
 		expect(steht).toHaveBeenLastCalledWith(true);
-		await vi.advanceTimersByTimeAsync(1100);
+		await geht(1100);
 		expect(steht).toHaveBeenLastCalledWith(false);
 		// Und sie bleibt nicht am ersten Versuch hängen.
 		const vorher = Quelle.alle.length;
-		await vi.advanceTimersByTimeAsync(16_000);
+		await geht(15_000);
 		expect(Quelle.alle.length).toBe(vorher + 1);
-		letzte().steht();
+		letzte().verbunden();
 		expect(steht).toHaveBeenLastCalledWith(true);
 	});
 
 	it('meldet kein „weg“, wenn sie schnell steht', async () => {
-		await vi.advanceTimersByTimeAsync(400);
-		letzte().steht();
-		await vi.advanceTimersByTimeAsync(20_000);
+		await geht(400);
+		letzte().verbunden();
+		await geht(20_000);
 		expect(steht).not.toHaveBeenCalledWith(false);
 	});
 
-	it('verbindet nach einer Pause im Hintergrund neu, nach einem kurzen Blick weg nicht', async () => {
-		letzte().steht();
-		wechsel('hidden');
-		await vi.advanceTimersByTimeAsync(2000);
-		wechsel('visible');
-		expect(Quelle.alle).toHaveLength(1);
-		wechsel('hidden');
-		await vi.advanceTimersByTimeAsync(8000);
-		wechsel('visible');
-		expect(Quelle.alle).toHaveLength(2);
-		expect(neu).toHaveBeenCalledTimes(1);
-		letzte().steht();
-		expect(neu).toHaveBeenCalledTimes(2);
-	});
-
-	it('hält nie mehr als eine Leitung offen, auch wenn sich Nachfrage und Rückkehr überholen', async () => {
-		letzte().steht();
-		let fertig: (r: { status: number }) => void = () => {};
-		antwort = () => new Promise((r) => (fertig = r));
+	it('hält nie mehr als eine Leitung offen, auch wenn das Netz mitten in der Pause wiederkommt', async () => {
+		letzte().verbunden();
 		letzte().bricht(true);
-		await vi.advanceTimersByTimeAsync(3100);
+		await geht(500);
 		window.dispatchEvent(new Event('online'));
-		letzte().steht();
+		letzte().verbunden();
 		const n = Quelle.alle.length;
-		fertig({ status: 200 });
-		await vi.advanceTimersByTimeAsync(10_000);
+		await geht(10_000);
 		expect(Quelle.alle).toHaveLength(n);
 		expect(offene()).toHaveLength(1);
 	});
 
 	it('ist nach dem Aufräumen still', async () => {
-		antwort = async () => ({ status: 200 });
 		letzte().bricht(true);
-		await vi.advanceTimersByTimeAsync(2900);
-		zu();
-		neu.mockClear();
-		steht.mockClear();
-		await vi.advanceTimersByTimeAsync(120_000);
+		await geht(2900);
+		l.beenden();
+		for (const f of [gemeldet, steht, ruht, wacht]) f.mockClear();
+		await geht(120_000);
 		wechsel('hidden');
-		await vi.advanceTimersByTimeAsync(10_000);
+		await geht(10_000);
 		wechsel('visible');
+		l.verbinden();
 		expect(offene()).toHaveLength(0);
-		expect(neu).not.toHaveBeenCalled();
-		expect(steht).not.toHaveBeenCalled();
+		for (const f of [gemeldet, steht, ruht, wacht]) expect(f).not.toHaveBeenCalled();
 	});
 });
 
-describe('Nachladen', () => {
-	/** Wie SvelteKit: Das nächste Nachladen verwirft ein laufendes. */
-	function kit(ms: number) {
-		let lauf = 0;
-		const angekommen: number[] = [];
-		return { angekommen, laden: () => new Promise<void>((r) => { const ich = ++lauf; setTimeout(() => { if (ich === lauf) angekommen.push(Date.now()); r(); }, ms); }) };
-	}
-
-	it('kommt auch im Sturm an, nicht erst danach', async () => {
-		const k = kit(400);
-		const anfang = Date.now();
-		const los = nachlader(k.laden);
-		for (let i = 0; i < 60; i++) {
-			los();
-			await vi.advanceTimersByTimeAsync(80);
-		}
-		expect(k.angekommen[0] - anfang).toBeLessThan(700);
-		expect(k.angekommen.length).toBeGreaterThan(5);
+describe('Stellt jemand die Uhr', () => {
+	it('zurück, während Vink im Hintergrund liegt, gilt das als lange Pause', () => {
+		letzte().verbunden();
+		wechsel('hidden');
+		vi.setSystemTime(Date.now() - 86_400_000);
+		wechsel('visible');
+		expect(wacht).toHaveBeenCalledTimes(1);
 	});
 
-	it('lädt nach dem letzten Ereignis noch einmal', async () => {
-		const k = kit(400);
-		const los = nachlader(k.laden);
-		los();
-		await vi.advanceTimersByTimeAsync(300);
-		los();
-		const letztes = Date.now();
-		await vi.advanceTimersByTimeAsync(2000);
-		expect(k.angekommen.at(-1)! - letztes).toBeGreaterThanOrEqual(400);
-		expect(k.angekommen).toHaveLength(2);
+	it('zurück, während die Leitung verstummt, merkt sie es trotzdem', async () => {
+		letzte().verbunden();
+		await geht(30_000);
+		vi.setSystemTime(Date.now() - 86_400_000);
+		await geht(71_000);
+		expect(Quelle.alle.length).toBeGreaterThan(1);
+	});
+});
+
+describe('Im Hintergrund', () => {
+	it('ruht sie nach einer Schonzeit ganz und versucht auch nichts mehr, wenn das Netz wiederkommt', async () => {
+		letzte().verbunden();
+		wechsel('hidden');
+		await geht(4900);
+		expect(offene()).toHaveLength(1);
+		expect(ruht).not.toHaveBeenCalled();
+		await geht(200);
+		expect(offene()).toHaveLength(0);
+		expect(ruht).toHaveBeenCalledTimes(1);
+		expect(vi.getTimerCount()).toBe(0);
+		window.dispatchEvent(new Event('online'));
+		l.verbinden();
+		await geht(3600_000);
+		expect(Quelle.alle).toHaveLength(1);
 	});
 
-	it('bleibt nicht an einem hängenden Nachladen hängen und verträgt ein gescheitertes', async () => {
-		let n = 0;
-		const los = nachlader(() => (++n === 1 ? new Promise(() => {}) : Promise.reject(new Error('weg'))));
-		los();
-		await vi.advanceTimersByTimeAsync(1000);
-		los();
-		await vi.advanceTimersByTimeAsync(10_000);
-		expect(n).toBe(2);
-		los();
-		await vi.advanceTimersByTimeAsync(1000);
-		expect(n).toBe(3);
+	it('versucht sie es auch nach einem Abriss nicht mehr', async () => {
+		letzte().bricht(true);
+		wechsel('hidden');
+		await geht(6000);
+		const n = Quelle.alle.length;
+		await geht(3600_000);
+		expect(Quelle.alle).toHaveLength(n);
+	});
+
+	it('gilt beim Aufwachen nichts von vorher, und sie verbindet sich neu', async () => {
+		letzte().verbunden();
+		wechsel('hidden');
+		await geht(8000);
+		expect(wacht).not.toHaveBeenCalled();
+		wechsel('visible');
+		expect(wacht).toHaveBeenCalledTimes(1);
+		expect(Quelle.alle).toHaveLength(2);
+		letzte().verbunden(44);
+		expect(gemeldet).toHaveBeenLastCalledWith({ lauf: 'a', nummer: 44 }, true);
+	});
+
+	it('merkt es auch, wenn iOS sie vor der Schonzeit einfriert und keine Uhr mehr läuft', () => {
+		letzte().verbunden();
+		wechsel('hidden');
+		vi.setSystemTime(Date.now() + 3600_000);
+		wechsel('visible');
+		expect([ruht.mock.calls.length, wacht.mock.calls.length]).toEqual([1, 1]);
+		expect(ruht.mock.invocationCallOrder[0]).toBeLessThan(wacht.mock.invocationCallOrder[0]);
+		expect(Quelle.alle).toHaveLength(2);
+		expect(offene()).toHaveLength(1);
+	});
+
+	it('schließt sofort, wenn der Browser das Einfrieren ankündigt, und wacht nach „Zurück“ aus dem Verlauf auf', () => {
+		letzte().verbunden();
+		wechsel('hidden');
+		document.dispatchEvent(new Event('freeze'));
+		expect(offene()).toHaveLength(0);
+		sicht = 'visible';
+		window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+		expect(wacht).toHaveBeenCalledTimes(1);
+		window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+		expect(wacht).toHaveBeenCalledTimes(1);
+		expect(offene()).toHaveLength(1);
+	});
+
+	it('ändert ein kurzer Blick weg nichts, außer die Leitung ist inzwischen zu oder verstummt', async () => {
+		letzte().verbunden();
+		wechsel('hidden');
+		await geht(2000);
+		wechsel('visible');
+		expect(Quelle.alle).toHaveLength(1);
+		wechsel('hidden');
+		letzte().bricht(false);
+		wechsel('visible');
+		expect(Quelle.alle).toHaveLength(2);
+		letzte().verbunden();
+		await geht(59_000);
+		wechsel('hidden');
+		await geht(1500);
+		wechsel('visible');
+		expect(Quelle.alle).toHaveLength(3);
+		expect(wacht).not.toHaveBeenCalled();
+	});
+
+	it('legt sich auch schlafen, wenn sie schon im Hintergrund beginnt', async () => {
+		l.beenden();
+		sicht = 'hidden';
+		l = leitung({ gemeldet, steht, ruht, wacht });
+		await geht(5100);
+		expect(ruht).toHaveBeenCalledTimes(1);
+		expect(offene()).toHaveLength(0);
 	});
 });

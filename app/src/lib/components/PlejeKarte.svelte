@@ -7,10 +7,10 @@
 	 * Eingetragen wird ohne Rückfrage, dafür mit „Rückgängig“ im Hinweis,
 	 * wie beim Stummschalten.
 	 */
-	import { invalidate } from '$app/navigation';
 	import { aktion } from '#lib/aktion';
-	import { tick } from '#lib/haptik';
+	import { spuerbar } from '#lib/haptik';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { nachladen } from '#lib/nachladen';
 	import { nach_safari } from '#lib/nach_safari';
 	import type { Karte } from '#lib/pleje';
 	import type { Erledigt, Was } from '#lib/server/erledigen';
@@ -23,22 +23,21 @@
 	async function erledigen(was: Was) {
 		if (sendet) return;
 		sendet = was;
-		tick();
 		const seite = `/alarm/${alarm_id}`;
 		const r = await aktion<Erledigt>(`${seite}?/pleje`, { was });
 		if (r.ok) {
-			const { text, zurueck, stumm_id } = r.daten;
+			const { text, zurueck, stumm } = r.daten;
 			hinweis_zeigen({
 				text,
 				rueckgaengig: zurueck
 					? async () => {
-							const z = await aktion(`${seite}?/pleje_zurueck`, { art: zurueck.art, id: String(zurueck.id), stumm_id: stumm_id ?? '' });
+							const z = await aktion(`${seite}?/pleje_zurueck`, { art: zurueck.art, id: String(zurueck.id), ...(stumm ? { stumm: stumm.id, bis: stumm.bis.toISOString() } : {}) });
 							if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-							await invalidate('app:alarme', true);
+							await nachladen();
 						}
 					: undefined
 			});
-			await invalidate('app:alarme', true);
+			await nachladen();
 		} else hinweis_zeigen({ text: r.fehler });
 		sendet = null;
 	}
@@ -55,7 +54,7 @@
 
 {#snippet knopf(was: Was, text: string)}
 	<li>
-		<button class="zeile knopf" type="button" disabled={sendet !== null} onclick={() => erledigen(was)}>{sendet === was ? 'Einen Moment …' : text}</button>
+		<button class="zeile knopf" type="button" use:spuerbar disabled={sendet !== null} onclick={() => erledigen(was)}>{sendet === was ? 'Einen Moment …' : text}</button>
 	</li>
 {/snippet}
 

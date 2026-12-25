@@ -1,9 +1,12 @@
 /**
  * Was sich in Vink tut, für alle, die gerade zuhören: offene Seiten
  * (`/live`) und Programme (`/api/v1/ereignisse`). Ein Prozess, also reicht
- * eine Menge im Speicher. Verpasstes reicht niemand nach; wer sich
- * verbindet, lädt einmal alles.
+ * eine Menge im Speicher. Verpasstes reicht niemand nach. Eine Seite erfährt
+ * beim Verbinden, bei welcher Nummer Vink steht, und lädt, wenn sie eine
+ * kleinere zeigt; Programme laden einmal alles.
  */
+import { randomUUID } from 'node:crypto';
+import type { Stand } from '#lib/frische';
 
 /** Was Vink aufs Handy schickt, für Programme (docs/api.md, „Ereignisse“). */
 export type Mitteilungsereignis = {
@@ -18,6 +21,11 @@ export type Mitteilungsereignis = {
 };
 
 export type Ereignis = { art: 'aenderung' } | { art: 'mitteilung'; daten: Mitteilungsereignis };
+
+/** Zählt jede Änderung an Alarmen und Stummschaltungen (lib/frische.ts). Nach einem Neustart von vorn, dann mit anderem `lauf`. */
+let nummer = 0;
+const lauf = randomUUID().slice(0, 8);
+export const stand = (): Stand => ({ lauf, nummer });
 
 type Hoerer = (e: Ereignis) => void;
 
@@ -45,8 +53,9 @@ export function anmelden(h: Hoerer): () => void {
 	return () => hoerer.delete(h);
 }
 
-/** Ohne Angabe: Etwas an Alarmen oder Stummschaltungen ist anders, bitte neu laden. */
+/** Ohne Angabe: Etwas an Alarmen oder Stummschaltungen ist anders, bitte neu laden. Erst rufen, wenn es gespeichert ist. */
 export function melden(e: Ereignis = { art: 'aenderung' }) {
+	if (e.art === 'aenderung') nummer++;
 	for (const h of hoerer) {
 		try {
 			h(e);
@@ -56,31 +65,54 @@ export function melden(e: Ereignis = { art: 'aenderung' }) {
 	}
 }
 
+/** So viele Mitteilungen warten höchstens auf einen, der nicht liest. */
+const RUECKSTAU = 100;
+
 /**
  * Ein Strom aus Server-Sent Events. `uebersetzen` macht aus einem Ereignis
- * Name und Nutzlast, `null` lässt es weg. Alle 25 s ein Lebenszeichen, damit
- * Proxys und Safari die Verbindung nicht für tot halten.
+ * Name und Nutzlast, `null` lässt es weg. `anfang` kommt als Erstes, gelesen,
+ * wenn der Strom schon zuhört: Dazwischen geht nichts verloren. Alle 25 s ein
+ * Lebenszeichen, damit Proxys und Safari die Verbindung nicht für tot halten.
  *
  * Er endet mit dem Schlüssel oder der Sitzung, womit er geöffnet wurde
  * (`stroeme_schliessen`). Ob die noch gelten, fragt er gleich nach dem
  * Eintragen noch einmal: Zwischen Einlass und Eintragen könnte der
  * Schlüssel widerrufen worden sein.
+ *
+ * Liest gerade niemand, wartet, was kommt: „Etwas ist anders“ nur einmal, das
+ * jüngste genügt. Wer bis zum übernächsten Lebenszeichen nicht liest oder zu
+ * viele Mitteilungen liegen lässt, wird getrennt. Er verbindet sich neu und lädt
+ * dann ohnehin alles.
  */
-export function ereignisstrom(signal: AbortSignal, { wem, gilt }: Stromzugang, uebersetzen: (e: Ereignis) => { name: string; daten: unknown } | null): Response {
+export function ereignisstrom(
+	signal: AbortSignal,
+	{ wem, gilt }: Stromzugang,
+	uebersetzen: (e: Ereignis) => { name: string; daten: unknown } | null,
+	anfang?: () => { name: string; daten: unknown }
+): Response {
 	let aufraeumen = () => {};
+	let nachreichen = () => {};
 	const strom = new ReadableStream<string>({
 		start(steuerung) {
 			steuerung.enqueue('retry: 5000\n\n');
-			const abmelden = anmelden((e) => {
-				const x = uebersetzen(e);
-				if (x) steuerung.enqueue(`event: ${x.name}\ndata: ${JSON.stringify(x.daten)}\n\n`);
-			});
+			const wartet: { text: string; ersetzbar: boolean }[] = [];
+			let stockt = 0;
+			nachreichen = () => {
+				stockt = 0;
+				while (wartet.length && steuerung.desiredSize! > 0) steuerung.enqueue(wartet.shift()!.text);
+			};
+			const senden = (x: { name: string; daten: unknown } | null | undefined, ersetzbar = false) => {
+				if (!x) return;
+				const i = ersetzbar ? wartet.findIndex((w) => w.ersetzbar) : -1;
+				if (i >= 0) wartet.splice(i, 1);
+				wartet.push({ text: `event: ${x.name}\ndata: ${JSON.stringify(x.daten)}\n\n`, ersetzbar });
+				if (steuerung.desiredSize! > 0) nachreichen();
+				else if (wartet.length > RUECKSTAU) schliessen();
+			};
+			const abmelden = anmelden((e) => senden(uebersetzen(e), e.art === 'aenderung'));
 			const puls = setInterval(() => {
-				try {
-					steuerung.enqueue(lebenszeichen(wem));
-				} catch {
-					clearInterval(puls);
-				}
+				if (steuerung.desiredSize! > 0) steuerung.enqueue(lebenszeichen(wem));
+				else if (++stockt > 1) schliessen();
 			}, 25_000);
 			const schliessen = () => {
 				aufraeumen();
@@ -96,9 +128,11 @@ export function ereignisstrom(signal: AbortSignal, { wem, gilt }: Stromzugang, u
 				stroeme.delete(schliessen);
 				clearInterval(puls);
 			};
+			senden(anfang?.());
 			signal.addEventListener('abort', schliessen);
 			void gilt().then((ja) => ja || schliessen(), schliessen);
 		},
+		pull: () => nachreichen(),
 		cancel: () => aufraeumen()
 	});
 	return new Response(strom.pipeThrough(new TextEncoderStream()), {

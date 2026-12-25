@@ -5,18 +5,20 @@
  * Der Zustand muss frisch sein: „bahnt sich an“ kommt nie bei
  * Alertmanager an, nur die Quelle weiß es. Darum nur zehn Sekunden
  * Zwischenspeicher – genug, damit Liste, Bereich und Detail beim
- * Durchtippen nicht dreimal fragen.
+ * Durchtippen nicht dreimal fragen. Und nur, solange sich nichts getan hat:
+ * Kam seitdem ein Alarm, stünde sonst „Alle 82 Regeln ruhig“ neben der roten 1.
  */
 import { NIE_STUMM_GRUPPEN } from '#lib/bereiche';
 import { regeln_lesen, type Regel, type RegelKurz, type Regelwerk } from '#lib/regeln';
 import { json_abrufen, mit_geduld } from './abruf';
+import { stand } from './live';
 import { laufende, passt, type Stummschaltung } from './stummschaltungen';
 import { bei_wechsel, zugang, type Zugang } from './verbindungen';
 
 export type { Regel } from '#lib/regeln';
 
 const FRISCH_MS = 10_000;
-let speicher: { am: number; werk: Regelwerk } | null = null;
+let speicher: { am: number; nummer: number; werk: Regelwerk } | null = null;
 bei_wechsel(() => (speicher = null));
 
 /** Ohne eigene Verbindung liest Vink die Regeln dort, wo auch die Messwerte liegen. */
@@ -24,14 +26,30 @@ const regeln_zugang = async (): Promise<Zugang | null> => (await zugang('regeln'
 
 export const regeln_verbunden = async () => (await regeln_zugang()) !== null;
 
-/** Regelwerk mit Zustand. Wirft, wenn die Quelle fehlt oder nicht antwortet. */
-export async function regelwerk(hoechstens_alt = FRISCH_MS): Promise<Regelwerk> {
+const alter = () => (speicher ? Date.now() - speicher.am : Infinity);
+/** Zählt die Abrufe. Eine Antwort, die ein späterer überholt hat, gilt nicht mehr. */
+let begonnen = 0;
+let gilt = 0;
+
+async function holen(): Promise<Regelwerk> {
 	const z = await regeln_zugang();
 	if (!z) throw new Error('Keine Quelle für Regeln verbunden.');
-	if (speicher && Date.now() - speicher.am < hoechstens_alt) return speicher.werk;
+	const ich = ++begonnen;
+	const { nummer } = stand();
 	const werk = regeln_lesen(await mit_geduld(z.url, 8000, (ms) => json_abrufen(z, '/api/v1/rules', { ms })));
-	speicher = { am: Date.now(), werk };
+	if (ich < gilt && speicher) return speicher.werk;
+	gilt = ich;
+	speicher = { am: Date.now(), nummer, werk };
 	return werk;
+}
+
+/**
+ * Regelwerk mit Zustand. Wirft, wenn die Quelle fehlt oder nicht antwortet.
+ * `zweifel` (locals): Die Seite war weg und will wissen, was jetzt ist, dann
+ * genügt auch der Stand von eben nicht.
+ */
+export async function regelwerk(zweifel = false): Promise<Regelwerk> {
+	return speicher && !zweifel && speicher.nummer === stand().nummer && alter() < FRISCH_MS ? speicher.werk : holen();
 }
 
 export const LEERES_WERK: Regelwerk = { art: 'prometheus', regeln: [] };
@@ -39,7 +57,8 @@ export const LEERES_WERK: Regelwerk = { art: 'prometheus', regeln: [] };
 /** Dasselbe, aber leer statt Fehler, wo die Regeln nur helfen. */
 export async function regelwerk_wenn_da(hoechstens_alt = 60_000): Promise<Regelwerk> {
 	try {
-		return (await regeln_verbunden()) ? await regelwerk(hoechstens_alt) : LEERES_WERK;
+		if (!(await regeln_verbunden())) return LEERES_WERK;
+		return speicher && alter() < hoechstens_alt ? speicher.werk : await holen();
 	} catch {
 		return speicher?.werk ?? LEERES_WERK;
 	}
@@ -58,15 +77,14 @@ export function regel_labels(r: Pick<Regel, 'name' | 'gruppe' | 'labels'>, art: 
 }
 
 /** Die Abgleicher, die genau diese Regel stumm schalten. */
-export function regel_abgleicher(r: Regel, werk: Regelwerk) {
-	const l = regel_labels(r, werk.art);
-	const doppelt = werk.regeln.some((x) => x !== r && x.name === r.name && x.gruppe === r.gruppe && x.labels.severity !== r.labels.severity);
+export function regel_abgleicher(r: Regel, art: Regelwerk['art']) {
+	const l = regel_labels(r, art);
 	return [
 		{ name: 'alertname', value: l.alertname, isRegex: false },
 		// Gleichnamige Regeln anderer Gruppen bleiben laut, wo sich das unterscheiden lässt.
 		...(l.alertgroup ? [{ name: 'alertgroup', value: l.alertgroup, isRegex: false }] : []),
-		// Dieselbe Regel in zwei Stufen: nur diese Stufe.
-		...(doppelt && l.severity ? [{ name: 'severity', value: l.severity, isRegex: false }] : [])
+		// Dieselbe Regel gibt es oft in zwei Stufen: nur diese Stufe.
+		...(l.severity ? [{ name: 'severity', value: l.severity, isRegex: false }] : [])
 	];
 }
 

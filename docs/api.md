@@ -145,6 +145,11 @@ verbunden, liegen die Stummschaltungen dort.
 `alarm_id` geht `{ "name": "PlatteFastVoll", "minuten": 60 }`, auch wenn
 gerade nichts feuert; das gilt für alle dieser Art. `minuten` 1 bis 43200.
 
+Läuft dieselbe Stummschaltung schon mindestens so lange, ändert sich nichts, und
+`bis` nennt ihr Ende. `409`: Der Alarm mit dieser `alarm_id` ist schon behoben. Bei
+`503` hat Alertmanager nicht geantwortet, vielleicht hat es trotzdem geklappt: `GET`
+sagt, was gilt.
+
 **`DELETE /api/v1/stumm/{id}`** hebt es auf → `{ "id": "7d0c…", "aufgehoben": true }`
 
 ### Wartung
@@ -163,7 +168,7 @@ Server-Sent Events, alle 25 Sekunden ein Kommentar `: herzschlag`.
 
 | Ereignis | Nutzlast | Wann |
 |---|---|---|
-| `alarme` | `{}` | An Alarmen oder Stummschaltungen ist etwas anders: beides neu laden |
+| `alarme` | `{}` | An Alarmen oder Stummschaltungen ist etwas anders: beides neu laden. Kommt auch mehrmals kurz nacheinander, etwa vor und nach einer Mitteilung |
 | `mitteilung` | siehe unten | Vink meldet sich, genau mit dem, was aufs Handy geht |
 
 ```json
@@ -177,7 +182,8 @@ Server-Sent Events, alle 25 Sekunden ein Kommentar `: herzschlag`.
 
 `art` ist `alarm` oder `entwarnung`. Stummgeschaltetes kommt hier nicht vor.
 Nach dem Verbinden einmal alles laden: Verpasstes wird nicht nachgereicht.
-Wird der Schlüssel widerrufen, endet die Verbindung.
+Wird der Schlüssel widerrufen, endet die Verbindung. Ebenso, wenn ein Programm
+sie offen hält, aber nicht liest: nach 100 Mitteilungen oder gut einer Minute.
 
 ## `GET /api/v1/info`: wer antwortet
 

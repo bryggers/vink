@@ -17,6 +17,7 @@ import { alarm, meldung, stummschaltung, type Alarm } from './db/schema';
 import { melden } from './live';
 import { laufende_oder_gemerkte, stumm_durch, type Stummschaltung } from './stummschaltungen';
 import { speicherbar, texte, type AmAlarm } from './text';
+import { bei_wechsel } from './verbindungen';
 
 /** Absender von allem, was über Alertmanager kommt. */
 export const ALERTMANAGER = 'alertmanager';
@@ -129,9 +130,22 @@ export async function als_gemeldet(ids: number[], zaehlt = 1) {
 /** So lange nach seinem Start weiß Alertmanager womöglich noch nicht alles: Er merkt sich keine Alarme, die Quellen schicken sie ihm nach und nach wieder. */
 const ANLAUF_MS = 10 * 60_000;
 
-let letzter_abgleich: { am: Date; ok: boolean; fehler?: string } | null = null;
+let letzter_abgleich: { am: Date; ok: boolean; /** Von wann stammt, was Vink weiß? `null`: Es hat noch nie geklappt. */ stand: Date | null; fehler?: string } | null = null;
 /** Letzter Abgleich mit Alertmanager; `null`, wenn keiner verbunden ist oder noch keiner lief. */
 export const abgleich_stand = () => letzter_abgleich;
+/** Weiß Vink, was gerade feuert? Mit Alertmanager erst, wenn der geantwortet hat. Gleich nach einem Neustart steht in der Datenbank nur, was vorher war. */
+export const zahl_gilt = async () => !(await am_verbunden()) || letzter_abgleich?.ok === true;
+
+/** Abgleiche laufen auch nebeneinander, jede Aktion stößt einen an. `begonnen` zählt sie, `ausgewertet` ist der jüngste, der etwas ergab. */
+let begonnen = 0;
+let ausgewertet = 0;
+let auswertung: Promise<unknown> = Promise.resolve();
+// Ein anderer Alertmanager: Was über den vorigen noch unterwegs ist, gilt nicht mehr.
+bei_wechsel((d) => {
+	if (d && d !== 'alertmanager') return;
+	letzter_abgleich = null;
+	ausgewertet = ++begonnen;
+});
 
 /**
  * Gleicht mit Alertmanager ab: Was dort aktiv ist, feuert hier; was von
@@ -144,15 +158,35 @@ export const abgleich_stand = () => letzter_abgleich;
  * Moment, in dem Vink fragte: Was sich danach über den Webhook gemeldet hat,
  * bleibt, wie es ist. Und kurz nach einem Neustart von Alertmanager heißt
  * „fehlt“ noch nichts.
+ *
+ * Überholt ihn ein späterer Abgleich, zählt dieser hier nicht mehr, auch wenn
+ * der spätere nur ergab, dass niemand antwortet: Eine leere Liste von davor
+ * hieße sonst „Alles ruhig“.
  */
 export async function abgleichen(): Promise<{ aktiv: number; behoben: number }> {
 	if (!(await am_verbunden())) {
 		letzter_abgleich = null;
 		return { aktiv: 0, behoben: 0 };
 	}
+	const ich = ++begonnen;
 	const gefragt = new Date();
+	const liste = await aktive_alarme().catch((f: unknown) => (f instanceof Error ? f : new Error(String(f))));
+	// Eintragen immer nur einer, sonst schöbe sich ein älterer dazwischen.
+	const dran = auswertung.then(() => (ich < ausgewertet ? { aktiv: -1, behoben: 0 } : ((ausgewertet = ich), auswerten(gefragt, liste))));
+	auswertung = dran.catch(() => undefined);
+	return dran;
+}
+
+async function auswerten(gefragt: Date, antwort: Awaited<ReturnType<typeof aktive_alarme>> | Error): Promise<{ aktiv: number; behoben: number }> {
+	/** Antwortet er zum ersten Mal, schweigt er jetzt oder spricht er wieder, sollen offene Seiten das erfahren: „Alles ruhig“ gilt nur, solange er antwortet. */
+	const fertig = (stand: NonNullable<typeof letzter_abgleich>, geaendert = false) => {
+		const anders = letzter_abgleich?.ok !== stand.ok;
+		letzter_abgleich = stand;
+		if (geaendert || anders) melden();
+	};
 	try {
-		const liste = (await aktive_alarme()).filter((a) => !ignoriert(a.labels.alertname));
+		if (antwort instanceof Error) throw antwort;
+		const liste = antwort.filter((a) => !ignoriert(a.labels.alertname));
 		const von_dort = and(eq(alarm.zustand, 'feuert'), eq(alarm.absender, ALERTMANAGER));
 		const vorher = new Map(
 			(await db.select({ id: alarm.id, unterdrueckt: alarm.unterdrueckt }).from(alarm).where(von_dort)).map((z) => [z.id, z.unterdrueckt])
@@ -168,7 +202,9 @@ export async function abgleichen(): Promise<{ aktiv: number; behoben: number }> 
 
 		// Was hier noch feuert, dort aber fehlt, ist vorbei.
 		const fehlt = [...vorher.keys()].filter((id) => !gesehen.has(id));
-		const anlauf = fehlt.length > 0 && Math.abs(gefragt.getTime() - ((await am_gestartet())?.getTime() ?? 0)) < ANLAUF_MS;
+		// Sagt er nicht, seit wann er läuft, vielleicht erst seit eben.
+		const seit = fehlt.length > 0 ? await am_gestartet() : null;
+		const anlauf = !seit || Math.abs(gefragt.getTime() - seit.getTime()) < ANLAUF_MS;
 		const vorbei = fehlt.length && !anlauf
 			? await db
 					.update(alarm)
@@ -177,12 +213,11 @@ export async function abgleichen(): Promise<{ aktiv: number; behoben: number }> 
 					.returning({ id: alarm.id })
 			: [];
 
-		letzter_abgleich = { am: new Date(), ok: true };
-		if (geaendert || vorbei.length > 0) melden();
+		fertig({ am: new Date(), ok: true, stand: gefragt }, geaendert || vorbei.length > 0);
 		return { aktiv: liste.length, behoben: vorbei.length };
 	} catch (fehler) {
 		const text = fehler instanceof Error ? fehler.message : String(fehler);
-		letzter_abgleich = { am: new Date(), ok: false, fehler: text };
+		fertig({ am: new Date(), ok: false, stand: letzter_abgleich?.stand ?? null, fehler: text });
 		console.error('[abgleich] Alertmanager nicht erreichbar:', text);
 		return { aktiv: -1, behoben: 0 };
 	}

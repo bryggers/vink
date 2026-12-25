@@ -7,15 +7,17 @@
 	 *
 	 * Der Ausdruck steht als Code da und lässt sich per Tipp kopieren.
 	 */
-	import { invalidate } from '$app/navigation';
+	import { tick } from 'svelte';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
-	import { live } from '#lib/live.svelte';
+	import { gewissheit } from '#lib/live.svelte';
+	import { nachladen, nachsehen } from '#lib/nachladen';
+	import { nur_fuer } from '#lib/nur_fuer.svelte';
+	import { alle, laufende_zeit } from '#lib/uhr.svelte';
 	import { nach_safari } from '#lib/nach_safari';
-	import { tick } from '#lib/haptik';
 	import { SCHWERE, schwere } from '#lib/schwere';
 	import { bereich_pfad, ohne_vorlagen, regel_pfad, wartezeit_text } from '#lib/regeln';
 	import { wert_text } from '#lib/ausdruck';
@@ -24,24 +26,25 @@
 	import { aktion } from '#lib/aktion';
 	import { einmal } from '#lib/einmal';
 	import { DAUERN } from '#lib/stumm';
-	import { eingabe_einheit, eingabe_wert, type Ergebnis, type Probe } from '#lib/schwelle';
+	import { eingabe_einheit, eingabe_lesen, eingabe_wert, type Ergebnis, type Probe } from '#lib/schwelle';
 
 	let { data } = $props();
 	const r = $derived(data.regel);
 	const hier = $derived(regel_pfad(r));
 
-	let jetzt = $state(Date.now());
-	$effect(() => {
-		jetzt = new Date(data.jetzt).getTime();
-		const t = setInterval(() => {
-			jetzt = Date.now();
-			if (document.visibilityState === 'visible' && live.steht) void invalidate('app:regeln', true);
-		}, 30_000);
-		return () => clearInterval(t);
-	});
+	const uhr = laufende_zeit(() => data.jetzt);
+	const jetzt = $derived(uhr.ms);
+	alle(30_000, nachsehen);
 
+	/** „Ruhig“ gilt nur, solange die Quelle antwortet. Was feuert oder sich anbahnt, bleibt stehen. */
+	const gewiss = $derived(r.fehler || r.zustand !== 'ruhig' ? 'sicher' : gewissheit(data.frische));
 	const art = $derived(
-		r.fehler ? 'Gestört' : r.zustand === 'feuert' ? SCHWERE[schwere(r.schwere)].wort : r.zustand === 'bahnt' ? 'Bahnt sich an' : 'Ruhig'
+		r.fehler ? 'Gestört'
+		: r.zustand === 'feuert' ? SCHWERE[schwere(r.schwere)].wort
+		: r.zustand === 'bahnt' ? 'Bahnt sich an'
+		: gewiss === 'sicher' ? 'Ruhig'
+		: gewiss === 'prueft' ? 'Prüfe Regel …'
+		: 'Stand unbekannt'
 	);
 	const ZEICHEN: Record<string, string> = { '>': '>', '<': '<', '>=': '≥', '<=': '≤', '==': '=', '!=': '≠' };
 	const schwelle = $derived(
@@ -50,25 +53,32 @@
 	const labels = $derived(Object.entries(r.labels));
 
 	/* Stummschalten der ganzen Regel, mit Rückgängig wie auf Stumm. */
-	let wahl_offen = $state(false);
+	// Nicht die Adresse: Unter derselben steht eine andere Regel, wenn jemand in der Quelle eine Zeile verschiebt.
+	const diese = $derived([r.gruppe, r.name, r.schwere].join('/'));
+	const wahl = nur_fuer(() => diese);
 	let sendet = $state(false);
 	const eigene = $derived(data.stumm?.some((s) => s.art === 'Diese Regel') ?? false);
 
 	async function stummschalten(dauer_wert: string) {
-		if (sendet) return;
+		if (sendet || !wahl.offen) return;
 		sendet = true;
-		const r_ = await aktion<{ id: string; bis: string }>(`${hier}?/stummschalten`, { dauer: dauer_wert });
+		// „Rückgängig“ tippt man vielleicht erst auf einer anderen Seite. Es gehört trotzdem zu dieser Regel.
+		const [ziel, titel, fuer] = [hier, r.titel, diese];
+		const r_ = await aktion<{ id: string | null; bis: string }>(`${ziel}?/stummschalten`, { dauer: dauer_wert, schwere: r.schwere });
 		sendet = false;
-		wahl_offen = false;
+		wahl.fertig(fuer);
 		if (!r_.ok) return hinweis_zeigen({ text: r_.fehler });
-		await invalidate('app:alarme');
+		await nachladen();
+		const { id, bis } = r_.daten;
 		hinweis_zeigen({
-			text: `„${r.titel}“ stumm bis ${zeitpunkt(r_.daten.bis, new Date())}`,
-			rueckgaengig: async () => {
-				const z = await aktion(`${hier}?/aufheben`, { id: r_.daten.id });
-				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-				await invalidate('app:alarme');
-			}
+			text: `„${titel}“ stumm bis ${zeitpunkt(bis, new Date())}`,
+			rueckgaengig: id
+				? async () => {
+						const z = await aktion(`${ziel}?/aufheben`, { id, bis });
+						if (!z.ok) return hinweis_zeigen({ text: z.fehler });
+						await nachladen();
+					}
+				: undefined
 		});
 	}
 
@@ -76,15 +86,16 @@
 	const aufheben = (s: { id: string; bis: string; art: string }) => je_schaltung(s.id, () => laut_machen(s));
 
 	async function laut_machen(s: { id: string; bis: string; art: string }) {
-		const z = await aktion(`${hier}?/aufheben`, { id: s.id });
+		const [ziel, titel] = [hier, r.titel];
+		const z = await aktion(`${ziel}?/aufheben`, { id: s.id });
 		if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-		await invalidate('app:alarme');
+		await nachladen();
 		hinweis_zeigen({
-			text: s.art.startsWith('Wartung') ? `${s.art} aufgehoben` : `„${r.titel}“ meldet sich wieder`,
+			text: s.art.startsWith('Wartung') ? `${s.art} aufgehoben` : `„${titel}“ meldet sich wieder`,
 			rueckgaengig: async () => {
-				const w = await aktion(`${hier}?/wiederherstellen`, { id: s.id, bis: s.bis });
+				const w = await aktion(`${ziel}?/wiederherstellen`, { id: s.id, bis: s.bis });
 				if (!w.ok) return hinweis_zeigen({ text: w.fehler });
-				await invalidate('app:alarme');
+				await nachladen();
 			}
 		});
 	}
@@ -93,6 +104,7 @@
 	const eingabe_e = $derived(r.schwelle !== null ? eingabe_einheit(r.art, r.schwelle, r.einheit) : null);
 	let eingabe = $state('');
 	let probe = $state<Probe | null>(null);
+	let ergebnis: HTMLElement | undefined = $state();
 	let probe_fehler = $state<string | null>(null);
 	let rechnet = $state(false);
 	// Nur bei einer anderen Regel zurücksetzen, nicht beim Nachladen alle 30 s.
@@ -109,24 +121,34 @@
 	async function ausprobieren(e: SubmitEvent) {
 		e.preventDefault();
 		if (!eingabe_e || rechnet) return;
-		const zahl = Number(eingabe.replace(',', '.').trim());
-		if (!eingabe.trim() || !Number.isFinite(zahl)) {
+		const zahl = eingabe_lesen(eingabe);
+		if (zahl === null) {
 			probe_fehler = 'Bitte eine Zahl eingeben.';
 			return;
 		}
+		// Das Ergebnis kommt darunter, hinter der Tastatur sah es niemand.
+		(document.activeElement as HTMLElement | null)?.blur();
 		rechnet = true;
 		probe_fehler = null;
+		// Steht inzwischen eine andere Regel da, gehört die Antwort nicht zu ihr.
+		const gerechnet_fuer = fuer;
 		try {
 			const antwort = await fetch(`${hier}/probe?schwelle=${encodeURIComponent(String(zahl * eingabe_e.faktor))}`);
 			const j = await antwort.json();
+			if (fuer !== gerechnet_fuer) return;
 			if (!antwort.ok) {
 				probe = null;
 				probe_fehler = j.fehler ?? 'Das ging nicht.';
-			} else probe = j as Probe;
+			} else {
+				probe = j as Probe;
+				await tick();
+				ergebnis?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+			}
 		} catch {
-			probe_fehler = 'Keine Verbindung zu Vink.';
+			if (fuer === gerechnet_fuer) probe_fehler = 'Keine Verbindung zu Vink.';
+		} finally {
+			rechnet = false;
 		}
-		rechnet = false;
 	}
 
 	const mit = (wert: number) => (r.vergleich ? `${ZEICHEN[r.vergleich] ?? r.vergleich} ${wert_text(wert, r.art, r.einheit)}` : '');
@@ -144,7 +166,6 @@
 	});
 
 	async function kopieren(wert: string, was: string) {
-		tick();
 		try {
 			await navigator.clipboard.writeText(wert);
 			hinweis_zeigen({ text: `${was} kopiert` });
@@ -165,7 +186,7 @@
 		{:else if r.zustand === 'bahnt'}
 			<span class="gross bahnt" role="img" aria-label="Bahnt sich an"><Symbol name="sanduhr" groesse="2.4em" /></span>
 		{:else}
-			<span class="gross ruhig" role="img" aria-label="Ruhig"><Symbol name="regeln" gefuellt groesse="2.6em" /></span>
+			<span class="gross ruhig" role="img" aria-label={art}><Symbol name="regeln" gefuellt={gewiss === 'sicher'} groesse="2.6em" /></span>
 		{/if}
 		<div>
 			<p class="art">{art}{#if data.stumm?.length}{' · stumm'}{/if}</p>
@@ -253,7 +274,7 @@
 					{/each}
 					{#if data.stummbar && !eigene}
 						<li>
-							<button class="zeile knopf links" type="button" onclick={() => (wahl_offen = true)}>
+							<button class="zeile knopf links" type="button" onclick={() => (wahl.offen = true)}>
 								<Symbol name="stumm" groesse="1.2em" /> Regel stummschalten …
 							</button>
 						</li>
@@ -334,7 +355,7 @@
 				<p class="fuss fehler" role="alert">{probe_fehler}</p>
 			{/if}
 			{#if probe}
-				<ul class="liste ergebnis" aria-live="polite">
+				<ul class="liste ergebnis" aria-live="polite" bind:this={ergebnis}>
 					<li>
 						<div class="zeile">
 							<div class="inhalt">
@@ -444,10 +465,10 @@
 </Seite>
 
 <Aktionsblatt
-	offen={wahl_offen}
+	offen={wahl.offen}
 	nachricht="„{r.titel}“ stumm. Wie lange?"
 	aktionen={DAUERN.map((d) => ({ text: d.text, tun: () => void stummschalten(d.wert) }))}
-	onabbrechen={() => (wahl_offen = false)}
+	onabbrechen={() => (wahl.offen = false)}
 />
 
 <style>
@@ -478,6 +499,15 @@
 		overflow-wrap: anywhere;
 	}
 
+	/* Bei großer Schrift nähme das Zeichen davor dem Titel den Platz. */
+	.kopf > :global(:first-child) {
+		font-size: min(1em, 24px);
+	}
+
+	.kopf > div {
+		min-width: 0;
+	}
+
 	/* Fehler der Quelle und Dateinamen sind oft ein einziges langes Wort. */
 	.band p,
 	.fuss {
@@ -506,7 +536,8 @@
 
 	.zustand {
 		flex: none;
-		width: 24px;
+		width: max(24px, 1.41em);
+		font-size: min(1em, 37px);
 		display: grid;
 		place-items: center;
 		align-self: flex-start;
@@ -638,5 +669,16 @@
 		font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 		font-size: var(--unterzeile);
 		color: var(--text-zweit);
+	}
+
+	/* Treffbar 44 px hoch, zu sehen ist nur die Zeile. */
+	.verweis {
+		position: relative;
+	}
+
+	.verweis::after {
+		content: '';
+		position: absolute;
+		inset: -12px -8px;
 	}
 </style>

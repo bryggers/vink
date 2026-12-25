@@ -11,24 +11,23 @@
 	 *
 	 * Mit Suche: über alle Regeln, dann eine flache Liste statt Bereichen.
 	 */
-	import { invalidate } from '$app/navigation';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
 	import RegelZeile from '#lib/components/RegelZeile.svelte';
-	import { live } from '#lib/live.svelte';
+	import Ungewiss from '#lib/components/Ungewiss.svelte';
+	import { suchfeld } from '#lib/eingabe';
+	import { gewissheit } from '#lib/live.svelte';
+	import { nachsehen } from '#lib/nachladen';
+	import { alle } from '#lib/uhr.svelte';
 	import { bereich_pfad, regel_pfad, regel_schluessel, suchen, zusammenfassung } from '#lib/regeln';
 
 	let { data } = $props();
 	let suche = $state('');
 
-	$effect(() => {
-		const t = setInterval(() => {
-			if (document.visibilityState === 'visible' && live.steht) void invalidate('app:regeln', true);
-		}, 30_000);
-		return () => clearInterval(t);
-	});
+	alle(30_000, nachsehen);
+	const gewiss = $derived(gewissheit(data.frische));
 
 	const treffer = $derived(suchen(data.regeln, suche));
 	const auffaellig = $derived(data.regeln.filter((r) => r.zustand === 'bahnt' || r.fehler));
@@ -55,7 +54,12 @@
 			</p>
 		</div>
 	{:else}
-		<p class="zusammenfassung" role="status">{zusammenfassung(data.regeln)}</p>
+		{#if gewiss === 'sicher'}
+			<p class="zusammenfassung" role="status">{zusammenfassung(data.regeln)}</p>
+		{:else}
+			<!-- „Alle 82 Regeln ruhig“ gilt nicht mehr, wenn niemand nachgefragt hat. -->
+			<div class="zusammenfassung"><Ungewiss {gewiss} was="Regeln" /></div>
+		{/if}
 
 		<search class="suchfeld">
 			<Symbol name="suche" groesse="1.05em" />
@@ -67,8 +71,9 @@
 				autocomplete="off"
 				autocorrect="off"
 				spellcheck="false"
+				autocapitalize="none"
 				enterkeyhint="search"
-				onkeydown={(e) => e.key === 'Escape' && (suche = '')}
+				use:suchfeld={() => (suche = '')}
 			/>
 			{#if suche}
 				<button type="button" class="leeren" aria-label="Suche leeren" onclick={() => (suche = '')}>
@@ -187,6 +192,13 @@
 
 	.marke.kritisch {
 		background: var(--schwere-kritisch-leise);
+	}
+
+	/* Steht sie unter dem Namen, dann links. */
+	@container style(--ab-ax1: 1px) {
+		.zeile > .marke {
+			margin: 0 auto 0 0;
+		}
 	}
 
 	.marke.bahnt {

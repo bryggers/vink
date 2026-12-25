@@ -4,7 +4,8 @@
 	 * 768 px. Gebaut auf `<dialog>`, damit Fokus, Esc und VoiceOver ohne
 	 * eigenes Zutun stimmen. Ein Tipp neben das Blatt schließt es.
 	 */
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
+	import { Auftritt, schliessbar } from '#lib/dialog';
 
 	let {
 		offen = $bindable(false),
@@ -13,45 +14,79 @@
 	}: { offen?: boolean; titel: string; children: Snippet } = $props();
 
 	let dialog: HTMLDialogElement | undefined = $state();
+	let grund: HTMLDivElement | undefined = $state();
+	let blatt: HTMLDivElement | undefined = $state();
+
+	let a: Auftritt | undefined;
+	const auftritt = () => (a ??= new Auftritt(dialog!, blatt!, grund!));
 
 	$effect(() => {
-		if (!dialog) return;
-		if (offen && !dialog.open) dialog.showModal();
-		if (!offen && dialog.open) dialog.close();
+		if (!dialog || !blatt || !grund) return;
+		if (offen) untrack(() => auftritt().herein());
+		else if (dialog.open) untrack(() => void auftritt().hinaus());
 	});
+
+	const zu = () => (offen = false);
 </script>
 
 <dialog
 	bind:this={dialog}
+	use:schliessbar={zu}
 	aria-label={titel}
-	onclose={() => (offen = false)}
-	onclick={(e) => {
-		if (e.target === dialog) offen = false;
+	onclose={() => {
+		if (dialog?.open) return;
+		auftritt().aufraeumen();
+		zu();
 	}}
 >
-	<div class="blatt">
+	<div class="grund" bind:this={grund} aria-hidden="true"></div>
+	<div class="blatt" bind:this={blatt}>
 		<p class="titel">{titel}</p>
 		{@render children()}
-		<button type="button" class="abbrechen" onclick={() => (offen = false)}>Abbrechen</button>
+		<button type="button" class="abbrechen" onclick={zu}>Abbrechen</button>
 	</div>
 </dialog>
 
 <style>
 	dialog {
-		border: 0;
+		position: fixed;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		max-width: none;
+		max-height: none;
+		margin: 0;
 		padding: 0;
-		margin: auto auto 0;
-		width: min(100vw, 520px);
-		max-width: 100vw;
+		border: 0;
 		background: transparent;
 		color: var(--text);
+		overflow: hidden;
+		/* Mit `hidden` rollte Safari den Dialog, um den Knopf mit dem Fokus zu zeigen, während das Blatt noch draußen ist: Alles führe zu hoch herein. */
+		overflow: clip;
+		/* Neben dem Blatt scrollt nichts, auch nicht die Seite dahinter. */
+		touch-action: pinch-zoom;
 	}
 
+	/* Der Grund ist ein eigenes Element: Er kommt und geht mit dem Blatt (lib/dialog.ts). */
 	dialog::backdrop {
+		background: transparent;
+	}
+
+	.grund {
+		position: absolute;
+		inset: 0;
 		background: rgb(0 0 0 / 0.35);
+		pointer-events: none;
 	}
 
 	.blatt {
+		position: absolute;
+		inset: auto 0 0;
+		width: min(100vw, 520px);
+		max-height: 100%;
+		margin: 0 auto;
+		overflow-y: auto;
+		touch-action: pan-y pinch-zoom;
 		display: flex;
 		flex-direction: column;
 		gap: var(--raum-2);
@@ -80,20 +115,10 @@
 	}
 
 	@media (min-width: 768px) and (min-height: 500px) {
-		dialog {
-			margin: auto;
-		}
-	}
-
-	@media (prefers-reduced-motion: no-preference) {
-		dialog[open] .blatt {
-			animation: hoch 0.22s ease-out;
-		}
-		@keyframes hoch {
-			from {
-				transform: translateY(24px);
-				opacity: 0;
-			}
+		.blatt {
+			top: 50%;
+			bottom: auto;
+			transform: translateY(-50%);
 		}
 	}
 </style>

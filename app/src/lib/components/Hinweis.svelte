@@ -1,16 +1,19 @@
 <script lang="ts">
 	/** Der Hinweis aus lib/hinweis.svelte.ts, am iPhone über der Tab-Kapsel. */
 	import { fly } from 'svelte/transition';
-	import { hinweis, hinweis_weg } from '#lib/hinweis.svelte';
+	import { hinweis, hinweis_weg, type Hinweis } from '#lib/hinweis.svelte';
 
 	const ruhig =
 		typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 	const tun = $derived(hinweis.aktuell?.rueckgaengig ?? hinweis.aktuell?.ansehen);
-	async function druecken() {
-		const t = tun;
-		hinweis_weg();
-		await t?.();
+	/** Der Hinweis, auf den der Finger kam. Löst ihn bis zum Loslassen ein neuer ab, gilt der Tipp trotzdem ihm: Sonst nähme er etwas anderes zurück. */
+	let gemeint: Hinweis | null = null;
+	async function druecken(e: MouseEvent) {
+		// Tastatur und VoiceOver drücken ohne Finger (`detail` 0).
+		const h = (e.detail && gemeint) || hinweis.aktuell;
+		if (h === hinweis.aktuell) hinweis_weg();
+		await (h?.rueckgaengig ?? h?.ansehen)?.();
 	}
 
 	/*
@@ -34,7 +37,7 @@
 		>
 			<span>{hinweis.aktuell.text}</span>
 			{#if tun}
-				<button type="button" onclick={druecken}>{hinweis.aktuell.rueckgaengig ? 'Rückgängig' : 'Ansehen'}</button>
+				<button type="button" onpointerdown={() => (gemeint = hinweis.aktuell)} onclick={druecken}>{hinweis.aktuell.rueckgaengig ? 'Rückgängig' : 'Ansehen'}</button>
 			{/if}
 		</div>
 	{/if}
@@ -88,6 +91,29 @@
 		flex: 1;
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+
+	/* Die Schrift bleibt bei 28 px stehen, der Hinweis soll nicht die halbe Seite verdecken. */
+	.hinweis {
+		flex-wrap: wrap;
+		row-gap: 0;
+		font-size: min(var(--unterzeile), 28px);
+	}
+
+	.hinweis span {
+		flex-basis: min-content;
+		overflow-wrap: break-word;
+	}
+
+	.hinweis button {
+		margin-left: auto;
+	}
+
+	/* Bei großer Schrift rückt der Knopf unter den Text, statt ihn in eine schmale Spalte zu drücken. */
+	@container style(--ab-ax1: 1px) {
+		.hinweis:has(button) span {
+			min-width: min(10em, 100%);
+		}
 	}
 
 	button {

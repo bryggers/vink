@@ -20,12 +20,12 @@
 	let bild_fehler = $state<string | null>(null);
 	let sendet = $state(false);
 
-	async function bild_senden(methode: 'POST' | 'DELETE', koerper?: Blob) {
-		if (!ich) return;
+	async function bild_senden(methode: 'POST' | 'DELETE', koerper?: Blob, wer = ich?.id) {
+		if (!wer) return;
 		laedt = true;
 		bild_fehler = null;
 		try {
-			const antwort = await fetch(`/benutzerbild/${ich.id}`, { method: methode, headers: koerper ? { 'content-type': 'image/jpeg' } : {}, body: koerper });
+			const antwort = await fetch(`/benutzerbild/${wer}`, { method: methode, headers: koerper ? { 'content-type': 'image/jpeg' } : {}, body: koerper });
 			if (!antwort.ok) throw new Error();
 			await invalidateAll();
 		} catch {
@@ -38,6 +38,7 @@
 
 	async function gewaehlt() {
 		const f = datei?.files?.[0];
+		const wer = ich?.id;
 		if (!f) return;
 		let klein: Blob;
 		try {
@@ -46,7 +47,7 @@
 			bild_fehler = 'Dieses Bild kann Vink nicht lesen.';
 			return;
 		}
-		await bild_senden('POST', klein);
+		await bild_senden('POST', klein, wer);
 	}
 
 	const fertig = $derived(form && 'beendet' in form ? (form.beendet ?? 0) : null);
@@ -79,7 +80,7 @@
 			<h2>Passwort</h2>
 			<form
 				method="POST"
-				action="?/passwort"
+				action="/einstellungen/profil?/passwort"
 				use:enhance={({ formElement }) => {
 					sendet = true;
 					return async ({ result, update }) => {
@@ -140,6 +141,17 @@
 		min-height: 36px;
 		padding: 0;
 		cursor: pointer;
+	}
+
+	/* Treffbar 44 px hoch. */
+	.text-knopf {
+		position: relative;
+	}
+
+	.text-knopf::after {
+		content: '';
+		position: absolute;
+		inset: -4px 0;
 	}
 
 	.text-knopf:disabled {

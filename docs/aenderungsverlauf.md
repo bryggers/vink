@@ -2,6 +2,67 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.9 (2026-12-25)
+
+**Keine falsche Entwarnung mehr.** „Alles ruhig“ stand manchmal noch da, obwohl Vink schon einen Alarm kannte oder gerade gar nichts wissen konnte:
+
+- nach dem Aufwachen, bis die erste Antwort kam. Jetzt steht dort sofort „Prüfe Alarme …“, und kommt keine Antwort, nach fünf Sekunden „Stand unbekannt“ mit „Erneut versuchen“,
+- nach einem abgebrochenen Tipp auf „Aktiv“ oder auf „‹ Aktiv“: Der nächste Tipp zeigte den Stand von damals,
+- wenn der Alarm kam, während „Aktiv“ gerade lud,
+- solange der Push-Dienst nicht antwortete: Offene Seiten erfuhren den Alarm erst danach,
+- wenn das Netz fehlte, während Vink offen war. Es stand nur das Band „Keine Live-Verbindung“ dabei,
+- solange Alertmanager nicht antwortete, und gleich nach einem Neustart von Vink, bis er zum ersten Mal geantwortet hatte. Das Band darüber nannte außerdem die Zeit des letzten Versuchs statt des letzten Abgleichs, der gelang,
+- solange nur die Live-Verbindung fehlte. Jetzt fragt die Seite dann alle fünf Sekunden selbst nach,
+- unter Regeln: „Alle … Regeln ruhig“ neben einem Alarm, der eben kam.
+
+**Ein Tipp trifft immer das, wofür er gedacht war.** War „Wie lange stumm?“ offen und eine Mitteilung führte zu einem anderen Alarm, blieb das Blatt stehen, und „1 Stunde“ galt dem neuen, mit „Alle dieser Art“ sogar für seine ganze Art. Jetzt schließt es sich. Auch wenn ein Tipp lange unterwegs ist, trifft er nichts anderes mehr:
+
+- Ist der Alarm inzwischen behoben und brennt es neu, bleibt der neue laut.
+- Heißen zwei Regeln gleich und ihre Reihenfolge ändert sich, gilt „Regel stummschalten“ weiter der, die dasteht.
+- „+1 Std.“ nennt das neue Ende. Kommt es zweimal an, bleibt es bei einer Stunde, und was jemand gerade aufgehoben hat, wird davon nicht wieder stumm.
+
+Dazu:
+
+- Nach dem Aufwachen ist ein neuer Alarm nach einer statt nach zwei Anfragen da. Scheitert das Nachladen, bleibt die Seite mit den bekannten Alarmen stehen, auch beim Herunterziehen: Bisher war sie ohne Netz danach ganz weg.
+- „Eine Stunde stumm“ zeigt an der Zeile, dass es arbeitet. Geht die Antwort verloren, heißt es, dass es unklar ist, und nicht mehr „noch laut“ oder „nicht angenommen“. Ob der Alarm stumm ist, zeigt die Zeile. Das gilt auch, wenn es zwischen Vink und Alertmanager hakt.
+- Schalten zwei denselben Alarm zugleich stumm, gibt es eine Stummschaltung statt zwei. „Rückgängig“ steht nur bei dem, der sie gesetzt hat, und nimmt sie nur zurück, solange niemand etwas daran geändert hat.
+- Feuert nur Stummgeschaltetes, heißt es unter „Alles ruhig“ nicht mehr „Kein Alarm feuert“.
+- Fällt die Quelle der Regeln aus, während eine Regel offen ist, bleibt sie stehen, statt der Fehlerseite zu weichen.
+- Die Zahl am App-Symbol ändert sich nur noch, wenn sie belegt ist.
+- Sagt Alertmanager nach einem Neustart nicht, seit wann er läuft, meldet Vink nichts mehr als behoben, nur weil es in seiner noch leeren Liste fehlt.
+- Nach einer eigenen Aktion lädt die Seite einmal statt zweimal, und ein aufgesetzter Finger lädt in „Aktiv“ keinen Alarm mehr vor.
+- Am Alarm springt nichts mehr, wenn Kurve oder Pleje-Karte nachkommen, und nach „Zurück“ steht die Seite wieder dort, wo man war.
+- „Aufheben“ und „Stummschalten“ gelten immer dem Alarm, der dasteht, auch wenn es gerade schon zurück zur Liste geht. Kommt die Antwort erst dort an, holt sie einen nicht mehr zurück.
+- Dasselbe gilt für „Rückgängig“ nach dem Stummschalten einer Regel.
+- Im Hintergrund ruhen Uhren und Ereigniskanal nach fünf Sekunden.
+- Programme an `/api/v1/ereignisse` bekommen zu einem neuen Alarm `alarme` jetzt zweimal: bevor die Mitteilung hinausgeht und danach. Wer die Verbindung hält, aber nicht liest, wird getrennt.
+
+**Ohne Netz bleibt Vink stehen.** Tippte man unterwegs auf einen anderen Bereich, wich bisher die ganze App einer leeren Seite „Keine Verbindung“, ohne Leiste und ohne Weg zurück.
+
+- Jetzt steht da, was dort zuletzt stand, mit der Uhrzeit dazu. Entwarnen kann eine solche Seite nicht. War man dort noch nicht, bleibt Vink, wo es ist, und sagt warum.
+- Eben aufgewacht ist das Netz oft ein, zwei Sekunden später da. So lange versucht es Vink, und der Tipp gilt.
+- Auch was man beim Start antippt, bevor die App ganz da ist, geht nicht mehr verloren.
+
+**Bedient sich am iPhone wie eine App von iOS.** Am Aussehen ändert sich nichts.
+
+- Blätter, Zeilen und das Herunterziehen folgen dem Finger, federn und lassen sich mitten in der Bewegung wieder greifen. Ein kurzer Schnipp schließt ein Blatt, auch aus seinem Inhalt heraus.
+- Im Menü nach langem Druck darf der Finger liegen bleiben, auf einen Eintrag gleiten und dort loslassen.
+- Zurückwischen bei offenem Blatt schließt nur das Blatt. Bisher war die Seite darunter mit weg.
+- Die Leiste unten bleibt beim Seitenwechsel stehen, und „‹ …“ schiebt immer zurück. Ein Tipp darauf gilt auch mitten in der Bewegung, zwei schnelle gehen nicht mehr zwei Seiten zurück.
+- Das Profilbild steht wieder über den Einstellungen und schließt sie. Es war hinter dem Blatt verschwunden, und zum Schließen war nichts mehr da.
+- Felder verschwinden nicht mehr hinter der Tastatur. Die Eingabetaste führt am iPhone und iPad ins nächste Feld und sichert erst im letzten.
+- Lehnt Vink etwas ab, rückt die Meldung ins Bild. In langen Blättern stand sie oft außerhalb, und „Sichern“ wirkte tot.
+- „Schwelle ausprobieren“ versteht „80 %“ und „1.234,5“, und das Ergebnis steht nicht mehr hinter der Tastatur.
+- Unter Kontextmenü und Auswahl rollt die Seite nicht mehr mit.
+- Nach einem Update holt sich eine offene App die neue Fassung beim nächsten Tipp selbst, bisher erst, wenn jemand sie wegwischte.
+- Bei großer Schrift, quer und mit „Kontrast erhöhen“ ist wieder alles zu lesen und zu treffen.
+
+**Betrieb**
+
+- `docker/sicherung/backup_run.sh` meldete „OK“, wenn die Datenbank lief, Vink aber nicht. Dann fehlte `/geheim` samt VAPID-Schlüsseln in der Sicherung. Jetzt scheitert sie hörbar. Wer das Skript kopiert hat, holt sich die neue Fassung.
+
+**Beim Update** ist nichts zu tun, es gibt keine Migration. Vink am iPhone einmal ganz schließen und neu öffnen, danach holt es sich neue Fassungen selbst.
+
 ## 0.3.8 (2026-12-24)
 
 - **Die Leiste unten sitzt am iPhone fest in der Mitte.** In einer Schwester-App mit derselben Leiste lag einmal ihre linke Hälfte neben dem Schirm: Safari hatte die Verschiebung, mit der sie zentriert war, doppelt gerechnet. Jetzt kommt sie ohne aus. Zu sehen ist sonst kein Unterschied.

@@ -7,7 +7,7 @@
 import { createECDH, randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asc, eq } from 'drizzle-orm';
-import { aktive, beenden } from '#lib/server/alarme';
+import { aktive, beenden, zahl_aktiv } from '#lib/server/alarme';
 import { db } from '#lib/server/db';
 import { alarm, benutzer, meldung, pushAnmeldung, stummschaltung } from '#lib/server/db/schema';
 import { fehlschlaege_vergessen, stand_lesen, stand_uebernehmen, takt, webhook_annehmen } from '#lib/server/eingang';
@@ -124,6 +124,26 @@ describe('Der Push-Dienst stört', () => {
 		expect(sekunden).toBeLessThan(10);
 		expect(await stand({ name: 'Rauch' })).toMatchObject({ neu: 1 });
 		expect(post.map((p) => p.titel)).toEqual(['Rauch']);
+	});
+
+	it.each([
+		['Webhook', () => webhook()],
+		['voller Stand', () => stand({ name: 'Rauch' })]
+	])('hängt er, erfährt eine offene Seite den Alarm trotzdem sofort (%s)', async (_, eingang) => {
+		await geraet('iphone');
+		antworten.iphone = ['langsam'];
+		const start = Date.now();
+		const gehoert: { nach: number; laut: number }[] = [];
+		const weg = mithoeren((e) => {
+			if (e.art !== 'aenderung') return;
+			const nach = Math.round((Date.now() - start) / 1000);
+			void zahl_aktiv().then(({ laut }) => gehoert.push({ nach, laut }));
+		});
+		const { sekunden } = await vorspulen(async () => void (await eingang()), start);
+		weg();
+		expect(sekunden).toBeGreaterThan(1);
+		// Sonst stünde dort so lange „Alles ruhig“.
+		expect(gehoert[0]).toEqual({ nach: 0, laut: 1 });
 	});
 
 	it.each([429, 500, 503, 'ECONNRESET', 'EAI_AGAIN'])('%s: gleich noch einmal, dann ist es da', async (stoerung) => {

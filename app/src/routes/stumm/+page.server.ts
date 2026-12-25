@@ -13,8 +13,9 @@ import {
 	umfang_text
 } from '#lib/wartung';
 import { aktive } from '#lib/server/alarme';
-import { aufheben, passt, stummschalten, stummschaltungen, verlaengern, wiederherstellen } from '#lib/server/stummschaltungen';
-import { nachziehen, schweren_von, umfeld_holen, wartung_beginnen } from '#lib/server/wartung';
+import { gescheitert, inzwischen_anders } from '#lib/server/fehler';
+import { aufheben, ende_pruefen, passt, stummschalten, stummschaltungen, verlaengern, wiederherstellen } from '#lib/server/stummschaltungen';
+import { nachziehen, schweren_von, umfeld_holen, wartung_beginnen, zuruecknehmen } from '#lib/server/wartung';
 
 /** Eine oder mehrere Kennungen, durch Komma getrennt (eine geplante Wartung können mehrere Schaltungen sein). */
 function kennungen(form: FormData): string[] {
@@ -25,10 +26,7 @@ function kennungen(form: FormData): string[] {
 		.slice(0, 8);
 }
 
-/** Um so viel lässt sich verlängern. */
-const UM = new Map([['1h', 3600_000], ['4h', 4 * 3600_000], ['1d', 86400_000]]);
-
-export const load: PageServerLoad = async ({ depends }) => {
+export const load: PageServerLoad = async ({ depends, locals: { frische } }) => {
 	depends('app:alarme');
 	const feuernd = await aktive();
 	const umfeld = await umfeld_holen(schweren_von(feuernd));
@@ -40,7 +38,7 @@ export const load: PageServerLoad = async ({ depends }) => {
 	try {
 		liste = await stummschaltungen();
 	} catch {
-		return { erreichbar: false, schaltungen: [], planung, jetzt: new Date().toISOString() };
+		return { frische, erreichbar: false, schaltungen: [], planung, jetzt: new Date().toISOString() };
 	}
 	const offen = liste
 		.filter((s) => s.status.state !== 'expired')
@@ -104,7 +102,7 @@ export const load: PageServerLoad = async ({ depends }) => {
 		});
 	}
 	schaltungen.sort((x, y) => x.bis.localeCompare(y.bis));
-	return { erreichbar: true, schaltungen, planung, jetzt: new Date().toISOString() };
+	return { frische, erreichbar: true, schaltungen, planung, jetzt: new Date().toISOString() };
 };
 
 export const actions: Actions = {
@@ -127,21 +125,19 @@ export const actions: Actions = {
 		const angelegt: string[] = [];
 		try {
 			for (const abgleicher of saetze) {
-				angelegt.push(
-					await stummschalten({
-						abgleicher,
-						ab: ab.getTime() > Date.now() ? ab : undefined,
-						bis: bis_,
-						von: locals.benutzer?.benutzername ?? 'vink',
-						kommentar: kommentar(anlass, kennung)
-					})
-				);
+				const s = await stummschalten({
+					abgleicher,
+					ab: ab.getTime() > Date.now() ? ab : undefined,
+					bis: bis_,
+					von: locals.benutzer?.benutzername ?? 'vink',
+					kommentar: kommentar(anlass, kennung)
+				});
+				angelegt.push(s.id);
 			}
 		} catch (f) {
-			console.error('[stumm] Planung gescheitert:', f);
 			// Halb angelegt ist schlimmer als gar nicht.
 			await Promise.allSettled(angelegt.map((id) => aufheben(id)));
-			return fail(502, { fehler: 'Alertmanager hat die Wartung nicht angenommen.' });
+			return gescheitert(f, 'Alertmanager hat die Wartung nicht angenommen.');
 		}
 		await nachziehen();
 		return { ids: angelegt.join(','), ab: ab.toISOString(), bis: bis_.toISOString(), anlass };
@@ -151,57 +147,55 @@ export const actions: Actions = {
 		const wert = String((await request.formData()).get('dauer') ?? '');
 		const d = WARTUNG_DAUERN.find((x) => x.wert === wert);
 		if (!d) return fail(400, { fehler: 'Unbekannte Dauer.' });
-		const ende = new Date(Date.now() + d.ms);
 		try {
-			const id = await wartung_beginnen({ bis: ende, von: locals.benutzer?.benutzername ?? 'vink', dazu: true });
-			return { id, bis: ende.toISOString() };
+			const s = await wartung_beginnen({ bis: new Date(Date.now() + d.ms), von: locals.benutzer?.benutzername ?? 'vink', dazu: true });
+			return { id: s.neu ? s.id : null, bis: s.bis.toISOString() };
 		} catch (f) {
-			console.error('[stumm] Wartung gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Wartung nicht angenommen.' });
+			return gescheitert(f, 'Alertmanager hat die Wartung nicht angenommen.');
 		}
 	},
+	/** Mit `bis` als „Rückgängig“ nach dem Anlegen. */
 	aufheben: async ({ request }) => {
-		const ids = kennungen(await request.formData());
-		try {
-			for (const id of ids) await aufheben(id);
-		} catch (f) {
-			console.error('[stumm] aufheben gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Stummschaltung nicht aufgehoben.' });
-		}
-		await nachziehen();
-		return { erledigt: true };
-	},
-	/** Wischen nach rechts: eine Stunde länger; im Kontextmenü auch 4 Stunden oder ein Tag. */
-	verlaengern: async ({ request }) => {
 		const form = await request.formData();
 		const ids = kennungen(form);
-		const ms = UM.get(String(form.get('um') ?? '1h'));
-		if (!ms) return fail(400, { fehler: 'Unbekannte Dauer.' });
 		try {
-			const neu = [];
-			for (const id of ids) neu.push(await verlaengern(id, ms));
+			if (form.has('bis')) return await zuruecknehmen(form);
+			const weg = [];
+			for (const id of ids) weg.push(await aufheben(id));
+			if (!weg.includes(true)) throw inzwischen_anders();
 			await nachziehen();
-			const spaetestens = new Date(Math.max(...neu.map((r) => r.bis.getTime())));
-			return { id: neu.map((r) => r.id).join(','), bis: spaetestens.toISOString() };
+			return { erledigt: true };
 		} catch (f) {
-			console.error('[stumm] verlängern gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Stummschaltung nicht verlängert.' });
+			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
+		}
+	},
+	/** Bis zu einem Ende, das die Seite nennt, nicht um eine Stunde: Kommt der Auftrag zweimal an, ist es trotzdem nur eine. */
+	verlaengern: async ({ request }) => {
+		const form = await request.formData();
+		const bis = new Date(String(form.get('bis') ?? ''));
+		try {
+			ende_pruefen(bis);
+			const enden = [];
+			for (const id of kennungen(form)) enden.push(await verlaengern(id, bis));
+			const spaetestens = Math.max(...enden.map((e) => e?.getTime() ?? 0));
+			if (!spaetestens) throw inzwischen_anders();
+			await nachziehen();
+			return { bis: new Date(spaetestens).toISOString() };
+		} catch (f) {
+			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht verlängert.');
 		}
 	},
 	/** Rückgängig nach dem Aufheben: dieselbe Schaltung bis zum alten Ende. */
 	wiederherstellen: async ({ request }) => {
 		const form = await request.formData();
-		const ids = kennungen(form);
 		const bis = new Date(String(form.get('bis') ?? ''));
-		const ab_roh = form.get('ab');
-		const ab = ab_roh ? new Date(String(ab_roh)) : undefined;
+		const ab = form.get('ab') ? new Date(String(form.get('ab'))) : undefined;
 		try {
-			for (const id of ids) await wiederherstellen(id, bis, ab);
+			for (const id of kennungen(form)) await wiederherstellen(id, bis, ab);
+			await nachziehen();
+			return { erledigt: true };
 		} catch (f) {
-			console.error('[stumm] wiederherstellen gescheitert:', f);
-			return fail(502, { fehler: 'Die Stummschaltung ließ sich nicht wiederherstellen.' });
+			return gescheitert(f, 'Die Stummschaltung ließ sich nicht wiederherstellen.');
 		}
-		await nachziehen();
-		return { erledigt: true };
 	}
 };

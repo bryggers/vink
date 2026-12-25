@@ -11,7 +11,7 @@
 import type { Alarm } from './db/schema';
 import { EingabeFehler } from './fehler';
 import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, pleje_karte, zuruecknehmen, type Rueckweg } from './pleje';
-import { aufheben, stummschalten } from './stummschaltungen';
+import { aufheben, feuert_noch, stummschalten, type Geschaltet } from './stummschaltungen';
 import { nachziehen } from './wartung';
 
 const STUNDE = 3600_000;
@@ -22,17 +22,22 @@ const KOMMENTAR = { gewechselt: 'Vink: Batterie gewechselt', erledigt: 'Vink: in
 export type Was = keyof typeof RUHE;
 export const ist_was = (w: unknown): w is Was => typeof w === 'string' && Object.hasOwn(RUHE, w);
 
-export type Erledigt = { text: string; zurueck: Rueckweg | null; stumm_id: string | null };
+/** `stumm`: die Schaltung, die dabei entstand. */
+export type Erledigt = { text: string; zurueck: Rueckweg | null; stumm: Pick<Geschaltet, 'id' | 'bis'> | null };
 
-async function ruhe_geben(a: Alarm, was: Was, von: string): Promise<string | null> {
+async function ruhe_geben(a: Alarm, was: Was, von: string): Promise<Erledigt['stumm']> {
 	if (a.unterdrueckt) return null;
 	try {
-		return await stummschalten({
-			abgleicher: Object.entries(a.labels).map(([name, value]) => ({ name, value, isRegex: false })),
-			bis: new Date(Date.now() + RUHE[was]),
-			von,
-			kommentar: KOMMENTAR[was]
-		});
+		const { id, bis, neu } = await stummschalten(
+			{
+				abgleicher: Object.entries(a.labels).map(([name, value]) => ({ name, value, isRegex: false })),
+				bis: new Date(Date.now() + RUHE[was]),
+				von,
+				kommentar: KOMMENTAR[was]
+			},
+			feuert_noch(a.id)
+		);
+		return neu ? { id, bis } : null;
 	} catch (f) {
 		// Erledigt ist es trotzdem. Dann mahnt er eben, bis die Quelle es merkt.
 		console.warn('[erledigen] Alarm nicht stummgeschaltet:', (f as Error).message);
@@ -65,13 +70,13 @@ async function erledigen(a: Alarm, was: Was, von: string): Promise<Erledigt> {
 	else throw new EingabeFehler('Pleje weiß dazu gerade nichts.', 409);
 
 	// Auf der Einkaufsliste ist die Batterie noch nicht gewechselt: Nur der Alarm über fehlende Zellen hat sich erledigt.
-	const stumm_id = was === 'liste' && k.art === 'batterie' ? null : await ruhe_geben(a, was, von);
+	const stumm = was === 'liste' && k.art === 'batterie' ? null : await ruhe_geben(a, was, von);
 	await nachziehen();
-	return { text, zurueck, stumm_id };
+	return { text, zurueck, stumm };
 }
 
-export async function erledigtes_zuruecknehmen(z: Rueckweg, stumm_id: string | null) {
+export async function erledigtes_zuruecknehmen(z: Rueckweg, stumm: Erledigt['stumm']) {
 	await zuruecknehmen(z);
-	if (stumm_id) await aufheben(stumm_id).catch((f) => console.warn('[erledigen] Alarm bleibt stumm:', (f as Error).message));
+	if (stumm) await aufheben(stumm.id, stumm.bis).catch((f) => console.warn('[erledigen] Alarm bleibt stumm:', (f as Error).message));
 	await nachziehen();
 }

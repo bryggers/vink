@@ -80,7 +80,7 @@
 		<button type="submit" form="pleje-verbinden" class="kopfknopf fett" disabled={sendet || !adresse.trim()}>{sendet ? 'Prüft …' : 'Verbinden'}</button>
 	{/snippet}
 
-	<form id="pleje-verbinden" onsubmit={verbinden} novalidate>
+	<form id="pleje-verbinden" onsubmit={verbinden} oninput={() => (fehler = null)} novalidate>
 		<div class="blatt-karte">
 			<label class="blatt-zeile">
 				<span>Server</span>

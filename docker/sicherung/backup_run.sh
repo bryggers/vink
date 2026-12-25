@@ -83,7 +83,9 @@ gzip -dc "$TEIL" | grep -c 'CREATE TABLE' > /dev/null || fehler "Dump enthält k
 mv "$TEIL" "$DUMP"
 
 # Aus dem Container gelesen: So ist es gleich, ob /geheim ein Volume oder
-# ein Ordner auf dem Host ist. Wer alles über .env setzt, hat keins.
+# ein Ordner auf dem Host ist. Wer alles über .env setzt, hat keins. Läuft
+# Vink nicht, sähe das genauso aus, und die Schlüssel fehlten unbemerkt.
+compose exec -T vink true 2>> "$LOG" || fehler "Vink läuft nicht, /geheim ist nicht gesichert"
 if compose exec -T vink test -d /geheim 2>> "$LOG"; then
   compose exec -T vink tar czf - -C / geheim 2>> "$LOG" > "$TEIL" || fehler "/geheim nicht gesichert"
   mv "$TEIL" "$GEHEIM"

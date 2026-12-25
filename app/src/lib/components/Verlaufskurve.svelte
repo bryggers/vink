@@ -10,10 +10,10 @@
 	 * Linie am Beginn).
 	 */
 	import { untrack } from 'svelte';
+	import { fade } from 'svelte/transition';
 	import { TZ } from '$app/env/public';
 	import { wert_text } from '#lib/ausdruck';
 	import { BEREICHE_ZEIT, ZEITBEREICHE, type Kurve, type Zeitbereich } from '#lib/kurve';
-	import { tick } from '#lib/haptik';
 	import { keine_verbindung } from '#lib/netz';
 	import { uhrzeit, tag_schluessel } from '#lib/zeit';
 
@@ -25,7 +25,8 @@
 		farbe
 	}: {
 		id: number;
-		anfang: Kurve;
+		/** `null`, solange sie unterwegs ist: Der Rahmen steht dann schon in seiner vollen Höhe da. */
+		anfang: Kurve | null;
 		/** Beginn und Ende des Alarms (ISO), für die Tönung. */
 		beginn: string;
 		ende: string | null;
@@ -39,7 +40,8 @@
 	$effect.pre(() => {
 		const neu = anfang;
 		untrack(() => {
-			if (!k || bereich === neu.bereich) {
+			if (!neu) k = null;
+			else if (bereich === neu.bereich) {
 				k = neu;
 				bereich = neu.bereich;
 				leer = false;
@@ -66,7 +68,6 @@
 
 	async function waehlen(b: Zeitbereich) {
 		if (b === bereich || laedt) return;
-		tick();
 		const vorher = bereich;
 		bereich = b;
 		laedt = true;
@@ -80,7 +81,15 @@
 
 	let breite = $state(340);
 	const HOEHE = 150;
-	const RAND = { links: 4, rechts: 46, oben: 10, unten: 22 };
+	/** Schrift der Achsen in Pixeln. Sie wächst mit der des Systems, aber nur bis 17, und der Rand für sie wächst mit. */
+	let achsenschrift = $state(11);
+	/** Ändert sich mit der Schrift, also auch, wenn jemand sie bei offener App umstellt. */
+	let hoehe = $state(0);
+	$effect(() => {
+		void hoehe;
+		achsenschrift = Math.min(17, Math.max(11, 0.64 * parseFloat(getComputedStyle(document.documentElement).fontSize)));
+	});
+	const RAND = $derived({ links: 4, rechts: (46 * achsenschrift) / 11, oben: 10, unten: 2 * achsenschrift });
 
 	const werte = $derived(k ? (k.punkte.map(([, v]) => v).filter((v) => v !== null) as number[]) : []);
 	const skala = $derived.by(() => {
@@ -101,7 +110,7 @@
 	});
 
 	const w = $derived(Math.max(120, breite - RAND.links - RAND.rechts));
-	const h = HOEHE - RAND.oben - RAND.unten;
+	const h = $derived(HOEHE - RAND.oben - RAND.unten);
 	const x = (t: number) => (k ? RAND.links + ((t - k.von) / (k.bis - k.von)) * w : 0);
 	const y = (v: number) => RAND.oben + h - ((v - skala.min) / (skala.max - skala.min)) * h;
 
@@ -185,57 +194,57 @@
 	});
 </script>
 
-{#if k}
-	<div class="kurve" class:laedt>
-		{#if letzter}
-			<p class="jetzt">
-				<span class="zahl">{wert_text(letzter.v, k.art, k.einheit)}</span>
-				<span class="dazu">{ist_jetzt ? 'jetzt' : 'zuletzt'}{#if k.schwelle !== null}{' · '}Schwelle {wert_text(k.schwelle, k.art, k.einheit)}{/if}</span>
-			</p>
+<div class="kurve" class:laedt aria-busy={!k} bind:clientHeight={hoehe}>
+	{#if !k}
+		<p class="jetzt"><span class="zahl">&nbsp;</span></p>
+	{:else if letzter}
+		<p class="jetzt" in:fade={{ duration: 200 }}>
+			<span class="zahl">{wert_text(letzter.v, k.art, k.einheit)}</span>
+			<span class="dazu">{ist_jetzt ? 'jetzt' : 'zuletzt'}{#if k.schwelle !== null}{' · '}Schwelle {wert_text(k.schwelle, k.art, k.einheit)}{/if}</span>
+		</p>
+	{/if}
+	<div class="flaeche" bind:clientWidth={breite}>
+		{#if leer}
+			<p class="keine">Für diesen Zeitraum gibt es keine Werte.</p>
+		{:else if k}
+			<svg width={breite} height={HOEHE} viewBox="0 0 {breite} {HOEHE}" role="img" aria-label={vorlesen} style:font-size="{achsenschrift}px" in:fade={{ duration: 200 }}>
+				{#if ton}
+					<rect x={ton.x} y={RAND.oben} width={ton.breite} height={h} fill={farbe} opacity="0.1" />
+					{#if ton.beginn_sichtbar}
+						<line x1={ton.x} x2={ton.x} y1={RAND.oben} y2={RAND.oben + h} stroke={farbe} stroke-width="1" stroke-dasharray="2 2" />
+					{/if}
+				{/if}
+				{#each gitter as v, i (i)}
+					<line class="gitter" x1={RAND.links} x2={RAND.links + w} y1={y(v)} y2={y(v)} />
+					<text class="beschriftung" x={RAND.links + w + 6} y={y(v) + 4}>{wert_text(v, k.art, k.einheit)}</text>
+				{/each}
+				<path d={flaeche} fill={farbe} opacity="0.12" />
+				<path d={linie} fill="none" stroke={farbe} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+				{#if k.schwelle !== null}
+					{@const ys = y(k.schwelle)}
+					<line class="schwelle" x1={RAND.links} x2={RAND.links + w} y1={ys} y2={ys} />
+					<text class="schwelle-text" x={RAND.links + 4} y={ys - 5 < RAND.oben + 8 ? ys + 14 : ys - 5}>Schwelle {wert_text(k.schwelle, k.art, k.einheit)}</text>
+				{/if}
+				{#if letzter}
+					<circle cx={x(letzter.t)} cy={y(letzter.v)} r="4" fill={farbe} stroke="var(--flaeche)" stroke-width="2" />
+				{/if}
+				{#each achsen as t, i (i)}
+					<text
+						class="beschriftung"
+						x={i === 0 ? RAND.links : i === 2 ? RAND.links + w : RAND.links + w / 2}
+						y={HOEHE - 6}
+						text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>{achse(t, i === 2)}</text
+					>
+				{/each}
+			</svg>
 		{/if}
-		<div class="flaeche" bind:clientWidth={breite}>
-			{#if leer}
-				<p class="keine">Für diesen Zeitraum gibt es keine Werte.</p>
-			{:else}
-				<svg width={breite} height={HOEHE} viewBox="0 0 {breite} {HOEHE}" role="img" aria-label={vorlesen}>
-					{#if ton}
-						<rect x={ton.x} y={RAND.oben} width={ton.breite} height={h} fill={farbe} opacity="0.1" />
-						{#if ton.beginn_sichtbar}
-							<line x1={ton.x} x2={ton.x} y1={RAND.oben} y2={RAND.oben + h} stroke={farbe} stroke-width="1" stroke-dasharray="2 2" />
-						{/if}
-					{/if}
-					{#each gitter as v, i (i)}
-						<line class="gitter" x1={RAND.links} x2={RAND.links + w} y1={y(v)} y2={y(v)} />
-						<text class="beschriftung" x={RAND.links + w + 6} y={y(v) + 4}>{wert_text(v, k.art, k.einheit)}</text>
-					{/each}
-					<path d={flaeche} fill={farbe} opacity="0.12" />
-					<path d={linie} fill="none" stroke={farbe} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-					{#if k.schwelle !== null}
-						{@const ys = y(k.schwelle)}
-						<line class="schwelle" x1={RAND.links} x2={RAND.links + w} y1={ys} y2={ys} />
-						<text class="schwelle-text" x={RAND.links + 4} y={ys - 5 < RAND.oben + 8 ? ys + 14 : ys - 5}>Schwelle {wert_text(k.schwelle, k.art, k.einheit)}</text>
-					{/if}
-					{#if letzter}
-						<circle cx={x(letzter.t)} cy={y(letzter.v)} r="4" fill={farbe} stroke="var(--flaeche)" stroke-width="2" />
-					{/if}
-					{#each achsen as t, i (i)}
-						<text
-							class="beschriftung"
-							x={i === 0 ? RAND.links : i === 2 ? RAND.links + w : RAND.links + w / 2}
-							y={HOEHE - 6}
-							text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>{achse(t, i === 2)}</text
-						>
-					{/each}
-				</svg>
-			{/if}
-		</div>
-		<div class="segmente" role="group" aria-label="Zeitraum">
-			{#each ZEITBEREICHE as b (b)}
-				<button type="button" aria-pressed={bereich === b} onclick={() => waehlen(b)}>{BEREICHE_ZEIT[b].text}</button>
-			{/each}
-		</div>
 	</div>
-{/if}
+	<div class="segmente" role="group" aria-label="Zeitraum">
+		{#each ZEITBEREICHE as b (b)}
+			<button type="button" aria-pressed={bereich === b} onclick={() => waehlen(b)}>{BEREICHE_ZEIT[b].text}</button>
+		{/each}
+	</div>
+</div>
 
 <style>
 	.kurve {
@@ -286,7 +295,6 @@
 	.beschriftung,
 	.schwelle-text {
 		font-family: var(--schrift);
-		font-size: 11px;
 		fill: var(--text-zweit);
 	}
 

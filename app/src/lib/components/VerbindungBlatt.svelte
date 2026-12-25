@@ -73,14 +73,17 @@
 		if (sendet) return;
 		sendet = true;
 		fehler = null;
-		const r = await aktion<{ befund?: string; getrennt?: boolean }>(`/einstellungen/quellen?/${was}`, { dienst: gezeigt, ...felder });
+		// Bis die Antwort da ist, steht das Blatt vielleicht schon für einen anderen Dienst da.
+		const [welcher, { titel }] = [gezeigt, t];
+		const r = await aktion<{ befund?: string; getrennt?: boolean }>(`/einstellungen/quellen?/${was}`, { dienst: welcher, ...felder });
 		if (r.ok) {
 			await ongeaendert();
-			onschliessen();
+			if (gezeigt === welcher) onschliessen();
 			hinweis_zeigen({
-				text: was === 'verbinden' ? `${t.titel}: ${r.daten.befund}` : r.daten.getrennt ? `${t.titel} getrennt` : `${t.titel}: Es gilt wieder der Wert aus der Umgebung`
+				text: was === 'verbinden' ? `${titel}: ${r.daten.befund}` : r.daten.getrennt ? `${titel} getrennt` : `${titel}: Es gilt wieder der Wert aus der Umgebung`
 			});
-		} else fehler = r.fehler;
+		} else if (gezeigt === welcher) fehler = r.fehler;
+		else hinweis_zeigen({ text: `${titel}: ${r.fehler}` });
 		sendet = false;
 	}
 
@@ -103,7 +106,7 @@
 		<button type="submit" form="verbindung" class="kopfknopf fett" disabled={sendet || !adresse.trim()}>{sendet ? 'Prüft …' : 'Verbinden'}</button>
 	{/snippet}
 
-	<form id="verbindung" onsubmit={verbinden} novalidate>
+	<form id="verbindung" onsubmit={verbinden} oninput={() => (fehler = null)} novalidate>
 		<div class="blatt-karte">
 			<label class="blatt-zeile">
 				<span>Adresse</span>
@@ -165,6 +168,11 @@
 <style>
 	form {
 		padding-top: var(--raum-2);
+	}
+
+	/* Darin steht eine Beispieladresse. Sie bricht um, aber ohne Trennstrich. */
+	.blatt-fussnote[aria-live] {
+		hyphens: manual;
 	}
 
 	.wozu {

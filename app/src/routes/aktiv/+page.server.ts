@@ -1,12 +1,12 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { abgleich_stand, abgleichen, aktive, einzeln, kuerzlich_behoben, ruhe } from '#lib/server/alarme';
+import { abgleich_stand, aktive, einzeln, kuerzlich_behoben, ruhe } from '#lib/server/alarme';
 import { am_verbunden } from '#lib/server/alertmanager';
-import { alarm_stummschalten, aufheben, stummschaltungen } from '#lib/server/stummschaltungen';
-import { melden } from '#lib/server/live';
+import { gescheitert } from '#lib/server/fehler';
+import { alarm_stummschalten, stummschaltungen } from '#lib/server/stummschaltungen';
+import { nachziehen, zuruecknehmen } from '#lib/server/wartung';
 import { geraete_zahl, push_bereit } from '#lib/server/push';
 import { eigene_bereiche } from '#lib/server/bereiche';
-import { takt } from '#lib/server/eingang';
 import { batterie_zusaetze } from '#lib/server/pleje';
 import { regelwerk_wenn_da } from '#lib/server/regeln';
 import { schluessel_liste } from '#lib/server/api_schluessel';
@@ -16,8 +16,10 @@ import { bereiche_bilden } from '#lib/bereiche';
 import { bis, WARTUNG_KOMMENTAR } from '#lib/stumm';
 import { kommentar_lesen, umfang_lesen, umfang_text } from '#lib/wartung';
 
-export const load: PageServerLoad = async ({ depends }) => {
+export const load: PageServerLoad = async ({ depends, locals }) => {
 	depends('app:alarme');
+	// Vor den Alarmen: Kommt der erste Abgleich dazwischen, bestätigte er sonst eine Liste, die er nicht kennt.
+	const abgleich = abgleich_stand();
 	const [alarme, geraete, r, behoben, stumm] = await Promise.all([
 		aktive(),
 		geraete_zahl(),
@@ -60,6 +62,7 @@ export const load: PageServerLoad = async ({ depends }) => {
 	// Welche Zelle ein Gerät braucht, falls Pleje es weiß. Meist liegt das schon bereit, sonst steht die Seite trotzdem gleich.
 	const zusaetze = await batterie_zusaetze(alarme, 300);
 	return {
+		frische: locals.frische,
 		eingerichtet,
 		alertmanager: verbunden,
 		ersatz: ersatz ? ersatz_name() : null,
@@ -90,7 +93,7 @@ export const load: PageServerLoad = async ({ depends }) => {
 			letzter_kritisch: r.letzter_kritisch?.toISOString() ?? null,
 			aufzeichnung_seit: r.aufzeichnung_seit?.toISOString() ?? null
 		},
-		abgleich: abgleich_stand(),
+		abgleich,
 		geraete,
 		push_bereit: push_bereit(),
 		jetzt: new Date().toISOString()
@@ -106,31 +109,21 @@ export const actions: Actions = {
 		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht (mehr).' });
 		const ende = bis(String(form.get('dauer') ?? '1h'));
 		if (!ende) return fail(400, { fehler: 'Unbekannte Dauer.' });
-		let stumm_id: string;
 		try {
-			const umfang = form.get('umfang') === 'alle' ? 'alle' : 'dieser';
-			stumm_id = await alarm_stummschalten(a, umfang, ende, locals.benutzer?.benutzername ?? 'vink');
+			const s = await alarm_stummschalten(a, form.get('umfang') === 'alle' ? 'alle' : 'dieser', ende, locals.benutzer?.benutzername ?? 'vink');
+			await nachziehen();
+			// War er schon stumm, gibt es nichts zurückzunehmen.
+			return { stumm_id: s.neu ? s.id : null, bis: s.bis.toISOString() };
 		} catch (f) {
-			console.error('[stumm] anlegen gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Stummschaltung nicht angenommen.' });
+			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht angenommen.');
 		}
-		await abgleichen();
-		await takt();
-		melden();
-		return { stumm_id, bis: ende.toISOString() };
 	},
 	/** Rückgängig nach dem Wischen. */
 	aufheben: async ({ request }) => {
-		const id = String((await request.formData()).get('id') ?? '');
 		try {
-			await aufheben(id);
+			return await zuruecknehmen(await request.formData());
 		} catch (f) {
-			console.error('[stumm] aufheben gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Stummschaltung nicht aufgehoben.' });
+			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
 		}
-		await abgleichen();
-		await takt();
-		melden();
-		return { erledigt: true };
 	}
 };

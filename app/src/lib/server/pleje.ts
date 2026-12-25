@@ -127,20 +127,46 @@ export async function pleje_karte(a: FuerKarte, { frisch = false } = {}): Promis
 		const z = await pleje_zugang();
 		if (!z) return null;
 		const basis = z.link ?? z.url;
-		const heute = tag_schluessel(new Date());
 		const id = von_pleje(a) ? aufgabe_id_aus(a.labels) : null;
 		if (id) {
 			const r = await an_pleje(z, 'GET', `/api/v1/aufgaben/${id}`);
-			return r.ok ? aufgabe_karte(r.daten!.aufgabe as Aufgabe, basis, heute) : null;
+			return r.ok ? aufgabe_karte(r.daten!.aufgabe as Aufgabe, basis, tag_schluessel(new Date())) : null;
 		}
-		const b = await batterien({ frisch });
-		if (!b) return null;
-		if (von_pleje(a) && a.labels.zelltyp) return zelltyp_karte(a.labels.zelltyp, b, basis);
-		return batterie_karte(a.labels, b, basis, heute);
+		return karte_aus(a, await batterien({ frisch }), basis);
 	} catch (f) {
 		console.warn('[pleje] Keine Karte:', (f as Error).message);
 		return null;
 	}
+}
+
+function karte_aus(a: FuerKarte, b: Batterien | null, basis: string): Karte | null {
+	if (!b) return null;
+	if (von_pleje(a) && a.labels.zelltyp) return zelltyp_karte(a.labels.zelltyp, b, basis);
+	return batterie_karte(a.labels, b, basis, tag_schluessel(new Date()));
+}
+
+/** So lange wartet die Seite eines Alarms auf Pleje. Meist antwortet es viel schneller, dann schiebt sich nichts mehr dazwischen. */
+const SEITE_MS = 150;
+
+export type KarteZurSeite = {
+	/** Dauert es länger, kommt sie nach. */
+	karte: Karte | Promise<Karte | null> | null;
+	/** Bis dahin: was Pleje zuletzt über die Batterien sagte. */
+	vorerst: Karte | null;
+	/** Dass eine kommt, steht schon fest: Der Alarm nennt eine Aufgabe. Die Seite hält ihr den Platz frei. */
+	kommt: boolean;
+};
+
+/** Für die Seite eines Alarms: die Karte gleich mit. Antwortet Pleje nicht schnell genug, vorerst das, was es zuletzt über die Batterien sagte. */
+export async function karte_zur_seite(a: FuerKarte): Promise<KarteZurSeite> {
+	const spaeter = pleje_karte(a);
+	let uhr: NodeJS.Timeout | undefined;
+	const zu_spaet = new Promise<undefined>((fertig) => (uhr = setTimeout(() => fertig(undefined), SEITE_MS)));
+	const gleich = await Promise.race([spaeter, zu_spaet]).finally(() => clearTimeout(uhr));
+	if (gleich !== undefined) return { karte: gleich, vorerst: null, kommt: false };
+	if (von_pleje(a) && aufgabe_id_aus(a.labels)) return { karte: spaeter, vorerst: null, kommt: true };
+	const z = await pleje_zugang();
+	return { karte: spaeter, vorerst: z && alter() < BRAUCHBAR_MS ? karte_aus(a, speicher!.daten, z.link ?? z.url) : null, kommt: false };
 }
 
 /* ------------------------------------------------------------------ */

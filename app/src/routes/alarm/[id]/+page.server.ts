@@ -1,20 +1,21 @@
 import { error, fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
+import { zerlegen } from '#lib/ausdruck';
 import { regel_finden, regel_pfad } from '#lib/regeln';
 import { bis } from '#lib/stumm';
-import { ALERTMANAGER, abgleichen, beenden, einzeln, frueher, haeufigkeit, je_tag } from '#lib/server/alarme';
+import { ALERTMANAGER, beenden, einzeln, frueher, haeufigkeit, je_tag } from '#lib/server/alarme';
 import { am_verbunden } from '#lib/server/alertmanager';
 import { alarm } from '#lib/server/db/schema';
-import { takt } from '#lib/server/eingang';
 import { am_alarm_erledigen, erledigtes_zuruecknehmen, ist_was } from '#lib/server/erledigen';
-import { EingabeFehler } from '#lib/server/fehler';
+import { EingabeFehler, gescheitert, inzwischen_anders } from '#lib/server/fehler';
 import { kurve } from '#lib/server/kurve';
-import { melden } from '#lib/server/live';
-import { ist_rueckweg_art, pleje_karte } from '#lib/server/pleje';
+import { messwerte_zugang } from '#lib/server/messwerte';
+import { ist_rueckweg_art, karte_zur_seite } from '#lib/server/pleje';
 import { quelle_link, quelle_name, regelwerk_wenn_da } from '#lib/server/regeln';
 import { alarm_stummschalten, aufheben, passt, stummschaltungen } from '#lib/server/stummschaltungen';
 import { pleje_zugang } from '#lib/server/verbund';
+import { nachziehen } from '#lib/server/wartung';
 
 /** Wo der Alarm entstand, in Worten für den Link. */
 function quelle_wort(link: string | null, art: 'vmalert' | 'prometheus', regel: boolean): string {
@@ -28,28 +29,34 @@ function id_lesen(roh: string): number {
 	return id;
 }
 
-export const load: PageServerLoad = async ({ params, depends }) => {
+export const load: PageServerLoad = async ({ params, depends, locals }) => {
 	depends('app:alarme');
 	const a = await einzeln(id_lesen(params.id));
 	if (!a) error(404, 'Diesen Alarm gibt es nicht (mehr).');
 
-	const [vorher, mal, tage, stumm, werk, verbunden, pleje] = await Promise.all([
+	const [vorher, mal, tage, stumm, werk, verbunden, messwerte, pleje] = await Promise.all([
 		frueher(a.fingerabdruck, a.id),
 		haeufigkeit(a.name),
 		je_tag(30, a.name),
 		stummschaltungen().catch(() => null),
 		regelwerk_wenn_da(),
 		am_verbunden(),
-		pleje_zugang()
+		messwerte_zugang(),
+		pleje_zugang().then((z) => (z && a.zustand === 'feuert' ? karte_zur_seite(a) : null))
 	]);
 	const regel = regel_finden(werk.regeln, a);
 	// Nur solange er feuert: Die Quelle kennt behobene Alarme nicht mehr.
 	const link = a.zustand === 'feuert' ? await quelle_link(a.quelle, a.absender) : null;
 
 	return {
-		// Nicht abwarten: kommt gestreamt nach, die Seite steht vorher.
-		kurve: kurve(a, '24h'),
-		pleje: pleje && a.zustand === 'feuert' ? pleje_karte(a) : null,
+		frische: locals.frische,
+		// Nicht abwarten: kommt gestreamt nach, die Seite steht vorher und hält ihr den Platz frei. Ohne Regel oder Messwerte gibt es sicher keine.
+		kurve: regel && messwerte ? kurve(a, '24h') : null,
+		mit_schwelle: regel !== null && zerlegen(regel.ausdruck).schwelle !== null,
+		// Karte, Versprechen oder nichts: So kennt es auch eine Seite, die vor dem letzten Update offen war. Neues steht daneben.
+		pleje: pleje?.karte ?? null,
+		pleje_vorerst: pleje?.vorerst ?? null,
+		pleje_kommt: pleje?.kommt ?? false,
 		alarm: {
 			id: a.id,
 			name: a.name,
@@ -92,30 +99,22 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const ende = bis(String(form.get('dauer') ?? ''));
 		if (!ende) return fail(400, { fehler: 'Unbekannte Dauer.' });
-		const umfang = form.get('umfang') === 'alle' ? 'alle' : 'dieser';
 		try {
-			await alarm_stummschalten(a, umfang, ende, locals.benutzer?.benutzername ?? 'vink');
+			await alarm_stummschalten(a, form.get('umfang') === 'alle' ? 'alle' : 'dieser', ende, locals.benutzer?.benutzername ?? 'vink');
+			await nachziehen();
+			return { erledigt: 'stumm' };
 		} catch (f) {
-			console.error('[stumm] anlegen gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Stummschaltung nicht angenommen.' });
+			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht angenommen.');
 		}
-		await abgleichen();
-		await takt();
-		melden();
-		return { erledigt: 'stumm' };
 	},
 	aufheben: async ({ request }) => {
-		const id = String((await request.formData()).get('id') ?? '');
 		try {
-			await aufheben(id);
+			if (!(await aufheben(String((await request.formData()).get('id') ?? '')))) throw inzwischen_anders();
+			await nachziehen();
+			return { erledigt: 'laut' };
 		} catch (f) {
-			console.error('[stumm] aufheben gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Stummschaltung nicht aufgehoben.' });
+			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
 		}
-		await abgleichen();
-		await takt();
-		melden();
-		return { erledigt: 'laut' };
 	},
 	/** Was Pleje zu diesem Alarm kennt, gleich hier eintragen (lib/server/erledigen.ts). */
 	pleje: async ({ params, request, locals }) => {
@@ -136,7 +135,8 @@ export const actions: Actions = {
 		const id = Number(form.get('id'));
 		if (!ist_rueckweg_art(art) || !Number.isInteger(id) || id <= 0) return fail(400, { fehler: 'Das lässt sich nicht zurücknehmen.' });
 		try {
-			await erledigtes_zuruecknehmen({ art, id }, String(form.get('stumm_id') ?? '') || null);
+			const stumm = String(form.get('stumm') ?? '');
+			await erledigtes_zuruecknehmen({ art, id }, stumm ? { id: stumm, bis: new Date(String(form.get('bis') ?? '')) } : null);
 			return { erledigt: true };
 		} catch (f) {
 			if (f instanceof EingabeFehler) return fail(f.status, { fehler: f.message });

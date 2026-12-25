@@ -96,6 +96,13 @@ export function eingabe_einheit(art: Wertart, schwelle: number, einheit = ''): {
 	}
 }
 
+/** Was jemand ins Feld tippt: „80“, „80 %“, „0,5“, „1.234,5“. Kein Unsinn: dann `null`. */
+export function eingabe_lesen(s: string): number | null {
+	const m = s.replace(/\s/g, '').match(/^([+-]?(?:\d{1,3}(?:\.\d{3})+(?=,)|\d+))?(?:[.,](\d+))?[^\d,]*$/);
+	if (!m || (m[1] === undefined && m[2] === undefined)) return null;
+	return Number(`${(m[1] ?? '0').replaceAll('.', '')}.${m[2] ?? '0'}`);
+}
+
 /** Die Eingabe in der Anzeige-Einheit, gerundet, ohne Gleitkomma-Reste. */
 export function eingabe_wert(schwelle: number, faktor: number): string {
 	const v = schwelle / faktor;

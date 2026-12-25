@@ -9,6 +9,7 @@
 	 * holt nach einer Änderung frische Daten.
 	 */
 	import type { EinstellungenDaten } from '#lib/einstellungen';
+	import { onDestroy, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { keine_verbindung } from '#lib/netz';
 	import Plakette from './Plakette.svelte';
@@ -23,15 +24,19 @@
 		probe_senden,
 		vom_konto_abmelden,
 		zustand_lesen,
-		type Zustand
+		zustand_vermutet
 	} from '#lib/push';
 	import { vor, zeitpunkt } from '#lib/zeit';
 
 	let { data, neu_laden }: { data: EinstellungenDaten; neu_laden: () => Promise<unknown> } = $props();
 
-	let zustand = $state<Zustand | 'laedt'>('laedt');
-	let installiert = $state(true);
-	let endpunkt = $state<string | null>(null);
+	const bekannt = () => data.geraete.map((g) => g.endpunkt);
+	const vermutet = untrack(() => zustand_vermutet(data.push_bereit, bekannt()));
+	let zustand = $state(vermutet.zustand);
+	let endpunkt = $state(vermutet.endpunkt);
+	/** Bis der Browser geantwortet hat, ist es nur vermutet. So lange lässt sich nichts umschalten. */
+	let steht_fest = $state(false);
+	const installiert = typeof window === 'undefined' || als_app_installiert();
 	let meldung = $state<string | null>(null);
 	let beschaeftigt = $state(false);
 
@@ -43,7 +48,7 @@
 	let ruhe_bis = $state(7);
 	/** Es gilt, was der Server zu diesem Gerät weiß, auch wenn das Speichern scheiterte. */
 	function uebernehmen() {
-		if (!dieses) return;
+		if (weg || !dieses) return;
 		nur_kritisch = dieses.umfang === 'kritisch';
 		entwarnungen = dieses.entwarnungen;
 		ruhe_an = dieses.ruhe !== null;
@@ -57,16 +62,19 @@
 	const ruhe_speichern = () =>
 		void speichern({ ruhe: ruhe_an ? { von: ruhe_von, bis: ruhe_bis } : null });
 
-	const bekannt = () => data.geraete.map((g) => g.endpunkt);
+	/** Ist das Blatt inzwischen zu, sind auch seine Daten weg. */
+	let weg = false;
+	onDestroy(() => (weg = true));
 	let laeufe = 0;
 	async function lesen() {
+		if (weg) return;
 		const lauf = ++laeufe;
 		const [hier, z] = await Promise.all([eigener_endpunkt(), zustand_lesen(data.push_bereit, bekannt())]);
 		// Kamen inzwischen neue Daten, gilt deren Lauf.
 		if (lauf !== laeufe) return;
 		endpunkt = hier;
 		zustand = z;
-		installiert = als_app_installiert();
+		steht_fest = true;
 	}
 	// Mit jedem neuen Stand noch einmal: Vielleicht kennt der Server dieses Gerät nicht mehr.
 	$effect(() => void lesen());
@@ -119,9 +127,13 @@
 		if (meldet_ab) return;
 		meldet_ab = true;
 		const ab = await vom_konto_abmelden();
+		if (ab) {
+			// Ganz neu laden: Kommt die Seite nicht, stünde hier sonst weiter, was nur Angemeldete sehen.
+			location.replace('/abgemeldet');
+			return;
+		}
 		meldet_ab = false;
-		if (!ab) return keine_verbindung();
-		await goto('/abgemeldet', { replace: true, refreshAll: true });
+		keine_verbindung();
 	}
 </script>
 
@@ -142,9 +154,7 @@
 
 <section class="gruppe">
 	<h2>Mitteilungen auf diesem Gerät</h2>
-	{#if zustand === 'laedt'}
-		<ul class="liste"><li><div class="zeile"><span class="neben">Einen Moment …</span></div></li></ul>
-	{:else if zustand === 'unmoeglich'}
+	{#if zustand === 'unmoeglich'}
 		<div class="liste hinweis">
 			{#if !installiert}
 				<p><strong>Erst zum Home-Bildschirm hinzufügen.</strong></p>
@@ -160,7 +170,7 @@
 	{:else if zustand === 'nicht_eingerichtet'}
 		<div class="liste hinweis"><p>Auf dem Server fehlen die Schlüssel für Mitteilungen (VAPID_PUBLIC_KEY und VAPID_PRIVATE_KEY).</p></div>
 	{:else}
-		<ul class="liste">
+		<ul class="liste" inert={!steht_fest}>
 			<li>
 				<Schalter
 					text="Mitteilungen"

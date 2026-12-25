@@ -66,7 +66,8 @@
 		border-radius: var(--radius);
 		border: 1px solid var(--linie-stark);
 		background: var(--flaeche-hoch);
-		font-size: var(--koerper);
+		/* Unter 16 px zoomt Safari beim Antippen hinein und bleibt dort. */
+		font-size: max(16px, var(--koerper));
 		color: var(--text);
 		box-sizing: border-box;
 	}

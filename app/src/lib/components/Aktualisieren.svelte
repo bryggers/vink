@@ -1,151 +1,127 @@
 <script lang="ts">
 	/**
-	 * Ziehen zum Aktualisieren: Die App vom Home-Bildschirm hat keinen Neu-laden-Knopf.
-	 * Oben herunterziehen, Kringel, loslassen – wie in Mail. Nur mit dem
-	 * Finger; am Mac gibt es Cmd-R. Das stille Nachladen beim Zurückkommen
-	 * macht hier das Layout (Ereigniskanal und visibilitychange).
+	 * Ziehen zum Aktualisieren: Die App vom Home-Bildschirm hat keinen
+	 * Neu-laden-Knopf. Oben herunterziehen, Kringel, loslassen – wie in
+	 * Mail. Nur mit dem Finger; am Mac gibt es Cmd-R. Wo es gilt und was
+	 * dann geladen wird, steht in lib/aktualisieren.ts.
 	 *
 	 * Nie, solange ein Dialog offen ist oder ein Feld den Fokus hat.
 	 */
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { refreshAll } from '$app/navigation';
+	import { erlaubt, laden } from '#lib/aktualisieren';
+	import { gummiband, gummiband_tempo, gummiband_weg, type Feder } from '#lib/feder';
 	import { tick } from '#lib/haptik';
+	import { Lauf } from '#lib/lauf';
+	import { gehoert_anderem, zug } from '#lib/zug';
 
-	/** Die vier Bereiche der Tab-Leiste, ihre Unterseiten und die Einstellungen. */
-	const BEREICHE = ['/aktiv', '/verlauf', '/stumm', '/regeln', '/einstellungen', '/alarm/'];
-	const daten_laden = () => refreshAll();
+	/** Ab dieser Lage (px, schon zäh gezogen) löst Loslassen aus. Hier wartet die Seite auch, bis geladen ist. */
+	const AB = 70;
+	const FEDER: Feder = { antwort: 350, daempfung: 1 };
 
-	/** Ab dieser Zugstrecke (px, schon gedämpft) löst Loslassen aus. */
-	const SCHWELLE = 70;
-	/** Wie weit der Kringel höchstens mitwandert. */
-	const MAX = 110;
-
-	const erlaubt = $derived(BEREICHE.some((b) => page.url.pathname.startsWith(b)));
-
-	let zug = $state(0);
+	let kringel: HTMLDivElement | undefined = $state();
+	/** Der Kringel ist zu sehen: vom Griff, bis die Seite wieder oben ist. */
+	let da = $state(false);
 	let laedt = $state(false);
-	/** Solange der Finger zieht, folgt der Inhalt ohne Übergang. */
-	let zug_aktiv = $state(false);
+	/** Wie viele der zwölf Striche schon da sind, solange gezogen wird. */
+	let striche = $state(0);
 
 	const beschaeftigt = () =>
 		document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') !== null ||
 		document.activeElement instanceof HTMLInputElement ||
 		document.activeElement instanceof HTMLTextAreaElement;
 
-	/**
-	 * Liegt der Finger in einem eigenen Scrollbereich, der nicht oben
-	 * steht (Rezeptspalte ab 1100 px)? Dann scrollt das Ziehen ihn
-	 * zurück, statt die Seite neu zu laden.
-	 */
-	function innen_gescrollt(ziel: EventTarget | null): boolean {
-		for (let el = ziel instanceof Element ? ziel : null; el && el !== document.body; el = el.parentElement) {
-			if (el.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return true;
-		}
-		return false;
+	/* Der Inhalt rutscht mit nach unten, der Kringel steht in der Lücke.
+	   `main` ist nur verschoben, solange etwas zu sehen ist: Feste Elemente
+	   darin richteten sich sonst danach. */
+	const lauf = new Lauf(() => [
+		{ knoten: document.querySelector('main'), bild: (l) => ({ translate: `0 ${l}px` }) },
+		{ knoten: kringel, bild: (l) => ({ translate: `-50% ${l / 2 - 18}px`, opacity: String(Math.min(1, l / 24)) }) }
+	]);
+
+	async function zurueck(tempo = 0) {
+		if (await lauf.fahren(0, { feder: FEDER, tempo })) da = false;
 	}
 
-	async function neu_laden() {
-		if (laedt) return;
+	/** Länger dreht sich der Kringel nicht. Hängt der Abruf, ließe sich sonst auch nicht noch einmal ziehen. */
+	const HOECHSTENS_MS = 12_000;
+	const warten = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+	/** Zählt mit: Kommt ein alter Abruf doch noch zurück, beendet er nicht den neuen. */
+	let nr = 0;
+
+	async function neu_laden(tempo: number) {
+		const n = ++nr;
 		laedt = true;
-		const start = Date.now();
-		try {
-			await daten_laden();
-		} finally {
-			// Mindestens kurz sichtbar, sonst wirkt es, als passierte nichts.
-			const rest = 450 - (Date.now() - start);
-			if (rest > 0) await new Promise((r) => setTimeout(r, rest));
-			laedt = false;
-			zug = 0;
-		}
+		striche = 12;
+		void lauf.fahren(AB, { feder: FEDER, tempo });
+		// Mindestens kurz sichtbar, sonst wirkt es, als passierte nichts.
+		await Promise.all([Promise.race([laden().catch(() => undefined), warten(HOECHSTENS_MS)]), warten(450)]);
+		if (n !== nr) return;
+		laedt = false;
+		void zurueck();
 	}
+
+	/* Ein anderer Bereich lädt selbst, und er steht gleich an seinem Platz. Beim Nachladen ist die Adresse ein neues Objekt, der Weg darin bleibt derselbe. */
+	const ort = $derived(page.url.pathname);
+	$effect(() => {
+		void ort;
+		untrack(() => {
+			if (!laedt) return;
+			nr++;
+			laedt = da = false;
+			lauf.setzen(0);
+		});
+	});
 
 	onMount(() => {
-		let start_y: number | null = null;
-		let start_x = 0;
+		const seite = document.documentElement;
+		/** Gummiband wie am Rand jeder Liste: je weiter, desto zäher, bezogen auf die Höhe des Schirms. */
+		const hoehe = () => window.innerHeight;
+		const oben = () => window.scrollY <= 0;
+		let von = 0;
+		let ziel: EventTarget | null = null;
 
-		const beginn = (e: TouchEvent) => {
-			if (
-				!erlaubt ||
-				laedt ||
-				beschaeftigt() ||
-				window.scrollY > 0 ||
-				e.touches.length !== 1 ||
-				innen_gescrollt(e.target)
-			)
-				return;
-			start_y = e.touches[0].clientY;
-			start_x = e.touches[0].clientX;
-			zug_aktiv = true;
-		};
-		const bewegung = (e: TouchEvent) => {
-			if (start_y === null) return;
-			const roh = e.touches[0].clientY - start_y;
-			const quer = Math.abs(e.touches[0].clientX - start_x);
-			// Waagerecht ist Wischen auf einer Zeile, nicht Ziehen.
-			if (roh <= 0 || window.scrollY > 0 || quer > roh || innen_gescrollt(e.target)) {
-				zug = 0;
-				return;
-			}
-			// Gedämpft wie bei iOS: je weiter, desto zäher.
-			zug = Math.min(MAX, roh * 0.5);
-			if (e.cancelable) e.preventDefault();
-		};
-		const ende = () => {
-			if (start_y === null) return;
-			start_y = null;
-			zug_aktiv = false;
-			if (zug >= SCHWELLE) {
-				tick();
-				void neu_laden();
-			}
-			else zug = 0;
-		};
-		/** Das System hat die Geste übernommen: Losgelassen hat niemand. */
-		const abbruch = () => {
-			start_y = null;
-			zug_aktiv = false;
-			if (!laedt) zug = 0;
-		};
-
-		window.addEventListener('touchstart', beginn, { passive: true });
-		window.addEventListener('touchmove', bewegung, { passive: false });
-		window.addEventListener('touchend', ende);
-		window.addEventListener('touchcancel', abbruch);
-		return () => {
-			window.removeEventListener('touchstart', beginn);
-			window.removeEventListener('touchmove', bewegung);
-			window.removeEventListener('touchend', ende);
-			window.removeEventListener('touchcancel', abbruch);
-		};
+		return zug(
+			seite,
+			{
+				achse: 'y',
+				aufgesetzt: (e) => {
+					if (e.pointerType === 'mouse' || laedt || !oben() || !erlaubt(page.url.pathname) || beschaeftigt() || gehoert_anderem(e.target, null)) return null;
+					ziel = e.target;
+					if (lauf.faehrt) lauf.halt();
+					return {};
+				},
+				unserer: (richtung) => (richtung > 0 || lauf.lage > 0) && oben() && !gehoert_anderem(ziel, null),
+				greift: () => {
+					von = gummiband_weg(lauf.lage, hoehe());
+					da = true;
+				},
+				bewegt: (weg) => {
+					const l = gummiband(Math.max(0, von + weg), hoehe());
+					lauf.setzen(l);
+					const n = Math.min(12, Math.round((l / AB) * 12));
+					if (n === striche) return;
+					if (n === 12) tick();
+					striche = n;
+				},
+				los: (weg, tempo) => {
+					const w = Math.max(0, von + weg);
+					const v = w ? gummiband_tempo(w, tempo, hoehe()) : 0;
+					if (lauf.lage >= AB) void neu_laden(v);
+					else void zurueck(v);
+				},
+				nichts: () => {
+					if (lauf.lage) void zurueck();
+					else da = false;
+				}
+			},
+			{ knoten: seite, rollt: window, kante: oben, vorab: true }
+		);
 	});
-
-	/* Der Inhalt rutscht mit nach unten, der Kringel steht in der Lücke.
-	   main bekommt die Verschiebung nur während des Ziehens: eine
-	   Transformation würde sonst feste Elemente darin mitnehmen. */
-	$effect(() => {
-		const px = laedt ? SCHWELLE : zug;
-		const html = document.documentElement;
-		if (px > 0) html.style.setProperty('--aktualisieren-zug', `${px}px`);
-		else html.style.removeProperty('--aktualisieren-zug');
-		html.classList.toggle('aktualisieren-gezogen', px > 0);
-		html.classList.toggle('aktualisieren-federt', !zug_aktiv);
-	});
-
-	const sichtbar = $derived(laedt || zug > 4);
-	const versatz = $derived(laedt ? SCHWELLE : zug);
-	/** Wie viele der zwölf Striche schon da sind, solange gezogen wird. */
-	const striche = $derived(laedt ? 12 : Math.min(12, Math.round((zug / SCHWELLE) * 12)));
 </script>
 
-{#if sichtbar}
-	<div
-		class="aktualisieren"
-		class:laedt
-		style:transform="translate(-50%, {versatz / 2 - 18}px)"
-		role="status"
-		aria-live="polite"
-	>
+{#if da}
+	<div class="aktualisieren" class:laedt bind:this={kringel} role="status" aria-live="polite">
 		<svg viewBox="0 0 28 28" aria-hidden="true">
 			{#each { length: 12 } as _, i (i)}
 				<rect
@@ -164,14 +140,6 @@
 {/if}
 
 <style>
-	:global(html.aktualisieren-gezogen main) {
-		transform: translateY(var(--aktualisieren-zug, 0px));
-	}
-
-	:global(html.aktualisieren-federt main) {
-		transition: transform 0.25s ease;
-	}
-
 	.aktualisieren {
 		position: fixed;
 		top: calc(env(safe-area-inset-top) + 8px);
@@ -186,6 +154,8 @@
 		box-shadow: 0 1px 6px rgb(0 0 0 / 0.15);
 		color: var(--text-zweit);
 		pointer-events: none;
+		/* Bei 0 ist er noch nicht da. */
+		opacity: 0;
 	}
 
 	svg {

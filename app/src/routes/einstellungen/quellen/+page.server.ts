@@ -7,7 +7,7 @@ import { melden } from '#lib/server/live';
 import { quellen_stand } from '#lib/server/quellen';
 import { ersatz_name, ist_dienst, trennen, verbinden, verbindung_zeigen, type Dienst } from '#lib/server/verbindungen';
 
-export const load: PageServerLoad = async ({ depends }) => {
+export const load: PageServerLoad = async ({ depends, locals: { frische } }) => {
 	depends('app:alarme');
 	const [stand, alertmanager, regeln, messwerte, ersatz] = await Promise.all([
 		quellen_stand(),
@@ -17,6 +17,7 @@ export const load: PageServerLoad = async ({ depends }) => {
 		verbindung_zeigen('ersatz')
 	]);
 	return {
+		frische,
 		stand,
 		verbindungen: { alertmanager, regeln, messwerte, ersatz },
 		ersatz_name: ersatz_name(),

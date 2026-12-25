@@ -1,5 +1,5 @@
 import type { LayoutServerLoad } from './$types';
-import { zahl_aktiv } from '#lib/server/alarme';
+import { zahl_aktiv, zahl_gilt } from '#lib/server/alarme';
 import { bild_adresse } from '#lib/server/benutzerbild';
 import { db } from '#lib/server/db';
 import { benutzerBild } from '#lib/server/db/schema';
@@ -9,7 +9,10 @@ export const load: LayoutServerLoad = async ({ locals, depends, cookies }) => {
 	depends('app:alarme');
 	// Seitenleiste ab 1100 px offen oder eingeklappt (+layout.svelte), vom Gerät gemerkt.
 	const seitenleiste: 'auf' | 'zu' = cookies.get('vink_seitenleiste') === 'zu' ? 'zu' : 'auf';
-	if (!locals.benutzer) return { benutzer: null, aktiv: { alle: 0, laut: 0, kritisch: 0 }, seitenleiste };
+	const { frische } = locals;
+	// Vor der Zahl: Ein Abgleich, der dazwischenkommt, hat sie nicht bestätigt.
+	const gilt = await zahl_gilt();
+	if (!locals.benutzer) return { benutzer: null, aktiv: { alle: 0, laut: 0, kritisch: 0, gilt: false }, seitenleiste, frische };
 	const [bild] = await db
 		.select({ geholtAm: benutzerBild.geholtAm })
 		.from(benutzerBild)
@@ -21,7 +24,8 @@ export const load: LayoutServerLoad = async ({ locals, depends, cookies }) => {
 			anzeigename: locals.benutzer.anzeigename,
 			benutzername: locals.benutzer.benutzername
 		},
-		aktiv: await zahl_aktiv(),
-		seitenleiste
+		aktiv: { ...(await zahl_aktiv()), gilt },
+		seitenleiste,
+		frische
 	};
 };

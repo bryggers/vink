@@ -3,7 +3,7 @@
  * lesen, anlegen und aufheben.
  */
 import type { Abgleicher } from '#lib/wartung';
-import { json_abrufen, mit_geduld } from './abruf';
+import { AbrufFehler, json_abrufen, mit_geduld } from './abruf';
 import { zugang } from './verbindungen';
 
 export type AmAktiv = {
@@ -32,17 +32,18 @@ export async function am_verbunden(): Promise<boolean> {
 	return (await zugang('alertmanager')) !== null;
 }
 
-async function holen<T>(pfad: string, init?: { method: string; body?: string }): Promise<T> {
+async function holen<T>(pfad: string, init?: { method: string; body?: string }, hoechstens?: number): Promise<T> {
 	const z = await zugang('alertmanager');
 	if (!z) throw new Error('Alertmanager ist nicht verbunden.');
 	const fragen = (ms: number) => json_abrufen<T>(z, `/api/v2${pfad}`, { ...init, ms, headers: { 'content-type': 'application/json' } });
+	if (hoechstens) return fragen(hoechstens);
 	// Was etwas ändert, bekommt immer die volle Zeit: Sonst wäre es vielleicht geschehen, und Vink hielte es für gescheitert.
 	return init ? fragen(8000) : mit_geduld(z.url, 8000, fragen);
 }
 
 /** Eine Liste, sonst ein Fehler: Aus „nichts verstanden“ darf nie „nichts los“ werden. */
-async function liste_holen<T>(pfad: string): Promise<T[]> {
-	const l = await holen<T[]>(pfad);
+async function liste_holen<T>(pfad: string, hoechstens?: number): Promise<T[]> {
+	const l = await holen<T[]>(pfad, undefined, hoechstens);
 	if (!Array.isArray(l)) throw new Error('Alertmanager antwortet ohne Liste.');
 	return l;
 }
@@ -59,11 +60,14 @@ export async function am_gestartet(): Promise<Date | null> {
 
 /** Ablage für Stummschaltungen, solange Alertmanager verbunden ist (stummschaltungen.ts). */
 export const am_ablage = {
-	liste: () => liste_holen<Stummschaltung>('/silences'),
+	liste: (hoechstens?: number) => liste_holen<Stummschaltung>('/silences', hoechstens),
 	eine: (id: string) => holen<Stummschaltung>(`/silence/${id}`),
 	/** Mit `id` ändert Alertmanager die alte, notfalls als neue mit neuer Kennung. */
-	sichern: async (s: { id?: string; matchers: Abgleicher[]; startsAt: string; endsAt: string; createdBy: string; comment: string }) =>
-		(await holen<{ silenceID: string }>('/silences', { method: 'POST', body: JSON.stringify(s) })).silenceID,
+	sichern: async (s: { id?: string; matchers: Abgleicher[]; startsAt: string; endsAt: string; createdBy: string; comment: string }): Promise<string> => {
+		const r = await holen<{ silenceID?: unknown } | null | undefined>('/silences', { method: 'POST', body: JSON.stringify(s) });
+		if (typeof r?.silenceID !== 'string') throw new AbrufFehler('Alertmanager bestätigt ohne Kennung.', 200);
+		return r.silenceID;
+	},
 	aufheben: async (id: string) => {
 		await holen<void>(`/silence/${id}`, { method: 'DELETE' });
 	}

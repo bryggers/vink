@@ -21,10 +21,15 @@
 </script>
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import Symbol from './Symbol.svelte';
 	import { schliessbar } from '#lib/dialog';
+	import { blenden, klar } from '#lib/lauf';
+	import { klick_schlucken } from '#lib/zug';
 	/**
-	 * Kontextmenü nach langem Druck (oder Rechtsklick am Mac).
+	 * Kontextmenü nach langem Druck (oder Rechtsklick am Mac). Der Finger,
+	 * der es geöffnet hat, darf liegen bleiben, auf einen Eintrag gleiten
+	 * und dort loslassen, wie in iOS.
 	 *
 	 * context-menus.md › Best practices: wenige Einträge, nur die
 	 * passenden ("Hide unavailable menu items, don't dim them"), und
@@ -50,16 +55,78 @@
 
 	let dialog: HTMLDialogElement | undefined = $state();
 	let menue: HTMLDivElement | undefined = $state();
+	let grund: HTMLDivElement | undefined = $state();
 	let lage = $state({ links: 0, oben: 0 });
 
 	$effect(() => {
-		if (!dialog) return;
-		if (offen && !dialog.open) {
-			dialog.showModal();
-			platzieren();
-			menue?.querySelector<HTMLButtonElement>('button')?.focus();
-		} else if (!offen && dialog.open) dialog.close();
+		if (!dialog || !menue || !grund) return;
+		if (offen) untrack(auf);
+		else if (dialog.open) untrack(() => void zu());
 	});
+
+	let geht = false;
+	function auf() {
+		geht = false;
+		menue!.inert = false;
+		klar([menue, grund]);
+		if (!dialog!.open) dialog!.showModal();
+		platzieren();
+		menue!.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+		gleiten();
+	}
+
+	/** Blendet aus. Unterwegs gilt kein zweiter Tipp. */
+	async function zu() {
+		geht = true;
+		ab?.abort();
+		unter = null;
+		menue!.inert = true;
+		await blenden([menue, grund], false, 150);
+		if (geht) dialog?.close();
+	}
+
+	/* --- Der Finger, der es geöffnet hat, liegt noch ----------------------- */
+	/** Der Eintrag unter ihm. */
+	let unter = $state<HTMLButtonElement | null>(null);
+	let ab: AbortController | undefined;
+	function gleiten() {
+		ab?.abort();
+		ab = new AbortController();
+		const { signal } = ab;
+		let von: { x: number; y: number } | null = null;
+		const ende = () => {
+			ab?.abort();
+			unter = null;
+		};
+		window.addEventListener(
+			'pointermove',
+			(e) => {
+				if (e.pointerType === 'mouse') return ende();
+				von ??= { x: e.clientX, y: e.clientY };
+				// Ganz still hält ihn niemand. Erst wer sich bewegt, sucht sich etwas aus.
+				if (!unter && Math.hypot(e.clientX - von.x, e.clientY - von.y) < 8) return;
+				unter = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLButtonElement>('.menue button') ?? null;
+			},
+			{ signal }
+		);
+		window.addEventListener(
+			'pointerup',
+			() => {
+				const ziel = unter;
+				ende();
+				if (!ziel) return;
+				ziel.click();
+				klick_schlucken();
+			},
+			{ signal }
+		);
+		// Ein neuer Finger tippt, wie immer.
+		window.addEventListener('pointerdown', ende, { signal, capture: true });
+		window.addEventListener('pointercancel', ende, { signal });
+		// Sonst hielte Safari das Gleiten für Scrollen und bräche es ab.
+		window.addEventListener('touchmove', (e) => e.cancelable && e.preventDefault(), { signal, passive: false });
+	}
+	$effect(() => () => ab?.abort());
 
 	/* Wechselt der Inhalt bei offenem Menü (Kategorie-Auswahl), neu setzen. */
 	$effect(() => {
@@ -67,17 +134,19 @@
 		if (offen) requestAnimationFrame(platzieren);
 	});
 
-	/** Unter das Element, sonst darüber; nie aus dem Bild. */
+	/** Unter das Element, sonst darüber; nie aus dem Bild und nicht unter die Dynamic Island. */
 	function platzieren() {
 		if (!menue || !anker) return;
 		const b = menue.offsetWidth;
 		const h = menue.offsetHeight;
-		const rand = 8;
-		let links = anker.left + anker.width - b;
-		links = Math.min(Math.max(rand, links), window.innerWidth - b - rand);
-		let oben = anker.bottom + rand;
-		if (oben + h > window.innerHeight - rand) oben = Math.max(rand, anker.top - h - rand);
-		lage = { links, oben };
+		const abstand = 8;
+		// Was der Schirm selbst braucht, steht als Innenabstand am Dialog.
+		const s = getComputedStyle(dialog!);
+		const [o, r, u, l] = [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map((x) => parseFloat(x) || abstand);
+		const links = Math.max(l, Math.min(anker.left + anker.width - b, window.innerWidth - b - r));
+		let oben = anker.bottom + abstand;
+		if (oben + h > window.innerHeight - u) oben = Math.max(o, anker.top - h - abstand);
+		lage = { links, oben: Math.max(o, Math.min(oben, window.innerHeight - h - u)) };
 	}
 
 	function waehlen(e: Eintrag) {
@@ -94,13 +163,23 @@
 	}
 </script>
 
+<!-- Gedreht steht die Zeile woanders, und das Menü ragte aus dem Bild. -->
+<svelte:window onresize={() => offen && onschliessen()} />
+
 <dialog
 	bind:this={dialog}
 	use:schliessbar={onschliessen}
-	onclose={() => offen && !dialog?.open && onschliessen()}
+	onclose={() => {
+		if (dialog?.open) return;
+		ab?.abort();
+		klar([menue, grund]);
+		if (menue) menue.inert = false;
+		if (offen) onschliessen();
+	}}
 	oncontextmenu={(e) => e.preventDefault()}
 	aria-label={titel ?? 'Aktionen'}
 >
+	<div class="grund" bind:this={grund} aria-hidden="true"></div>
 	<div
 		class="menue glas"
 		role="menu"
@@ -121,6 +200,7 @@
 							role="radio"
 							aria-checked={o.an}
 							class:an={o.an}
+							class:unter={unter?.textContent?.trim() === o.text}
 							onclick={o.tun}
 						>
 							{o.text}
@@ -134,6 +214,8 @@
 				type="button"
 				role="menuitem"
 				class:zerstoerend={e.zerstoerend}
+				class:unter={unter?.dataset.text === e.text}
+				data-text={e.text}
 				onclick={() => waehlen(e)}
 			>
 				<span class="haken" aria-hidden="true">
@@ -159,20 +241,34 @@
 		max-width: none;
 		max-height: none;
 		margin: 0;
-		padding: 0;
+		/* Frei zu halten. Das Menü steht absolut und nimmt es in `platzieren()` auf. */
+		padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
 		border: 0;
+		background: transparent;
+		overflow: hidden;
+		/* Mit `hidden` rollte Safari den Dialog, um den Eintrag mit dem Fokus zu zeigen. */
+		overflow: clip;
+		/* Neben dem Menü scrollt nichts, auch nicht die Seite dahinter. */
+		touch-action: none;
+	}
+
+	/* Der Grund ist ein eigenes Element: Er blendet mit dem Menü aus. */
+	dialog::backdrop {
 		background: transparent;
 	}
 
-	dialog::backdrop {
+	.grund {
+		position: absolute;
+		inset: 0;
 		background: rgb(0 0 0 / 0.2);
+		pointer-events: none;
 	}
 
 	.menue {
 		position: absolute;
 		min-width: 15rem;
 		max-width: calc(100% - 16px);
-		max-height: calc(100% - 16px);
+		max-height: calc(100% - max(8px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
 		overflow-y: auto;
 		/* Dickes Glas, weil das Menü viel Text trägt (materials.md ›
 		   regular), mit der Rundung von iOS 26. Ohne
@@ -262,6 +358,7 @@
 	}
 
 	button:active,
+	button.unter,
 	button:focus-visible {
 		background: var(--flaeche-gedrueckt);
 		outline: none;

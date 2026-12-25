@@ -38,6 +38,26 @@ describe('Die Alarmseite', () => {
 		expect((await laden(id)).wert?.stumm?.map((s) => s.kommentar)).toEqual(['jetzt']);
 	});
 
+	it('sagt gleich, ob es eine Kurve geben kann: Nur dann hält die Seite ihr den Platz frei', async () => {
+		const messwerte = [{ metric: { app: 'nextcloud' }, values: [[1, '0']] }];
+		const g = await gegenstelle((a) => (a.pfad.startsWith('/api/v1/rules') ? { json: rules_antwort('vmalert', {}) } : { json: { status: 'success', data: { result: messwerte } } }));
+		const von_regel = await feuern('AnwendungNichtErreichbar', { alertgroup: 'anwendungen', app: 'nextcloud' });
+		const von_app = await feuern('WaescheFertig');
+		type Seite = { kurve: Promise<unknown> | null; mit_schwelle: boolean };
+		const seite = async (id: number) => (await laden(id)).wert as unknown as Seite;
+
+		await verbinden('regeln', g.url);
+		expect((await seite(von_regel)).kurve).toBeNull(); // Regeln ja, Messwerte nein: vmalert hat keine
+		await verbinden('messwerte', g.url);
+		expect(await seite(von_app)).toMatchObject({ kurve: null, mit_schwelle: false });
+		const s = await seite(von_regel);
+		expect(s.mit_schwelle).toBe(true);
+		expect(s.kurve).toBeInstanceOf(Promise);
+		// Dieselbe Angabe, die später die Kurve selbst macht: Sonst wechselte der Fußtext unter dem Finger.
+		expect(await s.kurve).toMatchObject({ schwelle: expect.any(Number) });
+		await g.zu();
+	});
+
 	it.each(['abc', '0', '-1', '1.5', '999999999999', '99999'])('gibt es nicht: %s', async (id) => {
 		expect((await laden(id)).wurf).toMatchObject({ status: 404 });
 	});

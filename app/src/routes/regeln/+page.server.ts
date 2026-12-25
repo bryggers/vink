@@ -7,14 +7,13 @@ import { kurz, laufende_wenn_da, quelle_name, regeln_verbunden, regelwerk } from
 
 const LAUTESTE = 5;
 
-export const load: PageServerLoad = async ({ depends }) => {
+export const load: PageServerLoad = async ({ depends, locals: { frische, zweifel } }) => {
 	depends('app:alarme');
-	depends('app:regeln');
-	const leer = { regeln: [], bereiche: [], lautest: [], quelle: 'Die Quelle', eigene: false, jetzt: new Date().toISOString() };
+	const leer = { frische, regeln: [], bereiche: [], lautest: [], quelle: 'Die Quelle', eigene: false, jetzt: new Date().toISOString() };
 	if (!(await regeln_verbunden())) return { stand: 'fehlt' as const, ...leer };
 	let werk;
 	try {
-		werk = await regelwerk();
+		werk = await regelwerk(zweifel);
 	} catch (f) {
 		console.warn('[regeln]', f instanceof Error ? f.message : f);
 		return { stand: 'stumm' as const, ...leer };
@@ -38,6 +37,7 @@ export const load: PageServerLoad = async ({ depends }) => {
 	}
 	const lautest = [...je_regel.values()].sort((a, b) => b.n - a.n).slice(0, LAUTESTE);
 	return {
+		frische,
 		stand: 'da' as const,
 		regeln: sortieren(liste),
 		bereiche: je_bereich(liste, bereiche_bilden(eigene, liste.map((r) => r.gruppe))),

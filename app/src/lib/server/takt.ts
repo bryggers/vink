@@ -1,5 +1,5 @@
 /** Was Vink von selbst tut, je Prozess ein Satz Zeitgeber. */
-import { abgleichen, aufraeumen } from './alarme';
+import { abgleich_stand, abgleichen, aufraeumen } from './alarme';
 import { takt } from './eingang';
 import { metriken_schicken } from './metriken';
 import { batterien_bereithalten } from './pleje';
@@ -36,7 +36,9 @@ export function starten() {
 	for (const t of halter.__vink_takt ?? []) clearTimeout(t);
 	halter.__vink_takt = laufend;
 	// Getrennt: Wartet das Melden auf einen Push-Dienst, stimmt „Aktiv“ trotzdem.
-	regelmaessig('abgleich', abgleichen, MINUTE, 3000);
+	// Gleich als Erstes: Bis Alertmanager geantwortet hat, steht überall „Prüfe Alarme …“. Startet er selbst gerade erst, klappt es vielleicht beim zweiten Mal.
+	regelmaessig('abgleich', abgleichen, MINUTE, 100);
+	regelmaessig('abgleich', async () => abgleich_stand()?.ok || abgleichen(), MINUTE, 3000);
 	regelmaessig('melden', () => takt({ nachholen: true }), MINUTE, 4000);
 	regelmaessig('nachtruhe', nachtruhe_pruefen, MINUTE);
 	regelmaessig('metriken', metriken_schicken, MINUTE);

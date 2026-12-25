@@ -13,7 +13,7 @@
 	import { abgleicher_fuer, passt, pruefen, type Umfeld } from '#lib/wartung';
 	import { an_der_wand, kalendertag } from '#lib/kalender';
 	import { dauer, tag_schluessel, uhrzeit } from '#lib/zeit';
-	import { tick } from '#lib/haptik';
+	import { spuerbar } from '#lib/haptik';
 	import Formblatt from './Formblatt.svelte';
 	import Aktionsblatt from './Aktionsblatt.svelte';
 	import Schalter from './Schalter.svelte';
@@ -49,7 +49,7 @@
 	const stand = () => JSON.stringify([anlass.trim(), ab_tag, ab_zeit, bis_tag, bis_zeit, alle, gewaehlt, kritisch]);
 
 	/** Vorgabe: morgen 10 bis 12 Uhr – meist kündigt man einen Termin für einen anderen Tag an. */
-	let vorgabe = '';
+	let vorgabe = $state.raw('');
 	let letzter_ab: Date | null = null;
 	function zuruecksetzen() {
 		anlass = '';
@@ -109,7 +109,6 @@
 	const laenge = $derived(bis.getTime() - ab.getTime());
 
 	function umschalten(schluessel: string) {
-		tick();
 		gewaehlt = gewaehlt.includes(schluessel) ? gewaehlt.filter((s) => s !== schluessel) : [...gewaehlt, schluessel];
 	}
 
@@ -131,7 +130,7 @@
 	const heute = kalendertag(new Date(), 0);
 </script>
 
-<Formblatt {offen} titel="Wartung planen" onschliessen={schliessen}>
+<Formblatt {offen} titel="Wartung planen" fragt_selbst={stand() !== vorgabe} onschliessen={schliessen}>
 	{#snippet links()}
 		<button type="button" class="kopfknopf" onclick={schliessen}>Abbrechen</button>
 	{/snippet}
@@ -141,7 +140,7 @@
 		</button>
 	{/snippet}
 
-	<form id="wartung-planen" onsubmit={planen} novalidate>
+	<form id="wartung-planen" onsubmit={planen} oninput={() => (fehler = null)} novalidate>
 		<div class="blatt-karte">
 			<label class="blatt-zeile">
 				<span class="nur-vorlesen">Anlass</span>
@@ -189,7 +188,7 @@
 					<div class="chips" role="group" aria-label="Bereiche">
 						{#each umfeld.bereiche as b (b.schluessel)}
 							{@const an = gewaehlt.includes(b.schluessel)}
-							<button type="button" role="checkbox" aria-checked={an} class="chip" class:wahl={an} onclick={() => umschalten(b.schluessel)}>
+							<button type="button" role="checkbox" use:spuerbar aria-checked={an} class="chip" class:wahl={an} onclick={() => umschalten(b.schluessel)}>
 								{b.name}
 							</button>
 						{/each}
@@ -243,6 +242,26 @@
 		justify-content: flex-end;
 		gap: var(--raum-3);
 		min-width: 0;
+	}
+
+	/* Datum und Uhrzeit sind 44 px hoch zu treffen. Der Rand nimmt zurück, was die Höhe
+	   dazugibt, die Zeile bleibt, wie sie ist. */
+	#wartung-planen .wann input {
+		--hoch: max(var(--treffflaeche), 1.3em);
+		height: var(--hoch);
+		margin-block: calc((max(var(--treffflaeche-eng), 1.3em) - var(--hoch)) / 2);
+	}
+
+	/* Bei großer Schrift steht die Uhrzeit unter dem Datum, statt dass beide abgeschnitten sind. */
+	@container style(--ab-ax1: 1px) {
+		.wann {
+			flex-wrap: wrap;
+			row-gap: var(--raum-1);
+		}
+
+		#wartung-planen .wann input {
+			flex: none;
+		}
 	}
 
 	/* Datum und Uhrzeit: Wert in der Akzentfarbe, ohne Kasten – Tippen

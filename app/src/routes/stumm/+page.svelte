@@ -22,11 +22,12 @@
 	import { langer_druck } from '#lib/druck';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
-	import { invalidate } from '$app/navigation';
 	import Wischzeile from '#lib/components/Wischzeile.svelte';
 	import { aktion } from '#lib/aktion';
 	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { nachladen } from '#lib/nachladen';
+	import { laufende_zeit } from '#lib/uhr.svelte';
 	import { kalendertag } from '#lib/kalender';
 	import { uhrzeit, tag_schluessel, tag_name } from '#lib/zeit';
 	import Seite from '#lib/components/Seite.svelte';
@@ -42,12 +43,8 @@
 	let frage = $state<Aufzuheben | null>(null);
 	let frage_offen = $state(false);
 	// Die Uhr läuft weiter, damit Ring und „noch …“ stimmen.
-	let jetzt = $state(new Date());
-	$effect(() => {
-		jetzt = new Date(data.jetzt);
-		const t = setInterval(() => (jetzt = new Date()), 30_000);
-		return () => clearInterval(t);
-	});
+	const uhr = laufende_zeit(() => data.jetzt);
+	const jetzt = $derived(new Date(uhr.ms));
 
 	/** Anteil, der noch übrig ist (1 = gerade angelegt, 0 = läuft ab). */
 	function rest(s: { beginn: string; bis: string }): number {
@@ -58,26 +55,27 @@
 	}
 
 	const je_schaltung = einmal();
-	const verlaengern = (s: Schaltung, um: '1h' | '4h' | '1d' = '1h') => je_schaltung(s.ids[0], () => laenger_machen(s, um));
+	const STUNDE = 3600_000;
+	const verlaengern = (s: Schaltung, um = STUNDE) => je_schaltung(s.ids[0], () => laenger_machen(s, um));
 	const sofort_aufheben = (s: Aufzuheben) => je_schaltung(s.ids[0], () => laut_machen(s));
 
-	async function laenger_machen(s: Schaltung, um: '1h' | '4h' | '1d') {
-		const r = await aktion<{ bis: string }>('/stumm?/verlaengern', { id: s.ids.join(','), um });
+	async function laenger_machen(s: Schaltung, um: number) {
+		const r = await aktion<{ bis: string }>('/stumm?/verlaengern', { id: s.ids.join(','), bis: new Date(Date.parse(s.bis) + um).toISOString() });
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
-		await invalidate('app:alarme', true);
+		await nachladen();
 		hinweis_zeigen({ text: `„${s.titel}“ stumm bis ${zeitpunkt(r.daten.bis, new Date())}` });
 	}
 
 	async function laut_machen(s: Aufzuheben) {
 		const r = await aktion('/stumm?/aufheben', { id: s.ids.join(',') });
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
-		await invalidate('app:alarme', true);
+		await nachladen();
 		hinweis_zeigen({
 			text: s.zustand === 'pending' ? `„${s.titel}“ abgesagt` : `„${s.titel}“ meldet sich wieder`,
 			rueckgaengig: async () => {
 				const z = await aktion('/stumm?/wiederherstellen', { id: s.ids.join(','), bis: s.bis, ab: s.beginn });
 				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-				await invalidate('app:alarme', true);
+				await nachladen();
 			}
 		});
 	}
@@ -89,9 +87,9 @@
 		const zu = () => (menue = null);
 		if (s.zustand === 'pending') return [{ text: 'Absagen', zerstoerend: true, tun: () => (zu(), void sofort_aufheben(s)) }];
 		return [
-			{ text: '1 Stunde länger', tun: () => (zu(), void verlaengern(s, '1h')) },
-			{ text: '4 Stunden länger', tun: () => (zu(), void verlaengern(s, '4h')) },
-			{ text: '1 Tag länger', tun: () => (zu(), void verlaengern(s, '1d')) },
+			{ text: '1 Stunde länger', tun: () => (zu(), void verlaengern(s)) },
+			{ text: '4 Stunden länger', tun: () => (zu(), void verlaengern(s, 4 * STUNDE)) },
+			{ text: '1 Tag länger', tun: () => (zu(), void verlaengern(s, 24 * STUNDE)) },
 			{ text: 'Aufheben', zerstoerend: true, tun: () => (zu(), void sofort_aufheben(s)) }
 		];
 	});
@@ -113,29 +111,29 @@
 			kritisch: p.kritisch ? '1' : '0'
 		});
 		if (!r.ok) return r.fehler;
-		await invalidate('app:alarme', true);
+		await nachladen();
 		const ids = r.daten.ids;
 		hinweis_zeigen({
-			text: `„${p.anlass}“ geplant: ${spanne({ beginn: r.daten.ab, bis: r.daten.bis })}`,
+			text: `„${p.anlass}“ geplant: ${spanne({ beginn: r.daten.ab, bis: r.daten.bis }, new Date())}`,
 			rueckgaengig: async () => {
-				const z = await aktion('/stumm?/aufheben', { id: ids });
+				const z = await aktion('/stumm?/aufheben', { id: ids, bis: r.daten.bis });
 				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-				await invalidate('app:alarme', true);
+				await nachladen();
 			}
 		});
 		return null;
 	}
 
 	/** Für Termine immer mit Tag: „Heute“, „Morgen“ oder „So., 20. Dez.“ */
-	function tag_text(d: string): string {
-		return tag_schluessel(d) === kalendertag(jetzt, 1) ? 'Morgen' : tag_name(d, jetzt);
+	function tag_text(d: string, heute: Date): string {
+		return tag_schluessel(d) === kalendertag(heute, 1) ? 'Morgen' : tag_name(d, heute);
 	}
 
 	/** „Morgen, 10:00 – 12:30“, am selben Tag ohne zweites Datum. */
-	function spanne(s: { beginn: string; bis: string }): string {
-		const a = `${tag_text(s.beginn)}, ${uhrzeit(s.beginn)}`;
+	function spanne(s: { beginn: string; bis: string }, heute = jetzt): string {
+		const a = `${tag_text(s.beginn, heute)}, ${uhrzeit(s.beginn)}`;
 		const gleich = tag_schluessel(s.beginn) === tag_schluessel(s.bis);
-		return `${a} – ${gleich ? uhrzeit(s.bis) : `${tag_text(s.bis)}, ${uhrzeit(s.bis)}`}`;
+		return `${a} – ${gleich ? uhrzeit(s.bis) : `${tag_text(s.bis, heute)}, ${uhrzeit(s.bis)}`}`;
 	}
 
 	let wartung_offen = $state(false);
@@ -143,18 +141,21 @@
 	const wartung_laeuft = $derived(data.schaltungen.some((s) => s.wartung));
 	async function wartung(dauer: string) {
 		wartung_sendet = true;
-		const r = await aktion<{ id: string; bis: string }>('/stumm?/wartung', { dauer });
+		const r = await aktion<{ id: string | null; bis: string }>('/stumm?/wartung', { dauer });
 		wartung_sendet = false;
 		wartung_offen = false;
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
-		await invalidate('app:alarme', true);
+		await nachladen();
+		const { id, bis } = r.daten;
 		hinweis_zeigen({
-			text: `Wartung bis ${zeitpunkt(r.daten.bis, new Date())}: nur Kritisches meldet sich`,
-			rueckgaengig: async () => {
-				const z = await aktion('/stumm?/aufheben', { id: r.daten.id });
-				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-				await invalidate('app:alarme', true);
-			}
+			text: `Wartung bis ${zeitpunkt(bis, new Date())}: nur Kritisches meldet sich`,
+			rueckgaengig: id
+				? async () => {
+						const z = await aktion('/stumm?/aufheben', { id, bis });
+						if (!z.ok) return hinweis_zeigen({ text: z.fehler });
+						await nachladen();
+					}
+				: undefined
 		});
 	}
 
@@ -220,7 +221,7 @@
 									beschriftung: 'Absagen',
 									vorlesen: `Wartung absagen: ${s.titel}`,
 									zerstoerend: true,
-									ausfuehren: () => void sofort_aufheben(s)
+									ausfuehren: () => sofort_aufheben(s)
 								}}
 							>
 								<div class="zeile">
@@ -261,13 +262,13 @@
 								beschriftung: '+1 Std.',
 								vorlesen: `Eine Stunde länger stumm: ${s.titel}`,
 								farbe: 'var(--stumm)',
-								ausfuehren: () => void verlaengern(s)
+								ausfuehren: () => verlaengern(s)
 							}}
 							rechts={{
 								beschriftung: 'Aufheben',
 								vorlesen: `Aufheben, wieder melden: ${s.titel}`,
 								zerstoerend: true,
-								ausfuehren: () => void sofort_aufheben(s)
+								ausfuehren: () => sofort_aufheben(s)
 							}}
 						>
 						<div class="zeile">
@@ -398,6 +399,14 @@
 	.mond {
 		color: var(--stumm);
 		display: inline-flex;
+	}
+
+	/* Ring und Kalender wachsen mit der Schrift (app.css, `--kaestchen`). */
+	.ring,
+	.plakette-kalender {
+		width: var(--kaestchen);
+		height: var(--kaestchen);
+		font-size: min(1em, 29px);
 	}
 
 	@media (prefers-reduced-motion: reduce) {

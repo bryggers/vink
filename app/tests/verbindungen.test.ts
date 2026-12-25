@@ -133,11 +133,11 @@ describe('Regeln', () => {
 		await eintragen('regeln', (await dienst()).url);
 		const werk = await regelwerk();
 		const [warnung] = werk.regeln.filter((r) => r.name === 'PlatteFastVoll');
-		expect(regel_abgleicher(warnung, werk).map((m) => `${m.name}=${m.value}`)).toEqual(['alertname=PlatteFastVoll', 'alertgroup=speicher', 'severity=warning']);
+		expect(regel_abgleicher(warnung, werk.art).map((m) => `${m.name}=${m.value}`)).toEqual(['alertname=PlatteFastVoll', 'alertgroup=speicher', 'severity=warning']);
 		const last = werk.regeln.find((r) => r.name === 'LastHoch')!;
-		expect(regel_abgleicher(last, werk).map((m) => m.name)).toEqual(['alertname', 'alertgroup']);
+		expect(regel_abgleicher(last, werk.art).map((m) => m.name)).toEqual(['alertname', 'alertgroup', 'severity']);
 		const schaltung = { id: '1', startsAt: '', endsAt: '', updatedAt: '', createdBy: '', comment: '', status: { state: 'active' as const } };
-		expect(stumm_fuer(last, werk.art, [{ ...schaltung, matchers: regel_abgleicher(last, werk) }])).toHaveLength(1);
+		expect(stumm_fuer(last, werk.art, [{ ...schaltung, matchers: regel_abgleicher(last, werk.art) }])).toHaveLength(1);
 		expect(stumm_fuer(last, werk.art, [{ ...schaltung, matchers: [{ name: 'host', value: 'nas', isRegex: false }] }])).toHaveLength(0);
 	});
 

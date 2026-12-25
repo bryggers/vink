@@ -9,6 +9,7 @@
 	 * Wechsel der Ansicht stehen.
 	 */
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
+	import { suchfeld } from '#lib/eingabe';
 	import { SCHWERE, schwere as schwere_von } from '#lib/schwere';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
@@ -96,8 +97,9 @@
 			autocomplete="off"
 			autocorrect="off"
 			spellcheck="false"
+			autocapitalize="none"
 			enterkeyhint="search"
-			onkeydown={(e) => e.key === 'Escape' && (suche = '')}
+			use:suchfeld={() => (suche = '')}
 		/>
 		{#if suche}
 			<button type="button" class="leeren" aria-label="Suche leeren" onclick={() => (suche = '')}>
@@ -206,7 +208,9 @@
 	.filter {
 		display: flex;
 		gap: var(--raum-2);
-		margin: calc(-1 * var(--raum-2)) 0 var(--raum-4);
+		/* Die Reihe rollt seitlich und klemmt deshalb auch oben und unten: Der Platz für die Treffflächen liegt in ihr, der Abstand nach außen wird um dasselbe Maß kleiner. Oben 5 px, darüber fängt schon das Suchfeld an. */
+		margin: calc(-1 * var(--raum-2) - 5px) 0 calc(var(--raum-4) - 7px);
+		padding-block: 5px 7px;
 		overflow-x: auto;
 		scrollbar-width: none;
 	}
@@ -236,7 +240,7 @@
 	.filter button::after {
 		content: '';
 		position: absolute;
-		inset: -6px 0;
+		inset: -5px 0 -7px;
 	}
 
 	.filter .punkt {
@@ -322,6 +326,14 @@
 
 	.dauer {
 		color: var(--text-zweit);
+	}
+
+	/* Unter dem Text stehen Uhrzeit und Dauer nebeneinander. */
+	@container style(--ab-ax1: 1px) {
+		.zeit {
+			flex-flow: row wrap;
+			column-gap: 0.6em;
+		}
 	}
 
 	.mehrzeilig {

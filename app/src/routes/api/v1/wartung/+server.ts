@@ -4,6 +4,7 @@ import { EingabeFehler } from '#lib/server/fehler';
 import { wartung_beenden, wartung_beginnen } from '#lib/server/wartung';
 
 const nicht_da = (f: unknown): never => {
+	if (f instanceof EingabeFehler) throw f;
 	console.error('[wartung] Alertmanager:', (f as Error).message);
 	throw new EingabeFehler('Alertmanager ist gerade nicht erreichbar.', 503);
 };

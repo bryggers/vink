@@ -7,9 +7,11 @@ import { eq, gt } from 'drizzle-orm';
 import { normale_schwere } from '#lib/schwere';
 import { passt, type Abgleicher } from '#lib/wartung';
 import { ist_uuid } from '#lib/uuid';
+import { AbrufFehler, NichtErreicht } from './abruf';
 import { am_ablage, am_verbunden, type Stummschaltung } from './alertmanager';
 import { db } from './db';
-import { stummschaltung } from './db/schema';
+import { alarm, stummschaltung } from './db/schema';
+import { EingabeFehler } from './fehler';
 import { bei_wechsel } from './verbindungen';
 
 export type { Stummschaltung } from './alertmanager';
@@ -35,7 +37,7 @@ function lesen(z: typeof stummschaltung.$inferSelect, jetzt = Date.now()): Stumm
 }
 
 const eigene_ablage: Ablage = {
-	liste: async () =>
+	liste: async (): Promise<Stummschaltung[]> =>
 		(
 			await db
 				.select()
@@ -77,7 +79,7 @@ const eigene_ablage: Ablage = {
 const ablage = async (): Promise<Ablage> => ((await am_verbunden()) ? am_ablage : eigene_ablage);
 
 const pruefen = (id: string) => {
-	if (!ist_uuid(id)) throw new Error('Ungültige Kennung.');
+	if (!ist_uuid(id)) throw new EingabeFehler('Ungültige Kennung.');
 	return id;
 };
 
@@ -125,6 +127,31 @@ export async function laufende_oder_gemerkte(): Promise<Stummschaltung[] | null>
 	}
 }
 
+/** Ob es geschehen ist, weiß niemand. */
+export class Unklar extends EingabeFehler {
+	constructor() {
+		super('Alertmanager antwortet nicht. Ob es geklappt hat, ist unklar.', 503);
+	}
+}
+
+/**
+ * Ändert etwas in der Ablage. Kommt keine Antwort, sieht es einen Moment später
+ * in der Liste nach, denn Alertmanager speichert, bevor er antwortet. Steht es
+ * auch dort nicht, beweist das nichts: Vielleicht ist er noch dabei.
+ */
+async function sicher_aendern<T>(tun: () => Promise<T>, da: (liste: Stummschaltung[]) => T | undefined): Promise<T> {
+	try {
+		return await tun();
+	} catch (f) {
+		// Ein klares Nein ist eins, und wo keiner abnahm, kam auch nichts an.
+		if (!(f instanceof AbrufFehler) || f instanceof NichtErreicht || (f.status >= 300 && f.status < 500)) throw f;
+		await new Promise((weiter) => setTimeout(weiter, 700));
+		const doch = da(await (await ablage()).liste(2000).catch(() => []));
+		if (doch === undefined) throw new Unklar();
+		return doch;
+	}
+}
+
 const ausser_schwere = (m: Abgleicher) => m.name === 'severity' && m.isEqual === false;
 
 /**
@@ -136,41 +163,64 @@ export const stumm_durch = (labels: Record<string, string>, laufend: Stummschalt
 	laufend.some((s) => passt(s.matchers, labels) && passt(s.matchers.filter(ausser_schwere), { severity: normale_schwere(labels.severity) }));
 
 const abgleicher_text = (m: Abgleicher[]) => JSON.stringify(m.map((a) => [a.name, a.value, a.isRegex, a.isEqual ?? true].join('\n')).sort());
-const fast_gleich = (x: string, y: string) => Math.abs(Date.parse(x) - Date.parse(y)) < 10_000;
+/** Uhren und Wege: So genau trifft niemand denselben Moment. */
+const ETWA_MS = 10_000;
 
-/**
- * Legt eine Schaltung an und gibt ihre Kennung zurück. Gibt es seit eben genau
- * diese schon, etwa weil zwei zugleich getippt haben, genügt die: Von zweien
- * höbe „Rückgängig“ nur eine auf, und es bliebe still.
- */
-export function stummschalten(s: {
+type NeueSchaltung = {
 	abgleicher: Abgleicher[];
 	/** Beginn, Vorgabe jetzt. In der Zukunft: geplante Wartung (Zustand `pending`). */
 	ab?: Date;
 	bis: Date;
 	von: string;
 	kommentar: string;
-}): Promise<string> {
+	/** Endet eine laufende später, soll trotzdem diese hier gelten. */
+	genau?: boolean;
+};
+/** `neu`: Es hat sich etwas geändert. Nur dann gibt es etwas zurückzunehmen. `bis`: So lange gilt sie. */
+export type Geschaltet = { id: string; bis: Date; neu: boolean };
+
+/**
+ * Schaltet stumm. Läuft genau diese Schaltung schon mindestens so lange, etwa
+ * weil zwei zugleich tippen, ändert sich nichts. `noch` prüft unmittelbar davor,
+ * ob der Auftrag noch gilt, und wirft sonst.
+ */
+export function stummschalten(s: NeueSchaltung, noch?: () => Promise<void>): Promise<Geschaltet> {
 	return der_reihe_nach(async () => {
-		const neu = {
-			matchers: s.abgleicher.map((a) => ({ ...a, isEqual: a.isEqual ?? true })),
-			startsAt: (s.ab ?? new Date()).toISOString(),
-			endsAt: s.bis.toISOString(),
-			createdBy: s.von,
-			comment: s.kommentar
+		const ab = s.ab ?? new Date();
+		const genuegt = (x: Stummschaltung) => {
+			const laenger = Date.parse(x.endsAt) - s.bis.getTime();
+			return (
+				x.status.state !== 'expired' &&
+				x.comment === s.kommentar &&
+				abgleicher_text(x.matchers) === abgleicher_text(s.abgleicher) &&
+				Date.parse(x.startsAt) < ab.getTime() + ETWA_MS &&
+				laenger > -ETWA_MS &&
+				(!s.genau || laenger < ETWA_MS)
+			);
 		};
-		const da = (await stummschaltungen()).find(
-			(x) => x.status.state !== 'expired' && x.comment === neu.comment && fast_gleich(x.startsAt, neu.startsAt) && fast_gleich(x.endsAt, neu.endsAt) && abgleicher_text(x.matchers) === abgleicher_text(neu.matchers)
+		const liste = await stummschaltungen();
+		await noch?.();
+		const da = liste.find(genuegt);
+		if (da) return { id: da.id, bis: new Date(da.endsAt), neu: false };
+		const id = await sicher_aendern(
+			async () =>
+				(await ablage()).sichern({
+					matchers: s.abgleicher.map((a) => ({ ...a, isEqual: a.isEqual ?? true })),
+					startsAt: ab.toISOString(),
+					endsAt: s.bis.toISOString(),
+					createdBy: s.von,
+					comment: s.kommentar
+				}),
+			(l) => l.find(genuegt)?.id
 		);
-		return da?.id ?? (await ablage()).sichern(neu);
+		return { id, bis: s.bis, neu: true };
 	});
 }
 
 let zuletzt: Promise<unknown> = Promise.resolve();
 /**
- * Verlängern heißt lesen und zurückschreiben. Eins nach dem anderen: Sonst
- * zählt von zwei schnellen Tipps auf „+1 Std.“ nur einer, oder was jemand
- * dazwischen aufhebt, ist wieder da.
+ * Eins nach dem anderen: Jede Änderung liest erst, was gerade gilt. Täten das
+ * zwei zugleich, wäre wieder da, was jemand dazwischen aufhebt.
  */
 function der_reihe_nach<T>(f: () => Promise<T>): Promise<T> {
 	const dran = zuletzt.then(f);
@@ -178,32 +228,49 @@ function der_reihe_nach<T>(f: () => Promise<T>): Promise<T> {
 	return dran;
 }
 
-/** Beim Verlängern vergibt Alertmanager eine neue Kennung. Wer noch die alte in der Hand hat, meint dieselbe Schaltung. */
-const nachfolger = new Map<string, string>();
-const heutige = (id: string): string => (nachfolger.has(id) ? heutige(nachfolger.get(id)!) : id);
+/** `undefined`: Es gibt sie nicht mehr. Alertmanager vergibt beim Ändern eine neue Kennung, die alte ist dann vorbei. */
+const laufende_eine = async (id: string) => (await stummschaltungen()).find((s) => s.id === pruefen(id) && s.status.state !== 'expired');
 
-export function aufheben(id: string): Promise<void> {
+/**
+ * Hebt auf. `false`: Da lief sie schon nicht mehr. Mit `bis`, für „Rückgängig“,
+ * nur, wenn sie noch genau so gilt, wie man sie selbst gesetzt hat: Was jemand
+ * inzwischen daran geändert hat, gehört ihm.
+ */
+export function aufheben(id: string, bis?: Date): Promise<boolean> {
 	return der_reihe_nach(async () => {
-		const jetzige = heutige(pruefen(id));
-		await (await ablage()).aufheben(jetzige);
-		if (gemerkt) gemerkt.liste = gemerkt.liste.filter((s) => s.id !== jetzige);
+		const s = await laufende_eine(id);
+		if (!s || (bis && !(Math.abs(Date.parse(s.endsAt) - bis.getTime()) <= 1000))) return false;
+		await sicher_aendern(
+			async () => {
+				await (await ablage()).aufheben(id);
+				return true;
+			},
+			(l) => l.some((x) => x.id === id && x.status.state === 'expired') || undefined
+		);
+		if (gemerkt) gemerkt.liste = gemerkt.liste.filter((x) => x.id !== id);
+		return true;
 	});
 }
 
-/**
- * Verlängert um `ms`, gerechnet vom bisherigen Ende (oder von jetzt, wenn
- * das schon vorbei ist). Alertmanager ersetzt eine laufende Schaltung
- * dabei womöglich durch eine neue mit neuer Kennung; die gibt es zurück.
- */
-export function verlaengern(id: string, ms: number): Promise<{ id: string; bis: Date }> {
+/** Verlängert bis `bis` und sagt, bis wann sie danach gilt. Kommt derselbe Auftrag zweimal, ändert der zweite nichts. `null`: Es gibt sie nicht mehr. */
+export function verlaengern(id: string, bis: Date): Promise<Date | null> {
 	return der_reihe_nach(async () => {
-		const a = await ablage();
-		const s = await a.eine(heutige(pruefen(id)));
-		const bis = new Date(Math.max(new Date(s.endsAt).getTime(), Date.now()) + ms);
-		const neu = await a.sichern({ id: s.id, matchers: s.matchers, startsAt: s.startsAt, endsAt: bis.toISOString(), createdBy: s.createdBy, comment: s.comment });
-		if (neu !== s.id) nachfolger.set(s.id, neu);
-		return { id: neu, bis };
+		const s = await laufende_eine(id);
+		if (!s) return null;
+		const ende = new Date(s.endsAt);
+		if (ende >= bis) return ende;
+		await sicher_aendern(
+			async () => (await ablage()).sichern({ id, matchers: s.matchers, startsAt: s.startsAt, endsAt: bis.toISOString(), createdBy: s.createdBy, comment: s.comment }),
+			(l) => l.find((x) => x.comment === s.comment && abgleicher_text(x.matchers) === abgleicher_text(s.matchers) && Date.parse(x.endsAt) === bis.getTime())?.id
+		);
+		return bis;
 	});
+}
+
+/** Was von Hand gesetzt wird, endet in absehbarer Zeit. */
+export function ende_pruefen(bis: Date) {
+	const ms = bis.getTime() - Date.now();
+	if (!(ms > 60_000) || ms > 40 * 86400_000) throw new EingabeFehler('Das Ende liegt nicht in einem sinnvollen Bereich.');
 }
 
 /**
@@ -213,27 +280,27 @@ export function verlaengern(id: string, ms: number): Promise<{ id: string; bis: 
  * kannte es). Die Abgleicher kommen aus der aufgehobenen Schaltung, die
  * noch eine Weile stehen bleibt.
  */
-export async function wiederherstellen(id: string, bis: Date, ab?: Date): Promise<string> {
-	const jetzt = Date.now();
-	if (!(bis.getTime() > jetzt + 60_000) || bis.getTime() > jetzt + 40 * 86400_000) {
-		throw new Error('Ende liegt nicht in einem sinnvollen Bereich.');
-	}
+export async function wiederherstellen(id: string, bis: Date, ab?: Date): Promise<Geschaltet> {
+	ende_pruefen(bis);
 	const s = await (await ablage()).eine(pruefen(id));
 	// Eine geplante Wartung, die noch nicht begonnen hat, beginnt wieder zur alten Zeit.
-	const beginn = ab && ab.getTime() > jetzt ? ab : undefined;
+	const beginn = ab && ab.getTime() > Date.now() ? ab : undefined;
 	return stummschalten({ abgleicher: s.matchers, ab: beginn, bis, von: s.createdBy, kommentar: s.comment });
 }
 
-/** Einen Alarm stummschalten, nur diesen oder alle seiner Art. */
-export function alarm_stummschalten(
-	a: { name: string; labels: Record<string, string> },
-	umfang: 'dieser' | 'alle',
-	bis: Date,
-	von: string
-): Promise<string> {
+/**
+ * Für `noch`: Genau dieser Alarm feuert. War der Auftrag lange unterwegs,
+ * brennt es vielleicht schon ein neues Mal, und davon weiß der, der getippt
+ * hat, noch nichts.
+ */
+export const feuert_noch = (id: number) => async () => {
+	const [heute] = await db.select({ zustand: alarm.zustand }).from(alarm).where(eq(alarm.id, id));
+	if (heute?.zustand !== 'feuert') throw new EingabeFehler('Dieser Alarm ist schon behoben.', 409);
+};
+
+/** Einen Alarm stummschalten, nur diesen oder alle seiner Art. Mit `id` nur, solange er feuert. */
+export function alarm_stummschalten(a: { id?: number; name: string; labels: Record<string, string> }, umfang: 'dieser' | 'alle', bis: Date, von: string): Promise<Geschaltet> {
 	const abgleicher: Abgleicher[] =
-		umfang === 'alle'
-			? [{ name: 'alertname', value: a.name, isRegex: false }]
-			: Object.entries(a.labels).map(([name, value]) => ({ name, value, isRegex: false }));
-	return stummschalten({ abgleicher, bis, von, kommentar: umfang === 'alle' ? `Vink: alle ${a.name}` : `Vink: ${a.name}` });
+		umfang === 'alle' ? [{ name: 'alertname', value: a.name, isRegex: false }] : Object.entries(a.labels).map(([name, value]) => ({ name, value, isRegex: false }));
+	return stummschalten({ abgleicher, bis, von, kommentar: umfang === 'alle' ? `Vink: alle ${a.name}` : `Vink: ${a.name}` }, a.id === undefined ? undefined : feuert_noch(a.id));
 }

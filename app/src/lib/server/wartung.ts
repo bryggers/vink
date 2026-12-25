@@ -13,7 +13,8 @@ import { eigene_bereiche } from './bereiche';
 import { takt } from './eingang';
 import { melden } from './live';
 import { regelwerk_wenn_da } from './regeln';
-import { aufheben, stummschalten, stummschaltungen, type Stummschaltung } from './stummschaltungen';
+import { inzwischen_anders } from './fehler';
+import { aufheben, stummschalten, stummschaltungen, type Geschaltet, type Stummschaltung } from './stummschaltungen';
 
 /** Was die Wartung über Regeln und Alarme wissen muss (lib/wartung.ts). */
 export async function umfeld_holen(schweren: string[]): Promise<Umfeld> {
@@ -35,6 +36,16 @@ export async function nachziehen() {
 	melden();
 }
 
+/** „Rückgängig“ nach dem Stummschalten: Das Formular nennt die eigenen Schaltungen und ihr Ende. */
+export async function zuruecknehmen(form: FormData) {
+	const bis = new Date(String(form.get('bis') ?? ''));
+	let geaendert = false;
+	for (const id of String(form.get('id') ?? '').split(',')) geaendert = (await aufheben(id, bis)) || geaendert;
+	if (!geaendert) throw inzwischen_anders();
+	await nachziehen();
+	return { erledigt: true };
+}
+
 const ist_wartung = (s: Stummschaltung) => s.comment === WARTUNG_KOMMENTAR || kommentar_lesen(s.comment) !== null;
 
 export type LaufendeWartung = { bis: string; anlass: string; auch_kritisches: boolean };
@@ -53,20 +64,21 @@ export function laufende_wartung(liste: Stummschaltung[]): LaufendeWartung | nul
  * endet erst, wenn die neue steht, damit dazwischen nichts laut wird. Mit
  * `dazu` bleibt sie: Auf der Stumm-Seite sieht man beide.
  */
-export async function wartung_beginnen(o: { bis: Date; von: string; anlass?: string | null; kritisch?: boolean; dazu?: boolean }): Promise<string> {
+export async function wartung_beginnen(o: { bis: Date; von: string; anlass?: string | null; kritisch?: boolean; dazu?: boolean }): Promise<Geschaltet> {
 	const alte = o.dazu ? [] : (await stummschaltungen()).filter((s) => s.status.state === 'active' && ist_wartung(s));
 	const { kritisch } = await umfeld_holen(schweren_von(await aktive()));
-	const id = await stummschalten({
+	const neue = await stummschalten({
 		abgleicher: [{ name: 'alertname', value: '.+', isRegex: true }, ...SCHUTZ, ...(o.kritisch ? [] : [ohne_kritisch(kritisch)])],
 		bis: o.bis,
 		von: o.von,
+		genau: !o.dazu,
 		// Mit Anlass heißt sie überall so, wie eine geplante.
 		kommentar: o.anlass ? kommentar(o.anlass, neue_kennung()) : WARTUNG_KOMMENTAR
 	});
 	// Lief genau diese schon, ist sie zugleich die neue (stummschalten).
-	for (const s of alte) if (s.id !== id) await aufheben(s.id);
+	for (const s of alte) if (s.id !== neue.id) await aufheben(s.id);
 	await nachziehen();
-	return id;
+	return neue;
 }
 
 /** Beendet, was gerade an Wartung läuft; Geplantes bleibt. `false`, wenn keine lief. */

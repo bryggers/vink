@@ -61,15 +61,15 @@ async function lesen(): Promise<Map<Dienst, Zugang>> {
 	return aus;
 }
 
-const beim_wechsel: (() => void)[] = [];
-/** Für Module, die etwas von einer Verbindung zwischenspeichern. */
-export function bei_wechsel(f: () => void) {
+const beim_wechsel: ((d?: Dienst) => void)[] = [];
+/** Für Module, die etwas von einer Verbindung zwischenspeichern. Ohne `d` kann sich jede geändert haben. */
+export function bei_wechsel(f: (d?: Dienst) => void) {
 	beim_wechsel.push(f);
 }
 
-export function verbindungen_vergessen() {
+export function verbindungen_vergessen(d?: Dienst) {
 	speicher = undefined;
-	for (const f of beim_wechsel) f();
+	for (const f of beim_wechsel) f(d);
 }
 
 export async function zugang(d: Dienst): Promise<Zugang | null> {
@@ -193,7 +193,7 @@ export async function verbinden(d: Dienst, neu: NeueVerbindung): Promise<string>
 	const befund = await verbindung_pruefen(d, { url, token });
 	const werte = { url, token, link, geaendertAm: new Date() };
 	await db.insert(verbindung).values({ dienst: d, ...werte }).onConflictDoUpdate({ target: verbindung.dienst, set: werte });
-	verbindungen_vergessen();
+	verbindungen_vergessen(d);
 	// Beim Ersatzweg steckt das Geheimnis meist im Pfad (…/api/webhook/<Kennung>).
 	console.log(`[verbindung] ${d}: ${d === 'ersatz' ? new URL(url).origin : adresse_zeigen(url)} (${befund}).`);
 	return befund;
@@ -202,7 +202,7 @@ export async function verbinden(d: Dienst, neu: NeueVerbindung): Promise<string>
 /** Trennt, was in der App eingetragen wurde. `false`, wenn die Umgebung danach weiter gilt. */
 export async function trennen(d: Dienst): Promise<boolean> {
 	await db.delete(verbindung).where(eq(verbindung.dienst, d));
-	verbindungen_vergessen();
+	verbindungen_vergessen(d);
 	console.log(`[verbindung] ${d} getrennt.`);
 	return (await zugang(d)) === null;
 }

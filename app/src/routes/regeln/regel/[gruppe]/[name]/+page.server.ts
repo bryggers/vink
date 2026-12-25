@@ -5,25 +5,24 @@ import { bereiche_bilden } from '#lib/bereiche';
 import { bereich_von, regel_aus_pfad, type Regelwerk } from '#lib/regeln';
 import { bis, WARTUNG_KOMMENTAR } from '#lib/stumm';
 import { kommentar_lesen } from '#lib/wartung';
-import { abgleichen, aktive, haeufigkeit, je_tag, letzte_einer_regel } from '#lib/server/alarme';
+import { aktive, haeufigkeit, je_tag, letzte_einer_regel } from '#lib/server/alarme';
 import { eigene_bereiche } from '#lib/server/bereiche';
-import { takt } from '#lib/server/eingang';
-import { melden } from '#lib/server/live';
+import { gescheitert, inzwischen_anders } from '#lib/server/fehler';
 import { messwerte_zugang } from '#lib/server/messwerte';
 import { laufende_wenn_da, quelle_name, regel_abgleicher, regel_link, regelwerk, stumm_fuer, stummbar, type Regel } from '#lib/server/regeln';
 import { aufheben, stummschalten, wiederherstellen } from '#lib/server/stummschaltungen';
+import { nachziehen, zuruecknehmen } from '#lib/server/wartung';
 
 function regel_suchen(werk: Regelwerk, params: { gruppe: string; name: string }): Regel | null {
 	const { name, nr } = regel_aus_pfad(params.name);
 	return werk.regeln.find((x) => x.gruppe === params.gruppe && x.name === name && x.nr === nr) ?? null;
 }
 
-export const load: PageServerLoad = async ({ params, depends }) => {
+export const load: PageServerLoad = async ({ params, depends, locals }) => {
 	depends('app:alarme');
-	depends('app:regeln');
 	let werk: Regelwerk;
 	try {
-		werk = await regelwerk();
+		werk = await regelwerk(locals.zweifel);
 	} catch {
 		error(503, 'Die Regeln lassen sich gerade nicht lesen.');
 	}
@@ -46,6 +45,7 @@ export const load: PageServerLoad = async ({ params, depends }) => {
 	const vorlagen = Object.values(r.annotationen);
 
 	return {
+		frische: locals.frische,
 		regel: {
 			gruppe: r.gruppe,
 			name: r.name,
@@ -111,62 +111,57 @@ function art_der_schaltung(kommentar: string, r: Regel): string {
 	return kommentar || 'Stummschaltung';
 }
 
-const regel_kommentar = (r: Pick<Regel, 'name' | 'gruppe' | 'nr'>) => `Vink: Regel ${r.gruppe}/${r.name}${r.nr ? `~${r.nr}` : ''}`;
+const regel_kommentar = (r: Pick<Regel, 'name' | 'gruppe'>) => `Vink: Regel ${r.gruppe}/${r.name}`;
 
 const kennung = (v: FormDataEntryValue | null) => String(v ?? '').trim();
 
 export const actions: Actions = {
-	/** Die ganze Regel stumm, auch wenn sie gerade ruhig ist. Nicht für die Regeln über Vink selbst. */
+	/**
+	 * Die ganze Regel stumm, auch wenn sie gerade ruhig ist. Nicht für die Regeln
+	 * über Vink selbst. Welche gemeint ist, sagen Gruppe, Name und Schwere: Die
+	 * Nummer in der Adresse zählt nur, die wievielte sie in der Quelle ist, und
+	 * das ändert sich mit jeder Zeile, die dort jemand verschiebt.
+	 */
 	stummschalten: async ({ params, request, locals }) => {
-		const werk = await regelwerk().catch(() => null);
-		const r = werk && regel_suchen(werk, params);
-		if (!werk || !r) return fail(404, { fehler: 'Diese Regel gibt es nicht (mehr).' });
-		if (!stummbar(r)) return fail(400, { fehler: 'Die Regeln über Vink selbst bleiben immer laut.' });
-		const ende = bis(String((await request.formData()).get('dauer') ?? ''));
+		const form = await request.formData();
+		const ende = bis(String(form.get('dauer') ?? ''));
 		if (!ende) return fail(400, { fehler: 'Unbekannte Dauer.' });
+		const werk = await regelwerk().catch(() => null);
+		const { name } = regel_aus_pfad(params.name);
+		if (!werk) return fail(503, { fehler: 'Die Regeln lassen sich gerade nicht lesen.' });
+		const r = werk.regeln.find((x) => x.gruppe === params.gruppe && x.name === name && x.schwere === form.get('schwere'));
+		if (!r) return fail(404, { fehler: 'Diese Regel gibt es so nicht mehr.' });
+		if (!stummbar(r)) return fail(400, { fehler: 'Die Regeln über Vink selbst bleiben immer laut.' });
 		try {
-			const id = await stummschalten({
-				abgleicher: regel_abgleicher(r, werk),
-				bis: ende,
-				von: locals.benutzer?.benutzername ?? 'vink',
-				kommentar: regel_kommentar(r)
-			});
-			await abgleichen();
-			await takt();
-			melden();
-			return { id, bis: ende.toISOString() };
+			const s = await stummschalten({ abgleicher: regel_abgleicher(r, werk.art), bis: ende, von: locals.benutzer?.benutzername ?? 'vink', kommentar: regel_kommentar(r) });
+			await nachziehen();
+			return { id: s.neu ? s.id : null, bis: s.bis.toISOString() };
 		} catch (f) {
-			console.error('[regel] stummschalten gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Stummschaltung nicht angenommen.' });
+			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht angenommen.');
 		}
 	},
+	/** Mit `bis` als „Rückgängig“ nach dem Stummschalten. */
 	aufheben: async ({ request }) => {
-		const id = kennung((await request.formData()).get('id'));
+		const form = await request.formData();
 		try {
-			await aufheben(id);
+			if (form.has('bis')) return await zuruecknehmen(form);
+			if (!(await aufheben(kennung(form.get('id'))))) throw inzwischen_anders();
+			await nachziehen();
+			return { erledigt: true };
 		} catch (f) {
-			console.error('[regel] aufheben gescheitert:', f);
-			return fail(502, { fehler: 'Alertmanager hat die Stummschaltung nicht aufgehoben.' });
+			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
 		}
-		await abgleichen();
-		await takt();
-		melden();
-		return { erledigt: true };
 	},
 	/** Rückgängig nach dem Aufheben: dieselbe Schaltung bis zum alten Ende. */
 	wiederherstellen: async ({ request }) => {
 		const form = await request.formData();
-		const ende = new Date(String(form.get('bis') ?? ''));
 		try {
-			await wiederherstellen(kennung(form.get('id')), ende);
+			await wiederherstellen(kennung(form.get('id')), new Date(String(form.get('bis') ?? '')));
+			await nachziehen();
+			return { erledigt: true };
 		} catch (f) {
-			console.error('[regel] wiederherstellen gescheitert:', f);
-			return fail(502, { fehler: 'Die Stummschaltung ließ sich nicht wiederherstellen.' });
+			return gescheitert(f, 'Die Stummschaltung ließ sich nicht wiederherstellen.');
 		}
-		await abgleichen();
-		await takt();
-		melden();
-		return { erledigt: true };
 	}
 };
 

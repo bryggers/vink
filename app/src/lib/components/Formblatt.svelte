@@ -1,29 +1,34 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { onMount } from 'svelte';
-	import { hinaus, hinein, schliessbar, sperre_loesen } from '#lib/dialog';
+	import { onMount, untrack, type Snippet } from 'svelte';
+	import { blattzug } from '#lib/blattzug';
+	import { Auftritt, BLATT, schliessbar } from '#lib/dialog';
+	import { eingabe } from '#lib/eingabe';
+	import Aktionsblatt from './Aktionsblatt.svelte';
 
 	/**
-	 * Ein Blatt wie "Neue Mail": am iPhone in voller Hoehe von unten, am
-	 * iPad als Formblatt in der Mitte ueber gedimmtem Grund. Das kleine
-	 * Auswahlblatt der Detailseite ist `Blatt.svelte`.
+	 * Ein Blatt wie "Neue Mail": am iPhone in voller Höhe von unten, am
+	 * iPad als Formblatt in der Mitte über gedimmtem Grund. Das kleine
+	 * Auswahlblatt ist `Blatt.svelte`.
 	 *
 	 * sheets.md › Mobile: "the Cancel button belongs on the leading edge of
 	 * the top toolbar. When present, the Done button belongs on the
-	 * trailing edge." – die Knoepfe kommen als `links` und `rechts`.
-	 * sheets.md › Mobile: "Support swiping to dismiss a sheet." – am Kopf
-	 * nach unten ziehen, Escape oder ein Tipp neben das Formblatt rufen
+	 * trailing edge." – die Knöpfe kommen als `links` und `rechts`.
+	 * sheets.md › Mobile: "Support swiping to dismiss a sheet." – nach
+	 * unten ziehen, Escape oder ein Tipp neben das Blatt rufen
 	 * `onschliessen`. Ob dabei nachgefragt wird, entscheidet der Inhalt
 	 * ("If people have unsaved changes … use an action sheet").
 	 *
 	 * Ein `<dialog>` mit showModal: Fokus bleibt im Blatt, der Rest ist
-	 * fuer VoiceOver und Tastatur still.
+	 * für VoiceOver und Tastatur still. Kommen und Gehen steht in
+	 * lib/dialog.ts, der Zug mit dem Finger in lib/blattzug.ts.
 	 */
 	let {
 		offen,
 		titel,
 		breit = false,
 		klein = false,
+		fragt = false,
+		fragt_selbst = false,
 		links,
 		rechts,
 		children,
@@ -35,12 +40,17 @@
 		/** Am iPad quer zweispaltig. */
 		breit?: boolean;
 		/**
-		 * Am iPhone nur so hoch wie der Inhalt, fuer Blaetter mit ein, zwei
-		 * Feldern (Anlass, Rezept). sheets.md › Mobile: die volle Hoehe nur,
-		 * wo der Inhalt sie braucht.
+		 * Am iPhone nur so hoch wie der Inhalt, für Blätter mit ein, zwei
+		 * Feldern. sheets.md › Mobile: die volle Höhe nur, wo der Inhalt
+		 * sie braucht.
 		 */
 		klein?: boolean;
-		links?: Snippet;
+		/** Steht etwas Ungesichertes da, fragt das Blatt nach, bevor es schließt. */
+		fragt?: boolean;
+		/** Der Inhalt fragt gerade selbst nach, `onschliessen` ließe das Blatt also offen. Gezogen gibt es dann nur zäh nach, statt erst hinaus- und wieder hereinzufahren. */
+		fragt_selbst?: boolean;
+		/** Bekommt `weg` gereicht: Mit `fragt` gehört das an „Abbrechen“, sonst ginge es dort ohne Nachfrage zu. */
+		links?: Snippet<[() => void]>;
 		rechts?: Snippet;
 		children: Snippet;
 		onschliessen: () => void;
@@ -49,115 +59,295 @@
 	} = $props();
 
 	let dialog: HTMLDialogElement | undefined = $state();
+	let grund: HTMLDivElement | undefined = $state();
 	let blatt: HTMLDivElement | undefined = $state();
 	let inhalt: HTMLDivElement | undefined = $state();
 
-	$effect(() => {
-		if (!dialog || !blatt) return;
-		if (offen) {
-			const war_zu = !dialog.open || dialog.classList.contains('schliesst');
-			hinein(dialog, blatt);
-			document.documentElement.classList.add('blatt-offen');
-			if (war_zu) {
-				zug = 0;
-				inhalt?.scrollTo(0, 0);
-			}
-		} else if (dialog.open) void schliessen(dialog, blatt);
+	let a: Auftritt | undefined;
+	const auftritt = () => (a ??= new Auftritt(dialog!, blatt!, grund!));
+
+	/*
+	 * Verschwindet mit dem Schließen auch der Inhalt, fiele ein kleines Blatt unterwegs in sich zusammen und spränge.
+	 * Deshalb vorher (`pre`) die Höhe festhalten, bis es draußen ist.
+	 */
+	$effect.pre(() => {
+		if (!offen && blatt && dialog?.open && !blatt.style.height) blatt.style.height = `${blatt.offsetHeight}px`;
 	});
 
-	async function schliessen(d: HTMLDialogElement, b: HTMLElement) {
-		if (!(await hinaus(d, b))) return;
-		zug = 0;
+	$effect(() => {
+		if (!dialog || !blatt || !grund) return;
+		if (offen) untrack(herein);
+		else if (dialog.open) untrack(() => void hinaus());
+	});
+
+	function herein() {
+		// Neu geöffnet, oder schon auf dem Weg hinaus: Der Inhalt beginnt oben.
+		const neu = !dialog!.open || auftritt().geht;
+		blatt!.style.height = '';
+		auftritt().herein();
+		if (!neu) return;
+		beruehrt = frage = false;
+		seit = performance.now();
+		inhalt?.scrollTo(0, 0);
+	}
+
+	async function hinaus() {
+		// Vielleicht ist es inzwischen mit der Seite verschwunden.
+		if (!(await auftritt().hinaus()) || !blatt) return;
+		blatt.style.height = '';
+		ausschnitt();
 		onweg?.();
 	}
 
-	/** Schon auf dem Weg hinaus: Escape bricht nicht noch einmal ab. */
-	const weg = () => {
-		if (offen) onschliessen();
+	/* --- Schließen --------------------------------------------------------- */
+
+	/** Abdruck aller Eingaben, bevor jemand die erste berührt hat. Was erst nachgeladen wird, gilt so nie als Änderung. */
+	let anfang = '';
+	let beruehrt = false;
+	const abdruck = () =>
+		JSON.stringify(
+			[...(inhalt?.querySelectorAll<HTMLInputElement>('input:not([aria-hidden]), textarea, select, [aria-pressed], [aria-checked]') ?? [])].map((e) =>
+				/^(checkbox|radio)$/.test(e.type) ? e.checked : [e.value, e.getAttribute('aria-pressed'), e.getAttribute('aria-checked')]
+			)
+		);
+	const vor_der_eingabe = () => {
+		if (rechts && !beruehrt) anfang = abdruck();
 	};
+	const beruehren = () => (beruehrt = true);
+	/** Ohne Knopf rechts gilt alles sofort, da ist nichts zu sichern. */
+	const ungesichert = () => !!rechts && beruehrt && abdruck() !== anfang;
 
-	onMount(() => {
-		/*
-		 * Bildschirmtastatur am iPhone: Safari verkleinert nur den
-		 * sichtbaren Ausschnitt. Das Blatt folgt ihm, damit das Feld mit
-		 * dem Fokus ueber der Tastatur bleibt und nicht dahinter.
-		 */
-		const vv = window.visualViewport;
-		const anpassen = () => {
-			if (!dialog || !vv) return;
-			dialog.style.setProperty('--sicht-hoehe', `${vv.height}px`);
-			dialog.style.setProperty('--sicht-oben', `${vv.offsetTop}px`);
-			// Abstand der Tastatur zum unteren Rand, fuer kleine Blaetter.
-			dialog.style.setProperty('--sicht-unten', `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`);
-		};
-		vv?.addEventListener('resize', anpassen);
-		vv?.addEventListener('scroll', anpassen);
-		anpassen();
-		return () => {
-			vv?.removeEventListener('resize', anpassen);
-			vv?.removeEventListener('scroll', anpassen);
-			sperre_loesen();
-		};
-	});
-
-	/* --- Nach unten ziehen zum Schliessen --------------------------------- */
-	let zug = $state(0);
-	let start_y = $state<number | null>(null);
-
-	function zug_beginnt(e: PointerEvent) {
-		if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
-		start_y = e.clientY;
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-	}
-	function zug_bewegt(e: PointerEvent) {
-		if (start_y == null) return;
-		zug = Math.max(0, e.clientY - start_y);
-	}
-	function zug_endet() {
-		if (start_y == null) return;
-		start_y = null;
-		if (zug <= 110) {
-			zug = 0;
-			return;
-		}
-		// Schließt der Inhalt gleich, fährt das Blatt von hier weiter hinaus.
-		// Fragt er erst nach („Auf den Plan“), gleitet es zurück.
-		onschliessen();
-		setTimeout(() => {
-			if (offen && start_y == null) zug = 0;
-		}, 120);
+	let frage = $state(false);
+	/**
+	 * Die eine Stelle, an der sich entscheidet, ob das Blatt einfach zugeht. Escape, der Grund, Zurück und der
+	 * Zug mit dem Finger kommen hier an. Schon auf dem Weg hinaus gilt es nicht noch einmal.
+	 */
+	function weg() {
+		if (!offen) return;
+		if (fragt && ungesichert()) frage = true;
+		else onschliessen();
 	}
 
-	/* Escape und ein Tipp auf den Grund: nicht der Browser schliesst,
-	   sondern der Inhalt entscheidet (lib/dialog.ts). Schliesst der
+	/* Escape und ein Tipp auf den Grund: nicht der Browser schließt,
+	   sondern der Inhalt entscheidet (lib/dialog.ts). Schließt der
 	   Browser doch einmal selbst, zieht `zu` den Rest nach. */
 	function zu() {
-		if (dialog?.open) return;
-		sperre_loesen();
+		if (!blatt || dialog?.open) return;
+		auftritt().aufraeumen();
+		blatt.style.height = '';
 		if (offen) onschliessen();
 	}
+
+	/* --- Bildschirmtastatur ------------------------------------------------ */
+
+	/** Felder, bei denen sie aufgeht. Schalter, Datum und Auswahl haben eigene Bedienelemente. */
+	const MIT_TASTATUR =
+		'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="date"], [type="time"], [type="month"], [type="week"], [type="datetime-local"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"])';
+
+	/**
+	 * Am iPhone verkleinert Safari nur den sichtbaren Ausschnitt. Das Blatt folgt ihm, damit das Feld mit dem
+	 * Fokus über der Tastatur bleibt und nicht dahinter. Aber nur mit so einem Feld: Nach einem App-Wechsel
+	 * bleibt der gemeldete Ausschnitt manchmal zu klein, ohne dass eine Tastatur zu sehen wäre (WebKit 323322).
+	 */
+	function ausschnitt() {
+		// Unterwegs hinaus nicht mehr: Die Tastatur geht dann gerade zu, und das Blatt spränge.
+		if (!dialog || a?.geht) return;
+		const vv = window.visualViewport;
+		// Mit zwei Fingern aufgezogen ist der Ausschnitt auch kleiner, ohne dass eine Tastatur offen wäre.
+		if (vv && vv.scale > 1.01) return;
+		const feld = document.activeElement;
+		const tippt = vv && feld && dialog.contains(feld) && feld.matches(MIT_TASTATUR);
+		const setzen = (was: string, wert: string | null) => (tippt && wert ? dialog!.style.setProperty(was, wert) : dialog!.style.removeProperty(was));
+		setzen('--sicht-hoehe', `${vv?.height}px`);
+		setzen('--sicht-oben', `${vv?.offsetTop}px`);
+		// Abstand der Tastatur zum unteren Rand, für kleine Blätter.
+		setzen('--sicht-unten', `${Math.max(0, window.innerHeight - (vv?.height ?? 0) - (vv?.offsetTop ?? 0))}px`);
+		const verdeckt = window.innerHeight - (vv?.height ?? 0) > 120;
+		// Quer ist über der Tastatur kaum Platz, da reicht das Blatt bis an die Ränder.
+		setzen('--sicht-rand', verdeckt && window.innerHeight < 500 ? '12px' : null);
+		if (tippt && verdeckt) return zeigen(feld, vv);
+		if (vorher !== null) inhalt?.scrollTo(0, vorher);
+		vorher = null;
+	}
+
+	/** Rollstand, bevor die Tastatur kam. Rollt jemand selbst, gilt der nicht mehr. */
+	let vorher: number | null = null;
+	/** Nur kurz, nachdem ein Feld den Fokus bekam oder die Tastatur kam: Danach rollt der Mensch. */
+	let holt_bis = 0;
+
+	/**
+	 * Das Feld in den sichtbaren Teil holen. Safari schiebt den Ausschnitt so, dass es in der Mitte stünde, das
+	 * Blatt rückt danach um dieselbe Strecke nach und hebt das wieder auf: Ohne das hier läge es hinter der Tastatur.
+	 */
+	function zeigen(feld: Element, vv: VisualViewport) {
+		if (!inhalt?.contains(feld) || performance.now() > holt_bis) return;
+		vorher ??= inhalt.scrollTop;
+		const f = feld.getBoundingClientRect();
+		const i = inhalt.getBoundingClientRect();
+		const oben = i.top + 12 - f.top;
+		const unten = f.bottom + 12 - Math.min(i.bottom, vv.offsetTop + vv.height);
+		if (oben > 0) inhalt.scrollTop -= oben;
+		else if (unten > 0) inhalt.scrollTop += Math.min(unten, -oben);
+	}
+
+	const holen = () => {
+		holt_bis = performance.now() + 700;
+		ausschnitt();
+	};
+	/** Von Feld zu Feld ist kurz keins dran. */
+	const fokus = () => setTimeout(holen);
+	const rollt_selbst = () => {
+		vorher = null;
+		holt_bis = 0;
+	};
+
+	/* --- Eine Fehlermeldung ins Bild holen ---------------------------------- */
+
+	/** Wann es aufging. Was beim Öffnen schon rot dasteht, ist keine Antwort auf etwas. */
+	let seit = 0;
+
+	/**
+	 * Die Meldung steht meist ganz oben im Inhalt. Wer weiter unten war und „Sichern“ tippte, sah nichts davon,
+	 * und der Knopf schien tot.
+	 */
+	function fehler_holen(neues: MutationRecord[]) {
+		const f = neues
+			.flatMap((m) => (m.type === 'childList' ? [...m.addedNodes] : /blatt-fehler/.test(m.oldValue ?? '') ? [] : [m.target]))
+			.map((n) => (n instanceof Element ? (n.matches('.blatt-fehler') ? n : n.querySelector('.blatt-fehler')) : null))
+			.find((n) => n !== null);
+		if (f && performance.now() - seit > 600) ins_bild(f);
+	}
+
+	function ins_bild(f: Element) {
+		if (!inhalt || !offen) return;
+		const r = f.getBoundingClientRect();
+		const i = inhalt.getBoundingClientRect();
+		const vv = window.visualViewport;
+		const oben = i.top + 12 - r.top;
+		const unten = r.bottom + 12 - Math.min(i.bottom, vv ? vv.offsetTop + vv.height : i.bottom);
+		if (oben <= 0 && unten <= 0) return;
+		rollt_selbst();
+		inhalt.scrollBy({ top: oben > 0 ? -oben : Math.min(unten, -oben), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+	}
+
+	/* --- Nach unten ziehen zum Schließen (lib/blattzug.ts) ------------------ */
+
+	function zurueck(tempo: number) {
+		auftritt().geht = false;
+		blatt!.inert = false;
+		// Unterwegs hinaus ist die Tastatur zugegangen, jetzt ist wieder Platz.
+		setTimeout(ausschnitt);
+		// Mit Schwung schwingt es kurz über die Ruhelage hinaus.
+		blatt!.classList.add('ueber');
+		void auftritt()
+			.lauf.fahren(0, { feder: BLATT, tempo })
+			.then((da) => da && blatt?.classList.remove('ueber'));
+	}
+
+	/**
+	 * Erst hinaus, dann `weg()`: Bis dahin lässt es sich greifen und zurückholen. Bleibt es danach offen,
+	 * weil der Inhalt nachfragt oder noch sichert, kommt es wieder herein.
+	 */
+	async function hinausziehen(tempo: number) {
+		if (!(await auftritt().raus(tempo))) return;
+		weg();
+		setTimeout(() => {
+			if (offen && a?.draussen) a.herein();
+		}, 150);
+	}
+
+	onMount(() => {
+		const vv = window.visualViewport;
+		vv?.addEventListener('resize', holen);
+		vv?.addEventListener('scroll', ausschnitt);
+		const meldungen = new MutationObserver(fehler_holen);
+		meldungen.observe(inhalt!, { childList: true, subtree: true, attributeFilter: ['class'], attributeOldValue: true });
+		const loesen = blattzug({
+			knoten: dialog!,
+			blatt: blatt!,
+			inhalt: inhalt!,
+			lauf: auftritt().lauf,
+			zu: 1,
+			// Über dem Blatt ist nur noch die Statusleiste. Ganz daran kommt es nie.
+			platz: () => Math.min(90, Math.max(24, blatt!.getBoundingClientRect().top - auftritt().lauf.lage)),
+			weit: () => auftritt().aus(),
+			// Ein Schnipp im Inhalt wirft zu leicht weg, was jemand gerade getippt hat. Am Kopf ist es Absicht.
+			zaeh: (am_kopf) => (fragt_selbst || (fragt && ungesichert()) ? 'gefragt' : !am_kopf && ungesichert()),
+			offen: () => offen,
+			hinausziehen: (tempo) => void hinausziehen(tempo),
+			zurueck,
+			weiter_hinaus: () => void hinaus(),
+			fragen: weg
+		});
+		return () => {
+			loesen();
+			a?.lauf.halt();
+			meldungen.disconnect();
+			vv?.removeEventListener('resize', holen);
+			vv?.removeEventListener('scroll', ausschnitt);
+		};
+	});
 </script>
 
-<dialog bind:this={dialog} use:schliessbar={weg} onclose={zu} aria-label={titel} class:breit class:klein>
-	<div class="blatt" bind:this={blatt} class:glas={klein} class:zieht={start_y != null} style:translate={zug ? `0 ${zug}px` : undefined}>
-		<!-- Ziehen ist nur eine Abkuerzung: "Abbrechen" und Escape tun dasselbe. -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<header
-			onpointerdown={zug_beginnt}
-			onpointermove={zug_bewegt}
-			onpointerup={zug_endet}
-			onpointercancel={() => ((start_y = null), (zug = 0))}
-		>
+<dialog
+	bind:this={dialog}
+	use:schliessbar={weg}
+	onclose={zu}
+	onfocusin={fokus}
+	onfocusout={fokus}
+	aria-label={titel}
+	class:breit
+	class:klein
+>
+	<div class="grund" bind:this={grund} aria-hidden="true"></div>
+	<!-- Ziehen ist nur eine Abkürzung: "Abbrechen" und Escape tun dasselbe. -->
+	<div class="blatt" bind:this={blatt} class:glas={klein}>
+		<header>
 			<span class="griff" aria-hidden="true"></span>
-			<div class="links">{#if links}{@render links()}{/if}</div>
+			<div class="links">{#if links}{@render links(weg)}{/if}</div>
 			<h2>{titel}</h2>
 			<div class="rechts">{#if rechts}{@render rechts()}{/if}</div>
 		</header>
-		<div class="inhalt" bind:this={inhalt}>
+		<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+		<div
+			class="inhalt"
+			bind:this={inhalt}
+			onpointerdowncapture={vor_der_eingabe}
+			onfocusincapture={vor_der_eingabe}
+			use:eingabe
+			oninput={beruehren}
+			onchange={beruehren}
+			onclick={(e) => (e.target as Element).closest('[aria-pressed], [aria-checked]') && beruehren()}
+			ontouchmove={rollt_selbst}
+			onwheel={rollt_selbst}
+			onsubmit={() => {
+				// Dieselbe Meldung noch einmal ändert nichts am Inhalt.
+				const f = inhalt?.querySelector('.blatt-fehler');
+				if (f) ins_bild(f);
+			}}
+		>
 			{@render children()}
 		</div>
 	</div>
 </dialog>
+
+{#if fragt}
+	<Aktionsblatt
+		offen={frage}
+		abbrechen_text="Weiter bearbeiten"
+		aktionen={[
+			{
+				text: 'Änderungen verwerfen',
+				zerstoerend: true,
+				tun: () => {
+					frage = false;
+					onschliessen();
+				}
+			}
+		]}
+		onabbrechen={() => (frage = false)}
+	/>
+{/if}
 
 <style>
 	dialog {
@@ -173,10 +363,23 @@
 		background: transparent;
 		color: var(--text);
 		overflow: hidden;
+		/* Mit `hidden` rollte Safari den Dialog, um den Knopf mit dem Fokus zu zeigen, während das Blatt noch draußen ist: Alles führe zu hoch herein. */
+		overflow: clip;
+		/* Neben dem Blatt scrollt nichts, auch nicht die Seite dahinter. Der Inhalt scrollt trotzdem, er hat seinen eigenen Bereich. Aufziehen mit zwei Fingern geht überall. */
+		touch-action: pinch-zoom;
 	}
 
+	/* Der Grund ist ein eigenes Element: Er hellt mit dem Zug auf. */
 	dialog::backdrop {
+		background: transparent;
+	}
+
+	.grund {
+		position: absolute;
+		inset: 0;
 		background: rgb(0 0 0 / 0.4);
+		pointer-events: none;
+		will-change: opacity;
 	}
 
 	.blatt {
@@ -189,6 +392,12 @@
 		flex-direction: column;
 		border-radius: var(--radius) var(--radius) 0 0;
 		overflow: hidden;
+		container: formblatt / inline-size;
+	}
+
+	/* Eigene Ebene, damit unter dem Finger nichts neu gezeichnet wird. In der Mitte nur solange gezogen wird: Dort steht das Blatt auf halben Pixeln, und die Schrift würde weich. */
+	.blatt:global(.zieht) {
+		will-change: transform;
 	}
 
 	/* Ganz aufgezogen bleibt das Blatt deckend und randlos, wie im System. */
@@ -205,22 +414,14 @@
 		--glas-deckend: var(--flaeche-tief);
 	}
 
-	@media (prefers-reduced-motion: no-preference) {
-		dialog[open] .blatt {
-			animation: herauf 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
+	/* Über die Ruhelage hinaus gezogen, darf unten keine Lücke aufgehen. */
+	@media (max-width: 767px) {
+		.blatt {
+			will-change: transform;
 		}
-		.blatt:not(.zieht) {
-			transition: translate 0.2s ease-out;
-		}
-		dialog[open]::backdrop {
-			animation: abdunkeln 0.24s ease-out;
-		}
-		/* Und wieder hinaus, etwas schneller als herein (lib/dialog.ts). */
-		dialog:global(.schliesst) .blatt {
-			animation: hinunter 0.26s cubic-bezier(0.4, 0, 0.7, 0.6) forwards;
-		}
-		dialog:global(.schliesst)::backdrop {
-			animation: aufhellen 0.26s ease-in forwards;
+
+		dialog:not(.klein) .blatt:global(.ueber) {
+			box-shadow: 0 100px 0 0 var(--flaeche-tief);
 		}
 	}
 
@@ -247,33 +448,9 @@
 		}
 	}
 
-	@keyframes herauf {
-		from {
-			transform: translateY(100%);
-		}
-	}
-
-	/* Das kleine Blatt schwebt 8 px über dem Rand und wirft Schatten. */
-	@keyframes hinunter {
-		to {
-			transform: translateY(calc(100% + 24px));
-		}
-	}
-
-	@keyframes abdunkeln {
-		from {
-			opacity: 0;
-		}
-	}
-
-	@keyframes aufhellen {
-		to {
-			opacity: 0;
-		}
-	}
-
 	header {
 		position: relative;
+		flex: none;
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
@@ -282,7 +459,7 @@
 		padding: var(--raum-2) var(--raum-2) var(--raum-1);
 		padding-left: max(var(--raum-2), env(safe-area-inset-left));
 		padding-right: max(var(--raum-2), env(safe-area-inset-right));
-		touch-action: none;
+		touch-action: pinch-zoom;
 		user-select: none;
 		-webkit-user-select: none;
 	}
@@ -306,6 +483,44 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		max-width: 50vw;
+	}
+
+	/* Große Schrift oder ein sehr schmaler Schirm: Der Titel bekommt eine eigene Zeile. Sonst schöbe er „Sichern“ neben das Blatt. */
+	@container formblatt (max-width: 19em) or (max-width: 340px) {
+		header {
+			grid-template-columns: 1fr auto;
+			row-gap: 0;
+		}
+
+		h2 {
+			grid-row: 2;
+			grid-column: 1 / -1;
+			max-width: none;
+			padding: var(--raum-1) 0;
+			white-space: normal;
+		}
+
+		.blatt header :global(.kopfknopf) {
+			padding: 0 var(--raum-3);
+			font-size: min(var(--koerper), 7.6cqi);
+		}
+	}
+
+	/* Und die Zeilen darunter brechen um, statt das Feld auf nichts zu drücken. */
+	@container formblatt (max-width: 14em) {
+		.inhalt :global(.blatt-zeile:not(button)),
+		.inhalt :global(.blatt-zeile > .zeiten) {
+			flex-wrap: wrap;
+			row-gap: var(--raum-1);
+		}
+
+		.inhalt :global(.blatt-zeile > .blatt-feld) {
+			flex-basis: 8em;
+		}
+
+		.inhalt :global(.blatt-zeile select) {
+			max-width: 100%;
+		}
 	}
 
 	.links {
@@ -333,9 +548,9 @@
 			/* Mittig über dem Inhalt, nicht über dem Fenster: Sonst ragt das
 			   Blatt links in die feste Seitenleiste. */
 			left: calc(50% + var(--seitenleiste-platz, 0px) / 2);
-			top: 50%;
+			top: calc(var(--sicht-oben, 0px) + var(--sicht-hoehe, 100%) / 2);
 			width: min(40rem, calc(100% - var(--seitenleiste-platz, 0px) - 48px));
-			height: min(54rem, calc(var(--sicht-hoehe, 100dvh) - 80px));
+			height: min(54rem, calc(var(--sicht-hoehe, 100dvh) - var(--sicht-rand, 80px)));
 			transform: translate(-50%, -50%);
 			border-radius: var(--radius-gross);
 		}
@@ -346,41 +561,15 @@
 
 		dialog.klein .blatt {
 			height: auto;
-			max-height: calc(var(--sicht-hoehe, 100dvh) - 80px);
+			max-height: calc(var(--sicht-hoehe, 100dvh) - var(--sicht-rand, 80px));
 		}
 
 		.griff {
 			display: none;
 		}
-
-		@media (prefers-reduced-motion: no-preference) {
-			dialog[open] .blatt {
-				animation: auftauchen 0.24s ease-out;
-			}
-			dialog:global(.schliesst) .blatt {
-				animation: abtauchen 0.18s ease-in forwards;
-			}
-			dialog:global(.schliesst)::backdrop {
-				animation-duration: 0.18s;
-			}
-		}
 	}
 
-	@keyframes auftauchen {
-		from {
-			opacity: 0;
-			transform: translate(-50%, -46%);
-		}
-	}
-
-	@keyframes abtauchen {
-		to {
-			opacity: 0;
-			transform: translate(-50%, -47%);
-		}
-	}
-
-	/* Knoepfe im Kopf, fuer alle Blaetter gleich, als Kapseln wie in
+	/* Knöpfe im Kopf, für alle Blätter gleich, als Kapseln wie in
 	   iOS 26: Abbrechen neutral, die Hauptaktion (`.fett`)
 	   mit Akzent-Grund – pro Blatt nur eine farbige Aktion. color.md: „To
 	   emphasize primary actions, apply color to the background rather
@@ -426,6 +615,11 @@
 		opacity: 0.6;
 	}
 
+	/* Zieht der Finger das Blatt, meint er den Knopf nicht mehr, auf dem er aufsetzte. */
+	.blatt:global(.zieht .kopfknopf:active) {
+		opacity: 1;
+	}
+
 	/*
 	 * Gruppierte Zeilen im Blatt wie in den iOS-Einstellungen.
 	 * Bezeichnung links, Wert rechts.
@@ -440,10 +634,6 @@
 	.blatt :global(.blatt-karte + .blatt-karte),
 	.blatt :global(.blatt-fussnote + .blatt-karte) {
 		margin-top: var(--raum-5);
-	}
-
-	.blatt :global(.blatt-karte > * + *) {
-		border-top: 0.5px solid var(--linie);
 	}
 
 	.blatt :global(.blatt-zeile) {
@@ -464,6 +654,8 @@
 		background: none;
 		color: var(--text);
 		font: inherit;
+		/* Darunter zoomt Safari beim Antippen hinein und bleibt so. */
+		font-size: max(16px, 1em);
 		text-align: right;
 	}
 
@@ -481,6 +673,7 @@
 		background: none;
 		color: var(--akzent);
 		font: inherit;
+		font-size: max(16px, 1em);
 		text-align: right;
 		min-width: 0;
 	}
@@ -494,18 +687,39 @@
 		cursor: pointer;
 	}
 
+	/* Für sich allein. Zusammen mit `.blatt-zeile` bleibt sie eine Zeile mit Wert rechts. */
+	.blatt :global(.blatt-knopfzeile:where(:not(.blatt-zeile))) {
+		display: block;
+		min-height: var(--treffflaeche);
+		padding: var(--raum-2) var(--raum-4);
+		color: var(--akzent);
+	}
+
 	.blatt :global(.blatt-knopfzeile:active) {
 		background: var(--flaeche-gedrueckt);
+	}
+
+	/* Nach der Knopfzeile, sonst löscht deren `border: none` die Trennlinie darüber. */
+	.blatt :global(.blatt-karte > * + *) {
+		border-top: 0.5px solid var(--linie);
 	}
 
 	.blatt :global(.blatt-rot) {
 		color: var(--signal-leer);
 	}
 
+	/* Zwischenüberschrift über einer Karte. */
+	.blatt :global(.blatt-kopf) {
+		margin: var(--raum-5) var(--raum-4) var(--raum-2);
+		font-size: var(--koerper);
+		font-weight: 600;
+	}
+
 	.blatt :global(.blatt-fussnote) {
 		font-size: var(--fussnote);
 		color: var(--text-zweit);
 		padding: var(--raum-2) var(--raum-4) 0;
+		overflow-wrap: anywhere;
 	}
 
 	/* Was der Server am Blatt auszusetzen hat, steht an derselben Stelle – in Rot. */
@@ -515,9 +729,8 @@
 
 	/* Dunkel liegt die Seite auf Schwarz, und `--flaeche-tief` ist dort
 	   ebenfalls Schwarz: Das Blatt hätte keine Oberkante, am iPad wäre es
-	   ein schwarzes Rechteck ohne Rand. Es liegt deshalb eine
-	   Stufe höher, die Karten darin noch eine – dieselben Werte wie im
-	   Einstellungsblatt. */
+	   ein schwarzes Rechteck ohne Rand. Es liegt deshalb eine Stufe höher,
+	   die Karten darin noch eine. */
 	@media (prefers-color-scheme: dark) {
 		.blatt {
 			--flaeche-tief: #1c1c1e;
@@ -526,7 +739,7 @@
 			--flaeche-gedrueckt: #48484a;
 			--linie: #48484a;
 		}
-		dialog::backdrop {
+		.grund {
 			background: rgb(0 0 0 / 0.6);
 		}
 	}
