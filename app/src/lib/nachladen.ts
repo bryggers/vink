@@ -168,6 +168,8 @@ export function nachlader({
 	bescheid();
 	return {
 		ungewiss,
+		/** Wie `ungewiss`, aber ohne gleich zu fragen: Mitten im Wechsel bräche das ihn ab. */
+		zweifeln: () => zuruecknehmen(++nr),
 		auffrischen,
 		/** Vink steht bei dieser Nummer. `null`: Es kann etwas geschehen sein, aber niemand sagt, was. Mit `sofort` ohne Sammelpause. */
 		gemeldet(stand: Stand | null, sofort = false) {

@@ -2,6 +2,15 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.3.10 (2026-12-25)
+
+**Ohne Netz entwarnt nichts mehr.** 0.3.9 zeigt dann, was auf einer Seite zuletzt stand, und das ging in drei Fällen zu weit:
+
+- Wechselte man ohne Netz schnell hintereinander die Bereiche, konnte dabei „Alles ruhig“ von vorhin stehen bleiben. Jetzt heißt es sofort „Prüfe Alarme …“, auch auf der Seite, auf der Vink bleibt, und es fragt neu, bis es Antwort hat.
+- Ein Alarm hieß „Behoben“ und die Seite „Stumm“ versprach „Jeder Alarm meldet sich“, obwohl das längst nicht mehr stimmen musste. Bekommt Vink nichts heraus, steht dort jetzt „Stand unbekannt“.
+- Ein Proxy, der eine 404 im Format von SvelteKit schickt, ersetzte beim Nachladen die Liste der Alarme.
+- Antwortete das Netz eine Weile gar nicht, blieb der erste Tipp danach manchmal bis zu zwanzig Sekunden hängen.
+
 ## 0.3.9 (2026-12-25)
 
 **Keine falsche Entwarnung mehr.** „Alles ruhig“ stand manchmal noch da, obwohl Vink schon einen Alarm kannte oder gerade gar nichts wissen konnte:

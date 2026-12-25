@@ -33,6 +33,9 @@ const VORGELADEN_MS = 5000;
 let strom: Leitung | undefined;
 let lader: Nachlader | undefined;
 
+/** Ein Wechsel kam nicht an: Was gleich dasteht, entwarnt nicht (lib/seitenwechsel.ts). Danach `erneut()`. */
+export const zweifeln = () => lader?.zweifeln();
+
 /** „Erneut versuchen“. */
 export function erneut() {
 	lader?.ungewiss();

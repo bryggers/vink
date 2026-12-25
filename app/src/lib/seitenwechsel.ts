@@ -17,6 +17,8 @@ import { behutsam_holen, nur_noch } from './behutsam';
 type Rahmen = {
 	/** Antwortet der Server überhaupt? Höchstens so lange fragen. */
 	erreichbar: (ms: number) => Promise<boolean>;
+	/** Die Seite kam nicht. Gleich steht eine von vorhin da oder weiter die alte: Was sie zusagen, ist ab jetzt nicht mehr belegt. */
+	zweifel?: () => void;
 	/** Jetzt steht da, was dort um diese Zeit zuletzt stand. Sagen, und nachladen, sobald es geht. */
 	von_vorhin: (um: Date) => void;
 	/** Die Seite ließ sich nicht öffnen, alles ist, wie es war. */
@@ -133,7 +135,7 @@ export const nachgeladen = (url: URL, antwort: Promise<Response>): Promise<Respo
 /** Für eine Seite, die aufgeht oder vorgeladen wird. */
 export function seite_holen(url: URL, holen: Holen): Promise<Response> {
 	if (!rahmen) return holen(new AbortController().signal);
-	const { erreichbar, von_vorhin, geblieben } = rahmen;
+	const { erreichbar, zweifel, von_vorhin, geblieben } = rahmen;
 	const beginn = performance.now();
 	const dieser = { wo: adresse(url), geoeffnet: geht_auf(url) };
 	laufend.add(dieser);
@@ -182,6 +184,7 @@ export function seite_holen(url: URL, holen: Holen): Promise<Response> {
 			if (!offen) return;
 			vorbei();
 			if (!geht_auf(url)) return dieser.geoeffnet ? fertig(neu_ansetzen(url)) : scheitern(new TypeError('Failed to fetch'));
+			zweifel?.();
 			const alt = gemerkt(url);
 			if (alt) {
 				void navigating.complete?.then(() => von_vorhin(alt.um), () => undefined);

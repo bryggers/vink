@@ -49,7 +49,7 @@
 	import { zeitpunkt } from '#lib/zeit';
 	import { blatt_zuerst, ueber_den_einstellungen } from '#lib/zurueck';
 	import { kapsel_gross, kapsel_rollen } from '#lib/kapsel';
-	import { gewissheit, live, live_bleiben } from '#lib/live.svelte';
+	import { erneut, gewissheit, live, live_bleiben, zweifeln } from '#lib/live.svelte';
 	import type { Symbolname } from '#lib/symbole';
 
 	let { data, children } = $props();
@@ -124,13 +124,20 @@
 
 	/*
 	 * Ist das Netz weg, steht nach dem Tipp da, was dort zuletzt stand, oder Vink bleibt, wo es ist.
-	 * Entwarnen kann eine Seite von vorhin nicht, und nachgeladen wird sie von selbst (lib/live.svelte.ts).
+	 * Entwarnen kann dann keine von beiden. Und sobald der Wechsel vorbei ist, fragt sie neu, auch ob die Leitung noch steht.
 	 */
 	onMount(() => {
 		wechsel_absichern({
 			erreichbar: antwortet,
-			von_vorhin: (um) => hinweis_zeigen({ text: `Keine Verbindung – Stand: ${zeitpunkt(um)}.` }),
-			geblieben: () => keine_verbindung()
+			zweifel: zweifeln,
+			von_vorhin: (um) => {
+				hinweis_zeigen({ text: `Keine Verbindung – Stand: ${zeitpunkt(um)}.` });
+				erneut();
+			},
+			geblieben: () => {
+				keine_verbindung();
+				void Promise.resolve(navigating.complete).catch(() => undefined).then(erneut);
+			}
 		});
 		return start_merken(abrufe_begleiten());
 	});

@@ -120,6 +120,10 @@ sie weiß. Auf die Uhr sieht sie dabei nicht, sie zählt:
   auf einem Verweis zählen hoch, denn SvelteKit lädt dabei vor und hebt die
   Antwort ohne Verfallszeit auf.
 
+Kommt eine Seite ohne Netz aus dem Speicher (`lib/seitenwechsel.ts`), zählt der Browser hoch, ehe sie zu sehen ist
+(`zweifeln`). Fragen darf er erst, wenn der Wechsel vorbei ist, sonst bräche das Nachladen ihn ab. Entwarnungen sind
+auch „Behoben“ an einem Alarm und „Nichts stumm“: Beide hängen an derselben Regel.
+
 Eine Schonfrist hat nur, was schon entwarnt dastand, als etwas gemeldet wurde. Es
 bleibt, bis die Antwort kommt, höchstens fünf Sekunden: Sonst flackerte es bei
 jeder Kleinigkeit. Neue Daten haben sie nicht.

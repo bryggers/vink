@@ -16,6 +16,7 @@
 	import Verlaufskurve from '#lib/components/Verlaufskurve.svelte';
 	import { aktion } from '#lib/aktion';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { erneut, gewissheit } from '#lib/live.svelte';
 	import { nachgereicht } from '#lib/nachgereicht.svelte';
 	import { nur_fuer } from '#lib/nur_fuer.svelte';
 	import { nachladen } from '#lib/nachladen';
@@ -31,6 +32,8 @@
 	let { data } = $props();
 	const a = $derived(data.alarm);
 	const feuert = $derived(a.zustand === 'feuert');
+	/** Auch „Behoben“ entwarnt. Bekommt Vink nichts mehr heraus, etwa ohne Netz, steht das statt dessen da. Einen Alarm, der feuert, zeigt die Seite immer. */
+	const unbelegt = $derived(!feuert && gewissheit(data.frische) === 'unbekannt');
 	const kurve = nachgereicht(() => data.alarm.id, () => data.kurve);
 	const pleje = nachgereicht(() => data.alarm.id, () => data.pleje);
 	/** Kommt sie nach, gilt bis dahin, was Pleje zuletzt sagte. */
@@ -132,7 +135,7 @@
 	/** Teilen-Blatt von iOS (Nachricht an jemanden, Notiz); sonst kopieren. */
 	async function teilen() {
 		const text = [
-			`${feuert ? SCHWERE[schwere(a.schwere)].wort : 'Behoben'}: ${ueberschrift(a)}`,
+			`${feuert ? SCHWERE[schwere(a.schwere)].wort : unbelegt ? 'Zuletzt behoben' : 'Behoben'}: ${ueberschrift(a)}`,
 			zeile(a),
 			`${feuert ? 'Feuert seit' : 'Dauerte'} ${dauer(laenge)} (Beginn ${zeitpunkt(a.beginn, new Date(jetzt))})`
 		].join('\n');
@@ -163,16 +166,19 @@
 		</button>
 	{/snippet}
 	<header class="kopf">
-		<SchwereSymbol schwere={feuert ? a.schwere : 'behoben'} groesse="2.6em" />
+		{#if unbelegt}<span class="ungewiss"><Symbol name="ohne-netz" groesse="2.6em" /></span>{:else}<SchwereSymbol schwere={feuert ? a.schwere : 'behoben'} groesse="2.6em" />{/if}
 		<div>
 			<p class="art">
-				{feuert ? SCHWERE[schwere(a.schwere)].wort : 'Behoben'}{#if a.unterdrueckt}{' · stumm'}{/if}
+				{feuert ? SCHWERE[schwere(a.schwere)].wort : unbelegt ? 'Stand unbekannt' : 'Behoben'}{#if a.unterdrueckt}{' · stumm'}{/if}
 			</p>
 			<h1>{ueberschrift(a)}</h1>
 		</div>
 	</header>
 
 	<p class="beschreibung">{zeile(a)}</p>
+	{#if unbelegt}
+		<p class="beschreibung" role="status">Zuletzt war er behoben. <button class="nochmal" type="button" onclick={erneut}>Erneut versuchen</button></p>
+	{/if}
 
 	{#if fehler?.alarm === a.id}
 		<div class="band kritisch" role="alert">
@@ -503,6 +509,21 @@
 		font-size: var(--koerper);
 		margin: 0 0 var(--raum-5);
 		overflow-wrap: anywhere;
+	}
+
+	.ungewiss {
+		color: var(--text-zweit);
+	}
+
+	.nochmal {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--akzent);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
 	}
 
 	.schluessel {

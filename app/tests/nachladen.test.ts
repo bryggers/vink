@@ -475,6 +475,19 @@ describe('Herunterziehen', () => {
 	});
 });
 
+describe('Kam ein Wechsel nicht an', () => {
+	it('entwarnt sofort nichts mehr, fragt aber erst, wenn er vorbei ist: Sonst bräche das ihn ab', async () => {
+		expect(entwarnt()).toBe(true);
+		l.zweifeln();
+		expect([entwarnt(), abrufe.length]).toEqual([false, 0]);
+		await geht(2000);
+		expect(abrufe).toHaveLength(0);
+		l.ungewiss();
+		await geht(400);
+		expect([entwarnt(), abrufe.length]).toEqual([true, 1]);
+	});
+});
+
 describe('Der Abruf von SvelteKit', () => {
 	let antwort: (signal?: AbortSignal | null) => Promise<Response>;
 	const kam: { url: string; kopf: string | undefined }[] = [];

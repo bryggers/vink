@@ -10,7 +10,7 @@ const SCHONZEIT_MS = 5000;
 
 /** Jede eigene Antwort trägt die Fassung. Was ohne kommt, schickt jemand davor: ein Proxy, eine Anmeldeseite, das WLAN im Hotel. */
 const mit_fassung = (a: Response) => a.headers.has('x-sveltekit-version');
-/** Nur einen Weg, den es nicht gibt, beantwortet SvelteKit ohne. Das erkennt man an der Form. */
+/** Nur einen Weg, den es nicht gibt, beantwortet SvelteKit ohne. Das erkennt man an der Form. Wer nachlädt, ist schon dort: Dann sagt das jemand davor. */
 const kein_weg = (a: Response, zeilen: Uint8Array) => a.status === 404 && (gelesen(zeilen) as { status?: number } | undefined)?.status === 404;
 
 /** Das legt sich wieder. Alles andere ist eine Auskunft: Den Eintrag gibt es nicht mehr, oder man darf ihn nicht sehen. */
@@ -81,11 +81,13 @@ export async function behutsam_holen(
 	holen: (signal: AbortSignal) => Promise<Response>,
 	{ signal, gescheitert, auch_fehler = false, seite = '' }: { signal: AbortSignal; gescheitert: () => void; auch_fehler?: boolean; seite?: string }
 ): Promise<Response> {
+	// SvelteKit fragt erst einen Augenblick später. Will es bis dahin niemand mehr, bräche eine Anfrage niemand mehr ab, und Chrome hielte dahinter jede weitere an dieselbe Adresse zurück.
+	if (signal.aborted) return (gescheitert(), new Promise(() => {}));
 	const halt = new AbortController();
 	const abbrechen = () => halt.abort();
 	signal.addEventListener('abort', abbrechen, { once: true });
 	const a = await holen(halt.signal).catch(() => null);
-	const zeilen = a?.body && (mit_fassung(a) || a.status === 404) && (auch_fehler || !voruebergehend(a.status)) ? ganze_zeilen(a.body, halt.signal) : null;
+	const zeilen = a?.body && (mit_fassung(a) || (auch_fehler && a.status === 404)) && (auch_fehler || !voruebergehend(a.status)) ? ganze_zeilen(a.body, halt.signal) : null;
 	const erste = (await zeilen?.next())?.value;
 	if (!a || !zeilen || !erste || (a.ok ? !taugt(erste, auch_fehler) : !mit_fassung(a) && !kein_weg(a, erste))) {
 		signal.removeEventListener('abort', abbrechen);

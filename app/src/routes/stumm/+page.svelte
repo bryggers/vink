@@ -26,11 +26,13 @@
 	import { aktion } from '#lib/aktion';
 	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { gewissheit } from '#lib/live.svelte';
 	import { nachladen } from '#lib/nachladen';
 	import { laufende_zeit } from '#lib/uhr.svelte';
 	import { kalendertag } from '#lib/kalender';
 	import { uhrzeit, tag_schluessel, tag_name } from '#lib/zeit';
 	import Seite from '#lib/components/Seite.svelte';
+	import Ungewiss from '#lib/components/Ungewiss.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
@@ -38,6 +40,7 @@
 	import { dauer, zeitpunkt } from '#lib/zeit';
 
 	let { data, form } = $props();
+	const gewiss = $derived(gewissheit(data.frische));
 	type Schaltung = (typeof data.schaltungen)[number];
 	type Aufzuheben = Pick<Schaltung, 'ids' | 'titel' | 'beginn' | 'bis' | 'zustand'>;
 	let frage = $state<Aufzuheben | null>(null);
@@ -203,6 +206,9 @@
 			<SchwereSymbol schwere="warning" groesse="1.3em" />
 			<p>Alertmanager antwortet nicht. Stummschaltungen lassen sich gerade weder sehen noch ändern.</p>
 		</div>
+	{:else if data.schaltungen.length === 0 && gewiss !== 'sicher'}
+		<!-- „Jeder Alarm meldet sich“ ist auch ein Versprechen. -->
+		<div class="leer"><Ungewiss {gewiss} gross was="Stummschaltungen" /></div>
 	{:else if data.schaltungen.length === 0}
 		<div class="leer">
 			<span class="symbol"><Symbol name="stumm" groesse="3em" /></span>

@@ -21,6 +21,7 @@ let gefragt: string[];
 let da: boolean;
 const von_vorhin = vi.fn<(um: Date) => void>();
 const geblieben = vi.fn<() => void>();
+const zweifel = vi.fn<() => void>();
 const zurueck = vi.fn<(n: number) => void>();
 /** In Vink steckt beides in lib/nachladen.ts. */
 let still: { begleiten: () => typeof fetch; still: (neu: () => Promise<unknown>) => Promise<boolean> };
@@ -48,7 +49,7 @@ beforeEach(async () => {
 	const { abrufe_begleiten, still_laden } = await import('#lib/nachladen');
 	still = { begleiten: abrufe_begleiten, still: (neu) => still_laden(location.pathname, new AbortController().signal, neu) };
 	wechsel = await import('#lib/seitenwechsel');
-	wechsel.wechsel_absichern({ erreichbar: async () => da, von_vorhin, geblieben });
+	wechsel.wechsel_absichern({ erreichbar: async () => da, zweifel, von_vorhin, geblieben });
 	still.begleiten();
 });
 afterEach(() => {
@@ -87,6 +88,29 @@ test('mit Netz ändert sich nichts', async () => {
 });
 
 describe('Ohne Netz', () => {
+	test('zweifelt die App an dem, was gleich dasteht, noch ehe es zu sehen ist, und mit Netz nie', async () => {
+		await war_dort('/offen');
+		expect(zweifel).not.toHaveBeenCalled();
+		server = kein_netz;
+		let bekam_schon: string | null | undefined;
+		const x = oeffnen('/offen');
+		zweifel.mockImplementationOnce(() => (bekam_schon = x.bekam));
+		await vor(1);
+		expect([zweifel.mock.calls.length, bekam_schon, x.bekam?.slice(0, 3)]).toEqual([1, null, '200']);
+		// Auch, wenn sie bleibt, wo sie ist: Was dort steht, ist ja auch von vorhin.
+		angekommen();
+		oeffnen('/unbekannt');
+		await vor(4000);
+		expect([zweifel.mock.calls.length, geblieben.mock.calls.length]).toEqual([2, 1]);
+	});
+
+	test('fürs Vorladen zweifelt niemand', async () => {
+		server = kein_netz;
+		holen('/offen');
+		await vor(4000);
+		expect(zweifel).not.toHaveBeenCalled();
+	});
+
 	test.each([['kein Netz', kein_netz], ['ein Proxy antwortet statt der App', async () => proxy()]])('steht da, was dort zuletzt stand (%s), und der Rahmen bleibt der frischere', async (_was, antwort) => {
 		server = async (weg) => eigene(daten(weg) + NACHGEREICHT);
 		await war_dort('/offen');
