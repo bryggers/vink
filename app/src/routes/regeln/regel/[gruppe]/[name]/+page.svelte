@@ -1,9 +1,9 @@
 <script lang="ts">
 	/**
-	 * Eine Regel: was sie prüft, ab wann sie meldet, was sie gerade feuern
-	 * lässt oder anbahnt, wie oft sie in 30 Tagen gefeuert hat und ihre
-	 * letzten Male. Feuernde Alarme führen in ihre Detailseite (mit
-	 * Verlaufskurve und Stummschalten).
+	 * Eine Regel: was sie prüft, ab wann sie meldet, was davon gerade aktiv
+	 * ist oder sich anbahnt, wie oft das in 30 Tagen war und ihre letzten
+	 * Male. Aktive Alarme führen in ihre Detailseite (mit Verlaufskurve und
+	 * Stummschalten).
 	 *
 	 * Der Ausdruck steht als Code da und lässt sich per Tipp kopieren.
 	 */
@@ -17,6 +17,7 @@
 	import { nachladen, nachsehen } from '#lib/nachladen';
 	import { nur_fuer } from '#lib/nur_fuer.svelte';
 	import { alle, laufende_zeit } from '#lib/uhr.svelte';
+	import { fest } from '#lib/umbruch';
 	import { nach_safari } from '#lib/nach_safari';
 	import { SCHWERE, schwere } from '#lib/schwere';
 	import { bereich_pfad, ohne_vorlagen, regel_pfad, wartezeit_text } from '#lib/regeln';
@@ -36,7 +37,7 @@
 	const jetzt = $derived(uhr.ms);
 	alle(30_000, nachsehen);
 
-	/** „Ruhig“ gilt nur, solange die Quelle antwortet. Was feuert oder sich anbahnt, bleibt stehen. */
+	/** „Ruhig“ gilt nur, solange die Quelle antwortet. Was aktiv ist oder sich anbahnt, bleibt stehen. */
 	const gewiss = $derived(r.fehler || r.zustand !== 'ruhig' ? 'sicher' : gewissheit(data.frische));
 	const art = $derived(
 		r.fehler ? 'Gestört'
@@ -160,8 +161,8 @@
 		const a = probe.heute.alarme;
 		const b = probe.neu.alarme;
 		if (a === b) return 'Gleich oft wie heute.';
-		if (b === 0) return 'Hätte nie gefeuert.';
-		if (a === 0) return `Hätte ${b}-mal gefeuert, heute nie.`;
+		if (b === 0) return 'Wäre nie aktiv gewesen.';
+		if (a === 0) return `Wäre ${b}-mal aktiv gewesen, heute nie.`;
 		return b < a ? `${a - b}-mal seltener als heute.` : `${b - a}-mal öfter als heute.`;
 	});
 
@@ -196,13 +197,13 @@
 
 	<!-- Nur ohne Vorlagen: „… ist seit … stumm“ sagt nichts. Die gefüllten Texte stehen an den Alarmen. -->
 	{#if r.beschreibung && !r.beschreibung.includes('{{')}
-		<p class="beschreibung">{r.beschreibung}</p>
+		<p class="beschreibung">{fest(r.beschreibung)}</p>
 	{/if}
 
 	{#if r.fehler}
 		<div class="band kritisch" role="alert">
 			<SchwereSymbol schwere="critical" groesse="1.3em" />
-			<p>{r.quelle} kann diese Regel nicht auswerten, sie würde nicht feuern: {r.fehler}</p>
+			<p>{r.quelle} kann diese Regel nicht auswerten, sie würde nichts melden: {r.fehler}</p>
 		</div>
 	{/if}
 
@@ -214,11 +215,11 @@
 
 	{#if data.alarme.length}
 		<section class="gruppe">
-			<h2>{r.zustand === 'feuert' ? 'Feuert gerade' : 'Bahnt sich an'}</h2>
+			<h2>{r.zustand === 'feuert' ? 'Gerade aktiv' : 'Bahnt sich an'}</h2>
 			<ul class="liste" style:--trenner-links="52px">
 				{#each data.alarme as a, i (i)}
-					{@const text = a.text ? ohne_vorlagen(a.text) : null}
-					{@const zeile_neben = `${a.zustand === 'feuert' ? 'Feuert' : 'Bahnt sich an'} seit ${dauer(jetzt - new Date(a.seit).getTime())} · Wert ${wert_text(a.wert, r.art, r.einheit)}`}
+					{@const text = a.text ? fest(ohne_vorlagen(a.text)) : null}
+					{@const zeile_neben = `${a.zustand === 'feuert' ? 'Aktiv' : 'Bahnt sich an'} seit ${dauer(jetzt - new Date(a.seit).getTime())}\u00a0· Wert ${wert_text(a.wert, r.art, r.einheit)}`}
 					<li>
 						{#if a.id}
 							<a class="zeile" href="/alarm/{a.id}?von={encodeURIComponent(hier)}">
@@ -266,7 +267,7 @@
 								<span class="zustand mond"><Symbol name="stumm" gefuellt groesse="1.25em" /></span>
 								<div class="inhalt">
 									<div class="haupt">Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}</div>
-									<div class="neben">{s.art} · noch {dauer(new Date(s.bis).getTime() - jetzt)} · von {s.von}</div>
+									<div class="neben">{s.art}&nbsp;· noch {dauer(new Date(s.bis).getTime() - jetzt)}&nbsp;· von {s.von}</div>
 								</div>
 								<button class="text-knopf" type="button" onclick={() => void aufheben(s)}>Aufheben</button>
 							</div>
@@ -283,7 +284,7 @@
 			{/if}
 			<p class="fuss">
 				{#if data.stummbar}
-					Keine Mitteilung von dieser Regel, bis die Zeit um ist, auch wenn sie erst währenddessen anfängt zu feuern. Die Alarme bleiben sichtbar.
+					Keine Mitteilung von dieser Regel, bis die Zeit um ist, auch wenn sie erst währenddessen aktiv wird. Die Alarme bleiben sichtbar.
 				{:else}
 					Die Regeln über Vink selbst bleiben immer laut.
 				{/if}
@@ -325,7 +326,7 @@
 			<li>
 				<div class="zeile">
 					<span class="haupt">Geprüft</span>
-					<span class="wert">alle {r.intervall < 120 ? `${r.intervall} s` : `${Math.round(r.intervall / 60)} Min.`}{#if r.zuletzt}, zuletzt {vor(r.zuletzt, new Date(jetzt))}{/if}</span>
+					<span class="wert">alle {r.intervall < 120 ? `${r.intervall}\u00a0Sek.` : `${Math.round(r.intervall / 60)}\u00a0Min.`}{#if r.zuletzt}, zuletzt {vor(r.zuletzt, new Date(jetzt))}{/if}</span>
 				</div>
 			</li>
 		</ul>
@@ -335,21 +336,25 @@
 		<section class="gruppe">
 			<h2>Schwelle ausprobieren</h2>
 			<form class="probe" onsubmit={ausprobieren}>
-				<label class="zeile feld">
-					<span class="haupt">{r.vergleich ? ZEICHEN[r.vergleich] ?? r.vergleich : 'Schwelle'}</span>
-					<input
-						type="text"
-						inputmode="decimal"
-						enterkeyhint="go"
-						autocomplete="off"
-						bind:value={eingabe}
-						aria-label="Neue Schwelle{eingabe_e.text ? `, Einheit ${eingabe_e.text}` : ''}"
-						aria-invalid={probe_fehler === 'Bitte eine Zahl eingeben.'}
-						oninput={() => probe_fehler === 'Bitte eine Zahl eingeben.' && (probe_fehler = null)}
-					/>
-					{#if eingabe_e.text}<span class="einheit">{eingabe_e.text}</span>{/if}
-				</label>
-				<button class="zeile knopf" type="submit" disabled={rechnet}>{rechnet ? 'Rechnet …' : 'Nachrechnen'}</button>
+				<ul class="liste">
+					<li>
+						<label class="zeile feld">
+							<span class="haupt">{r.vergleich ? ZEICHEN[r.vergleich] ?? r.vergleich : 'Schwelle'}</span>
+							<input
+								type="text"
+								inputmode="decimal"
+								enterkeyhint="go"
+								autocomplete="off"
+								bind:value={eingabe}
+								aria-label="Neue Schwelle{eingabe_e.text ? `, Einheit ${eingabe_e.text}` : ''}"
+								aria-invalid={probe_fehler === 'Bitte eine Zahl eingeben.'}
+								oninput={() => probe_fehler === 'Bitte eine Zahl eingeben.' && (probe_fehler = null)}
+							/>
+							{#if eingabe_e.text}<span class="einheit">{eingabe_e.text}</span>{/if}
+						</label>
+					</li>
+					<li><button class="zeile knopf" type="submit" disabled={rechnet}>{rechnet ? 'Rechnet …' : 'Nachrechnen'}</button></li>
+				</ul>
 			</form>
 			{#if probe_fehler}
 				<p class="fuss fehler" role="alert">{probe_fehler}</p>
@@ -387,11 +392,11 @@
 					{/if}
 				</ul>
 				<p class="fuss">
-					<strong>{vergleich_text}</strong> Nachgerechnet über die letzten {probe.tage} Tage im {probe.schritt === 60 ? '1-Minuten' : '5-Minuten'}-Raster,
+					<strong>{vergleich_text}</strong> Nachgerechnet über die letzten {probe.tage}&nbsp;Tage im {probe.schritt === 60 ? '1-Minuten' : '5-Minuten'}-Raster,
 					mit der Wartezeit der Regel. An der Regel ändert sich nichts; geändert wird sie in der Datei {r.datei}.
 				</p>
 			{:else if !probe_fehler}
-				<p class="fuss">Wie oft hätte die Regel in den letzten 7 Tagen mit einer anderen Schwelle gefeuert? Ändert nichts an der Regel.</p>
+				<p class="fuss">Wie oft wäre die Regel in den letzten 7&nbsp;Tagen mit einer anderen Schwelle aktiv gewesen? Ändert nichts an der Regel.</p>
 			{/if}
 		</section>
 	{/if}
@@ -421,11 +426,11 @@
 	{/if}
 
 	<section class="gruppe">
-		<h2>30 Tage</h2>
+		<h2>30&nbsp;Tage</h2>
 		<ul class="liste">
 			<li>
 				<div class="zeile">
-					<span class="haupt">Gefeuert</span>
+					<span class="haupt">Aktiv</span>
 					<span class="wert">{data.haeufigkeit === 0 ? 'nie' : `${data.haeufigkeit}-mal`}</span>
 				</div>
 			</li>
@@ -452,7 +457,7 @@
 							<div class="inhalt">
 								<div class="haupt">{tag_ausgeschrieben(f.beginn)}, {uhrzeit(f.beginn)}</div>
 								<div class="neben">
-									{#if f.zustand === 'feuert'}feuert noch{:else if f.ende}{dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime())}{/if}{#if f.text}{' · '}{f.text}{/if}
+									{#if f.zustand === 'feuert'}noch aktiv{:else if f.ende}{dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime())}{/if}{#if f.text}&nbsp;· {fest(f.text)}{/if}
 								</div>
 							</div>
 							<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
@@ -488,8 +493,6 @@
 		font-size: var(--unterzeile);
 		font-weight: 600;
 		color: var(--text-zweit);
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
 	}
 
 	h1 {
@@ -524,14 +527,10 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--raum-1);
-		margin: calc(-1 * var(--raum-2)) 0 var(--raum-4);
+		margin: calc(-1 * var(--raum-2)) 0 var(--raum-5);
 		font-size: var(--unterzeile);
 		color: var(--akzent);
 		text-decoration: none;
-	}
-
-	.verweis:active {
-		opacity: 0.55;
 	}
 
 	.zustand {
@@ -550,7 +549,7 @@
 	}
 
 	.gestoert {
-		color: var(--zerstoerend);
+		color: var(--schwere-kritisch);
 	}
 
 	.ruhig {
@@ -559,12 +558,6 @@
 
 	.mond {
 		color: var(--stumm);
-	}
-
-	.probe {
-		background: var(--flaeche);
-		border-radius: var(--radius);
-		overflow: hidden;
 	}
 
 	.probe .feld {
@@ -593,16 +586,12 @@
 	}
 
 	.probe input[aria-invalid='true'] {
-		color: var(--zerstoerend);
+		color: var(--schwere-kritisch);
 	}
 
 	.probe .einheit {
 		flex: none;
 		color: var(--text-zweit);
-	}
-
-	.probe .knopf {
-		border-top: 0.5px solid var(--linie);
 	}
 
 	.ergebnis {
@@ -615,11 +604,12 @@
 	}
 
 	.fuss.fehler {
-		color: var(--zerstoerend);
+		color: var(--schwere-kritisch);
 	}
 
 	.zeile.knopf.links {
 		justify-content: flex-start;
+		text-align: left;
 		gap: var(--raum-3);
 	}
 

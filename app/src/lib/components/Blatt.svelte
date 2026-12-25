@@ -99,14 +99,14 @@
 		color: var(--text-zweit);
 		padding: var(--raum-3) var(--raum-4) var(--raum-1);
 		background: var(--flaeche-hoch);
-		border-radius: var(--radius-gross) var(--radius-gross) 0 0;
+		border-radius: var(--radius) var(--radius) 0 0;
 		margin-bottom: calc(-1 * var(--raum-2));
 	}
 
 	.abbrechen {
 		min-height: 56px;
 		border: 0;
-		border-radius: var(--radius-gross);
+		border-radius: var(--radius);
 		background: var(--flaeche-hoch);
 		color: var(--akzent);
 		font-size: var(--titel-3);

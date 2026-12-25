@@ -19,7 +19,7 @@
 	const text = $derived(
 		eigener_text && page.error?.message
 			? page.error.message
-			: 'Vink kommt gerade nicht an seine Daten. Gleich noch einmal versuchen.'
+			: 'Vink kommt gerade nicht an seine Daten. Gleich erneut versuchen.'
 	);
 
 	/** Der Weg zurück passt zur Stelle, an der man war. */
@@ -97,6 +97,7 @@
 	}
 
 	.wege .haupt {
+		min-height: var(--zeile);
 		padding: 0 var(--raum-5);
 		border-radius: var(--radius-rund);
 		background: var(--akzent-voll);
@@ -107,6 +108,6 @@
 	.code {
 		margin-top: var(--raum-2);
 		font-size: var(--fussnote);
-		color: var(--text-dritt);
+		color: var(--text-zweit);
 	}
 </style>

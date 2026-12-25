@@ -105,7 +105,7 @@
 						<div class="inhalt">
 							<div class="haupt">{s.name}</div>
 							<div class="neben">
-								{s.bereich === 'melden' ? 'Meldet Alarme' : s.bereich === 'lesen' ? 'Liest nur' : 'Voller Zugriff'} · {s.anfang}… ·
+								{s.bereich === 'melden' ? 'Meldet Alarme' : s.bereich === 'lesen' ? 'Liest nur' : 'Voller Zugriff'}&nbsp;· {s.anfang}…&nbsp;·
 								{s.zuletztBenutztAm ? `zuletzt ${vor(s.zuletztBenutztAm)}` : `noch nie benutzt, seit ${zeitpunkt(s.angelegtAm)}`}
 							</div>
 						</div>
@@ -122,7 +122,7 @@
 					<div class="zeile">
 						<div class="inhalt">
 							<div class="haupt">EINGANG_SCHLUESSEL</div>
-							<div class="neben">Meldet Alarme · fest in der Umgebung</div>
+							<div class="neben">Meldet Alarme&nbsp;· fest in der Umgebung</div>
 						</div>
 					</div>
 				</li>
@@ -135,7 +135,7 @@
 	</section>
 </Seite>
 
-<Formblatt offen={blatt} titel="Schlüssel" klein onschliessen={() => (blatt = false)}>
+<Formblatt offen={blatt} ruht={!name.trim()} tippen titel="Schlüssel" klein onschliessen={() => (blatt = false)}>
 	{#snippet links()}
 		<button type="button" class="kopfknopf" onclick={() => (blatt = false)}>Abbrechen</button>
 	{/snippet}
@@ -161,7 +161,7 @@
 
 <Aktionsblatt
 	offen={widerrufen !== null}
-	nachricht={`„${widerrufen?.name ?? ''}“ hört sofort auf zu gelten. Was darüber noch feuert, gilt als behoben.`}
+	nachricht={`„${widerrufen?.name ?? ''}“ hört sofort auf zu gelten. Was darüber noch aktiv ist, gilt als behoben.`}
 	aktionen={[{ text: 'Schlüssel widerrufen', zerstoerend: true, tun: () => void weg() }]}
 	onabbrechen={() => (widerrufen = null)}
 />
@@ -194,7 +194,7 @@
 	.text-knopf {
 		border: 0;
 		background: none;
-		color: var(--zerstoerend);
+		color: var(--schwere-kritisch);
 		font-size: var(--unterzeile);
 		min-height: var(--treffflaeche);
 		padding: 0 var(--raum-1);

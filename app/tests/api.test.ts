@@ -11,7 +11,10 @@ import { DELETE as wartung_beenden, POST as wartung_beginnen } from '../src/rout
 import { GET as verbund, POST as verbinden } from '../src/routes/api/v1/verbund/+server';
 import { DELETE as verbund_trennen } from '../src/routes/api/v1/verbund/[app]/+server';
 import { schluessel_anlegen, schluessel_aufloesen, type SchluesselBereich, type Treffer } from '#lib/server/api_schluessel';
+import { db } from '#lib/server/db';
+import { benutzer } from '#lib/server/db/schema';
 import { stand_uebernehmen } from '#lib/server/eingang';
+import { alarm_stummschalten } from '#lib/server/stummschaltungen';
 import { pleje_zugang } from '#lib/server/verbund';
 import { falsches_pleje, SCHLUESSEL } from './falsches_pleje';
 import { leeren } from './hilfe';
@@ -81,6 +84,21 @@ describe('Alarme', () => {
 		expect((await ruf(ein_alarm, { params: { id: String(id) } })).daten.alarm.name).toBe('Rauch');
 		expect((await ruf(ein_alarm, { params: { id: '4711' } })).status).toBe(404);
 		expect((await ruf(ein_alarm, { params: { id: 'x' } })).status).toBe(400);
+	});
+});
+
+describe('Für Programme heißt alles weiter, wie es heißt, auch wenn die Seiten andere Wörter nehmen', () => {
+	it('der Zustand, der Benutzername, die Sätze bei Fehlern, gewöhnliche Leerzeichen', async () => {
+		await db.insert(benutzer).values({ benutzername: 'anna', anzeigename: 'Anna Muster', oidcSub: 'a' });
+		await melden(ha, { name: 'Rauch', schwere: 'critical' }, { name: 'Batterie' });
+		await alarm_stummschalten({ name: 'Batterie', labels: {} }, 'alle', new Date(Date.now() + 3600_000), 'anna');
+
+		const [liste, schaltungen] = [await ruf(alarme), await ruf(stumm)];
+		expect(liste.daten.alarme.map((a: any) => a.zustand)).toEqual(['feuert', 'feuert']);
+		expect(schaltungen.daten.stumm.map((s: any) => s.wer)).toEqual(['anna']);
+		const saetze = [await ruf(ein_alarm, { params: { id: '4711' } }), await ruf(stumm_aufheben, { params: { id: '11111111-1111-4111-8111-111111111111' } }), await ruf(alarme, { pfad: '/api/v1/alarme?zustand=aktiv' })];
+		expect(saetze.map((s) => s.daten.fehler)).toEqual(['Diesen Alarm gibt es nicht (mehr).', 'Diese Stummschaltung gibt es nicht (mehr).', '„zustand“ kennt nur feuert und alle.']);
+		expect(JSON.stringify([liste, schaltungen, await ruf(info), ...saetze])).not.toContain('\u00a0');
 	});
 });
 

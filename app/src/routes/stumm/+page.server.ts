@@ -14,6 +14,7 @@ import {
 } from '#lib/wartung';
 import { aktive } from '#lib/server/alarme';
 import { gescheitert, inzwischen_anders } from '#lib/server/fehler';
+import { anzeigenamen } from '#lib/server/personen';
 import { aufheben, ende_pruefen, passt, stummschalten, stummschaltungen, verlaengern, wiederherstellen } from '#lib/server/stummschaltungen';
 import { nachziehen, schweren_von, umfeld_holen, wartung_beginnen, zuruecknehmen } from '#lib/server/wartung';
 
@@ -30,6 +31,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 	depends('app:alarme');
 	const feuernd = await aktive();
 	const umfeld = await umfeld_holen(schweren_von(feuernd));
+	const name_von = await anzeigenamen();
 	const planung = {
 		umfeld: { ...umfeld, bereiche: bereiche_fuer_wartung(umfeld.bereiche) },
 		feuernd: feuernd.map((a) => ({ titel: a.annotationen.summary ?? a.name, labels: a.labels }))
@@ -63,7 +65,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			zustand: s.status.state,
 			beginn: s.startsAt,
 			bis: s.endsAt,
-			von: s.createdBy,
+			von: name_von(s.createdBy),
 			kommentar: s.comment,
 			// Überschrift wie in der Mitteilung, wenn ein feuernder Alarm sie kennt.
 			titel: wartung ? 'Wartung' : (getroffen[0]?.annotationen.summary ?? name ?? 'Mehrere Alarme'),
@@ -90,7 +92,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			zustand: gruppe.every((s) => s.status.state === 'pending') ? 'pending' : 'active',
 			beginn: gruppe.map((s) => s.startsAt).sort()[0],
 			bis: gruppe.map((s) => s.endsAt).sort().at(-1)!,
-			von: gruppe[0].createdBy,
+			von: name_von(gruppe[0].createdBy),
 			kommentar: gruppe[0].comment,
 			titel: k.anlass,
 			wartung: false,

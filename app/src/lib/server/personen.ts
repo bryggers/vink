@@ -37,8 +37,24 @@ export class PersonFehler extends Error {
 
 async function person(id: string): Promise<Benutzer> {
 	const [b] = await db.select().from(benutzer).where(eq(benutzer.id, id)).limit(1);
-	if (!b) throw new PersonFehler('Diese Person gibt es nicht.', 404);
+	if (!b) throw new PersonFehler('Diese Person gibt es nicht mehr.', 404);
 	return b;
+}
+
+/**
+ * Macht aus einem Benutzernamen den Namen, der auch unter Einstellungen ›
+ * Personen steht. In einer Stummschaltung steht der Benutzername, dort lesen
+ * ihn auch Alertmanager und Programme. Was keiner Person gehört, bleibt stehen,
+ * etwa „Home Assistant“, und auch ein Benutzername, den zwei tragen (lokal und
+ * über OIDC geht das): Dann ist nicht klar, wer es war.
+ */
+export async function anzeigenamen(): Promise<(benutzername: string) => string> {
+	const namen = new Map<string, string | null>();
+	for (const p of await db.select({ benutzername: benutzer.benutzername, anzeigename: benutzer.anzeigename }).from(benutzer)) {
+		const da = namen.get(p.benutzername);
+		namen.set(p.benutzername, da === undefined || da === p.anzeigename ? p.anzeigename : null);
+	}
+	return (b) => namen.get(b) ?? b;
 }
 
 /* ------------------------------------------------------------------ */
@@ -57,7 +73,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 async function beide_sperren(tx: Tx, id: string, von: string): Promise<Benutzer> {
 	const beide = await tx.select().from(benutzer).where(inArray(benutzer.id, [id, von])).orderBy(asc(benutzer.id)).for('update');
 	const b = beide.find((x) => x.id === id);
-	if (!b) throw new PersonFehler('Diese Person gibt es nicht.', 404);
+	if (!b) throw new PersonFehler('Diese Person gibt es nicht mehr.', 404);
 	if (beide.find((x) => x.id === von)?.entferntAm !== null) throw new PersonFehler('Du gehörst selbst nicht mehr dazu.');
 	return b;
 }
@@ -136,7 +152,7 @@ export type LinkStand = 'gueltig' | 'benutzt' | 'abgelaufen' | 'unbekannt';
 export const LINK_TEXTE: Record<Exclude<LinkStand, 'gueltig'>, string> = {
 	benutzt: 'Mit diesem Link wurde das Passwort schon neu gesetzt. Für ein weiteres Mal um einen neuen Link bitten.',
 	abgelaufen: 'Dieser Link ist abgelaufen. Um einen neuen bitten.',
-	unbekannt: 'Diesen Link gibt es nicht (mehr). Vielleicht wurde inzwischen ein neuer erzeugt.'
+	unbekannt: 'Diesen Link gibt es nicht mehr. Vielleicht wurde inzwischen ein neuer erzeugt.'
 };
 
 export async function passwort_link_lesen(token: string): Promise<{

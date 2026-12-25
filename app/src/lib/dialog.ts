@@ -144,7 +144,8 @@ export class Auftritt {
 		return matchMedia('(min-width: 768px)').matches ? 'mitte' : 'unten';
 	}
 
-	herein(): void {
+	/** `steht`: gleich nach dem Öffnen, ehe es sich bewegt. Wer hier den Fokus setzt, bekommt am iPhone die Tastatur, und Safari richtet sich danach, wo das Feld am Ende steht. */
+	herein(steht?: () => void): void {
 		const zu = !this.dialog.open;
 		this.geht = this.draussen = false;
 		this.blatt.inert = false;
@@ -152,6 +153,7 @@ export class Auftritt {
 			this.#auf = performance.now();
 			this.#oeffner = letzter;
 			this.dialog.showModal();
+			steht?.();
 		}
 		const { tempo } = this.lauf.halt();
 		const art = this.#art();

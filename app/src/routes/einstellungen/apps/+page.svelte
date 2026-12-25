@@ -99,7 +99,7 @@
 		</ul>
 		<p class="fuss">
 			{#if ha.verbunden}
-				Home Assistant sieht, was hier feuert, kann stummschalten und eigene Alarme melden. Was genau, steht dort in der Integration „Vink“.
+				Home Assistant sieht, was hier aktiv ist, kann stummschalten und eigene Alarme melden. Was genau, steht dort in der Integration „Vink“.
 			{:else}
 				Eingerichtet wird das in Home Assistant, mit der Integration „Vink“. Sie fragt nach der Adresse {data.adresse} und nach einem Schlüssel mit
 				vollem Zugriff. Danach kann ein Alarm dort Licht schalten, und Home Assistant kann eigene Alarme melden.
@@ -112,7 +112,7 @@
 
 <Aktionsblatt
 	offen={ha_trennen}
-	nachricht="Der Schlüssel gilt weiter. Endgültig entfernt ist die Verbindung erst, wenn die Integration in Home Assistant gelöscht ist."
+	nachricht="Der Schlüssel gilt weiter. Endgültig getrennt ist die Verbindung erst, wenn die Integration in Home Assistant gelöscht ist."
 	aktionen={[{ text: 'Verbindung trennen', zerstoerend: true, tun: () => void trennen() }]}
 	onabbrechen={() => (ha_trennen = false)}
 />

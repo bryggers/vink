@@ -11,6 +11,7 @@ import { am_alarm_erledigen, erledigtes_zuruecknehmen, ist_was } from '#lib/serv
 import { EingabeFehler, gescheitert, inzwischen_anders } from '#lib/server/fehler';
 import { kurve } from '#lib/server/kurve';
 import { messwerte_zugang } from '#lib/server/messwerte';
+import { anzeigenamen } from '#lib/server/personen';
 import { ist_rueckweg_art, karte_zur_seite } from '#lib/server/pleje';
 import { quelle_link, quelle_name, regelwerk_wenn_da } from '#lib/server/regeln';
 import { alarm_stummschalten, aufheben, passt, stummschaltungen } from '#lib/server/stummschaltungen';
@@ -25,16 +26,16 @@ function quelle_wort(link: string | null, art: 'vmalert' | 'prometheus', regel: 
 
 function id_lesen(roh: string): number {
 	const id = Number(roh);
-	if (!Number.isInteger(id) || id <= 0) error(404, 'Diesen Alarm gibt es nicht.');
+	if (!Number.isInteger(id) || id <= 0) error(404, 'Diesen Alarm gibt es nicht mehr.');
 	return id;
 }
 
 export const load: PageServerLoad = async ({ params, depends, locals }) => {
 	depends('app:alarme');
 	const a = await einzeln(id_lesen(params.id));
-	if (!a) error(404, 'Diesen Alarm gibt es nicht (mehr).');
+	if (!a) error(404, 'Diesen Alarm gibt es nicht mehr.');
 
-	const [vorher, mal, tage, stumm, werk, verbunden, messwerte, pleje] = await Promise.all([
+	const [vorher, mal, tage, stumm, werk, verbunden, messwerte, name_von, pleje] = await Promise.all([
 		frueher(a.fingerabdruck, a.id),
 		haeufigkeit(a.name),
 		je_tag(30, a.name),
@@ -42,6 +43,7 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 		regelwerk_wenn_da(),
 		am_verbunden(),
 		messwerte_zugang(),
+		anzeigenamen(),
 		pleje_zugang().then((z) => (z && a.zustand === 'feuert' ? karte_zur_seite(a) : null))
 	]);
 	const regel = regel_finden(werk.regeln, a);
@@ -87,7 +89,7 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 				: stumm
 						// Eine erst geplante Wartung schaltet noch nichts stumm.
 						.filter((s) => s.status.state === 'active' && passt(s.matchers, a.labels))
-						.map((s) => ({ id: s.id, bis: s.endsAt, von: s.createdBy, kommentar: s.comment, alle: s.matchers.length === 1 })),
+						.map((s) => ({ id: s.id, bis: s.endsAt, von: name_von(s.createdBy), kommentar: s.comment, alle: s.matchers.length === 1 })),
 		jetzt: new Date().toISOString()
 	};
 };
@@ -95,7 +97,7 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 export const actions: Actions = {
 	stummschalten: async ({ params, request, locals }) => {
 		const a = await einzeln(id_lesen(params.id));
-		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht (mehr).' });
+		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht mehr.' });
 		const form = await request.formData();
 		const ende = bis(String(form.get('dauer') ?? ''));
 		if (!ende) return fail(400, { fehler: 'Unbekannte Dauer.' });
@@ -119,7 +121,7 @@ export const actions: Actions = {
 	/** Was Pleje zu diesem Alarm kennt, gleich hier eintragen (lib/server/erledigen.ts). */
 	pleje: async ({ params, request, locals }) => {
 		const a = await einzeln(id_lesen(params.id));
-		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht (mehr).' });
+		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht mehr.' });
 		const was = (await request.formData()).get('was');
 		if (!ist_was(was)) return fail(400, { fehler: 'Das kennt Vink nicht.' });
 		try {
@@ -146,7 +148,7 @@ export const actions: Actions = {
 	/** Für Alarme, deren Absender keine Entwarnung mehr schickt. Meldet er sich wieder, feuert der Alarm neu. */
 	beenden: async ({ params }) => {
 		const a = await einzeln(id_lesen(params.id));
-		if (!a || a.zustand !== 'feuert') return fail(404, { fehler: 'Dieser Alarm feuert nicht mehr.' });
+		if (!a || a.zustand !== 'feuert') return fail(404, { fehler: 'Dieser Alarm ist nicht mehr aktiv.' });
 		if (a.absender === ALERTMANAGER && (await am_verbunden())) return fail(409, { fehler: 'Diesen Alarm beendet Alertmanager.' });
 		await beenden(eq(alarm.id, a.id));
 		return { erledigt: 'beendet' };

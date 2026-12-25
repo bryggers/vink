@@ -1,13 +1,14 @@
 <script lang="ts">
 	/**
-	 * Was gerade feuert. Je Alarmart eine Gruppe (wie die Mitteilung),
+	 * Was gerade aktiv ist. Je Alarmart eine Gruppe (wie die Mitteilung),
 	 * darin je betroffene Instanz eine Zeile mit „seit …“. Kritisches
 	 * zuerst, Stummgeschaltetes in einer eigenen Gruppe am Ende.
 	 *
 	 * Nach links wischen schaltet einen Alarm eine Stunde stumm, mit
 	 * Rückgängig. Langer Druck (Rechtsklick am Mac) öffnet ein Kontextmenü:
-	 * Dauer wählen, nur dieser oder alle seiner Art, Text kopieren. Feuert
-	 * nichts, grüßt die Seite und sagt, wie lange es schon ruhig ist.
+	 * Dauer wählen, nur diesen oder alle seiner Art, Text kopieren. Ist
+	 * nichts aktiv, grüßt die Seite und sagt, wie lange es schon ruhig ist.
+	 * Nicht, solange ein kritischer Alarm stummgeschaltet ist (lib/aktiv.ts).
 	 *
 	 * Kommt ein Alarm dazu oder geht einer, gleiten die Zeilen auf und zu
 	 * statt zu springen; ein neuer leuchtet kurz auf.
@@ -30,12 +31,14 @@
 	import { gewissheit, von_vorhin } from '#lib/live.svelte';
 	import { nachladen, nachsehen } from '#lib/nachladen';
 	import { alle, laufende_zeit } from '#lib/uhr.svelte';
+	import { fest } from '#lib/umbruch';
 	import Kringel from '#lib/components/Kringel.svelte';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
 	import Ungewiss from '#lib/components/Ungewiss.svelte';
+	import { zeile_aktiv } from '#lib/aktiv';
 	import { ueberschrift, zeile } from '#lib/alarm';
 	import { dauer, dauer_vorlesen, gruss, tage_seit, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
 	import { SCHWERE, schwere } from '#lib/schwere';
@@ -78,17 +81,21 @@
 		return g === 'sicher' && am_noch_offen ? 'prueft' : g;
 	});
 	const vorname = $derived((data.benutzer?.anzeigename ?? '').split(' ')[0]);
-	const zahl_laut = $derived(laut.reduce((n, g) => n + g.alarme.length, 0));
-	const zahl_kritisch = $derived(
-		laut.reduce((n, g) => n + g.alarme.filter((a) => a.schwere === 'critical').length, 0)
-	);
+	/** Ohne sie steht dort „Alles ruhig“. */
+	const satz = $derived(zeile_aktiv(data.alarme));
+	/**
+	 * Ist nur Stummes aktiv, sagt die Zeile auch, dass sonst nichts ist. Das
+	 * braucht denselben Beleg wie „Alles ruhig“. Laute Alarme zeigt sie, auch
+	 * während Vink noch nachfragt.
+	 */
+	const satz_offen = $derived(laut.length === 0 ? gewiss !== 'sicher' : gewiss === 'unbekannt' || von_vorhin(data.frische));
 
 	/** „Ruhig seit“: seit der letzten Entwarnung, sonst seit Beginn der Aufzeichnung. */
 	const ruhig_seit = $derived(data.ruhe.ruhig_seit ?? data.ruhe.aufzeichnung_seit);
 	const ohne_kritisch = $derived.by(() => {
 		if (data.ruhe.letzter_kritisch) {
 			const t = tage_seit(data.ruhe.letzter_kritisch, new Date(jetzt));
-			return { wert: t === 0 ? 'Heute' : t === 1 ? '1 Tag' : `${t} Tage`, heute: t === 0 };
+			return { wert: t === 0 ? 'Heute' : t === 1 ? '1\u00a0Tag' : `${t}\u00a0Tage`, heute: t === 0 };
 		}
 		if (data.ruhe.aufzeichnung_seit) {
 			return { wert: 'Noch nie', heute: false, zusatz: `seit ${tag_ausgeschrieben(data.ruhe.aufzeichnung_seit)}` };
@@ -201,7 +208,7 @@
 		const text = `${g.titel}: ${zeile(a)} (seit ${zeitpunkt(a.beginn, new Date())})`;
 		try {
 			await navigator.clipboard.writeText(text);
-			hinweis_zeigen({ text: 'Kopiert' });
+			hinweis_zeigen({ text: 'Text kopiert' });
 		} catch {
 			hinweis_zeigen({ text: 'Kopieren ging nicht.' });
 		}
@@ -214,7 +221,8 @@
 		const dauern = g.stumm
 			? []
 			: DAUERN.map((d) => ({
-					text: `Stumm: ${d.text}`,
+					// Hinter dem Doppelpunkt geht es klein weiter: „Stumm: bis morgen“.
+					text: `Stumm: ${d.text.replace(/^B/, 'b')}`,
 					tun: () => {
 						zu();
 						void stummschalten(a, g.titel, d.wert, umfang);
@@ -277,7 +285,7 @@
 		<div class="band" role="status">
 			<Symbol name="aktiv" groesse="1.3em" />
 			<p>
-				Noch kein Gerät bekommt Mitteilungen.
+				Noch bekommt kein Gerät Mitteilungen.
 				{#if data.ersatz}Bis dahin gehen die Alarme über den Ersatzweg ({data.ersatz}).{/if}
 				<a href="/einstellungen">Mitteilungen einschalten</a>
 			</p>
@@ -324,7 +332,7 @@
 				</li>
 			</ol>
 		</section>
-	{:else if laut.length === 0}
+	{:else if !satz}
 		<!-- Ist die Entwarnung gerade nicht belegt, steht an ihrer Stelle, was
 		     Vink weiß. Ihr Platz bleibt, sonst spränge alles darunter bei
 		     jedem Aufwachen hin und her. -->
@@ -338,7 +346,7 @@
 				</svg>
 				<h2>Alles ruhig</h2>
 				<p>
-					{gruss(new Date(jetzt))}{vorname ? `, ${vorname}` : ''}. {data.alarme.length > 0 ? 'Nur Stummgeschaltetes feuert.' : 'Kein Alarm feuert.'}
+					{gruss(new Date(jetzt))}{vorname ? `, ${vorname}` : ''}. {data.alarme.length > 0 ? 'Nur Stummgeschaltetes ist aktiv.' : 'Kein Alarm aktiv.'}
 				</p>
 			</div>
 			{#if gewiss !== 'sicher'}<div class="statt"><Ungewiss {gewiss} gross ohne_knopf={am_schweigt} /></div>{/if}
@@ -367,13 +375,11 @@
 		{#if data.abgleich?.ok}
 			<p class="abgeglichen" class:offen={gewiss !== 'sicher'}>Mit Alertmanager abgeglichen {vor(data.abgleich.am, new Date(jetzt)).replace(/\.$/, "")}.</p>
 		{/if}
-	{:else if gewiss === 'unbekannt' || von_vorhin(data.frische)}
-		<div class="zusammenfassung"><Ungewiss {gewiss} /></div>
+	{:else if satz_offen}
+		<div class="zusammenfassung"><Ungewiss {gewiss} ohne_knopf={am_schweigt && laut.length === 0} /></div>
 	{:else}
 		<p class="zusammenfassung" role="status">
-			{zahl_laut === 1 ? 'Ein Alarm feuert' : `${zahl_laut} Alarme feuern`}{#if zahl_kritisch > 0}, <strong
-					>{zahl_kritisch === zahl_laut && zahl_laut > 1 ? 'alle' : zahl_kritisch} kritisch</strong
-				>{/if}.
+			{#each satz as t}{#if t.rot}<strong>{t.text}</strong>{:else}{t.text}{/if}{/each}
 		</p>
 	{/if}
 
@@ -390,7 +396,7 @@
 
 	{#if data.behoben.length > 0}
 		<section class="gruppe behoben" transition:slide={gleiten}>
-			<h2>Kürzlich behoben</h2>
+			<h2 class="kopf">Kürzlich behoben</h2>
 			<ul class="liste" style:--trenner-links="52px">
 				{#each data.behoben as a (a.id)}
 					<li transition:slide={gleiten}>
@@ -399,7 +405,7 @@
 							<div class="inhalt">
 								<div class="haupt">{ueberschrift(a)}</div>
 								<div class="neben">
-									{zeile(a)}
+									{fest(zeile(a))}
 								</div>
 							</div>
 							<span class="zeit">{a.ende ? uhrzeit(a.ende) : ''}</span>
@@ -430,11 +436,11 @@
 
 {#snippet gruppe(g: Gruppe)}
 	<section class="gruppe" aria-label="{SCHWERE[schwere(g.schwere)].wort}: {g.titel}">
-		<div class="kopf">
-			<SchwereSymbol schwere={g.schwere} leise={g.stumm} groesse="1.25em" />
-			<h2>{g.titel}</h2>
+		<h2 class="kopf">
+			<span class="schwere"><SchwereSymbol schwere={g.schwere} leise={g.stumm} groesse="1.25em" /></span>
+			<span class="regel">{g.titel}</span>
 			{#if g.alarme.length > 1}<span class="anzahl">{g.alarme.length}</span>{/if}
-		</div>
+		</h2>
 		<ul class="liste">
 			{#each sichtbar(g) as a (a.id)}
 				{@const ms = jetzt - new Date(a.beginn).getTime()}
@@ -448,7 +454,7 @@
 						rechts={g.stumm
 							? null
 							: {
-									beschriftung: '1 Std. stumm',
+									beschriftung: '1\u00a0Std. stumm',
 									vorlesen: `Eine Stunde stummschalten: ${zeile(a)}`,
 									farbe: 'var(--stumm)',
 									ausfuehren: () => stummschalten(a, g.titel)
@@ -456,10 +462,10 @@
 					>
 					<a class="zeile" href="/alarm/{a.id}" data-sveltekit-preload-data={vorladen}>
 						<div class="inhalt">
-							<div class="haupt">{zeile(a)}</div>
+							<div class="haupt">{fest(zeile(a))}</div>
 							<div class="neben">
 								<span aria-hidden="true">seit {dauer(ms)}</span>
-								<span class="nur-vorlesen">seit {dauer_vorlesen(ms)}</span>{#if a.zusatz}{` · ${a.zusatz}`}{/if}
+								<span class="nur-vorlesen">seit {dauer_vorlesen(ms)}</span>{#if a.zusatz}&nbsp;· {a.zusatz}{/if}
 							</div>
 						</div>
 						<span class="winkel">
@@ -476,7 +482,7 @@
 			{#if sichtbar(g).length < g.alarme.length}
 				<li transition:slide={gleiten}>
 					<button class="zeile knopf mehr" type="button" onclick={() => aufklappen(g)}>
-						{g.alarme.length - ZEIGEN} weitere anzeigen
+						{g.alarme.length - ZEIGEN}&nbsp;weitere anzeigen
 					</button>
 				</li>
 			{/if}
@@ -532,6 +538,7 @@
 
 	.zeile.knopf.mehr {
 		justify-content: flex-start;
+		text-align: left;
 		font-size: var(--unterzeile);
 	}
 
@@ -560,30 +567,23 @@
 		user-select: none;
 	}
 
-	.kopf {
-		display: flex;
-		align-items: center;
-		gap: var(--raum-2);
-		padding: 0 var(--raum-1) var(--raum-2);
+	/* Das Symbol steht bei der ersten Zeile, auch wenn der Name der Regel umbricht. */
+	h2.kopf {
+		flex-wrap: nowrap;
 	}
 
-	/* Ohne `summary` steht hier der Name der Regel, oft ein langes Wort. */
-	.kopf h2 {
-		flex: 1;
+	.schwere {
+		flex: none;
+		align-self: flex-start;
+		display: inline-flex;
+	}
+
+	.regel {
 		min-width: 0;
-		overflow-wrap: anywhere;
-		font-size: var(--kopfzeile);
-		font-weight: 600;
-		line-height: 1.25;
-	}
-
-	.anzahl {
-		font-size: var(--unterzeile);
-		color: var(--text-zweit);
-		font-variant-numeric: tabular-nums;
 	}
 
 	.zwischentitel {
+		padding: 0 var(--raum-4);
 		font-size: var(--titel-3);
 		font-weight: 700;
 		margin: var(--raum-3) 0 var(--raum-3);
@@ -687,7 +687,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		padding: var(--raum-3) var(--raum-4);
+		padding: var(--raum-4);
 		background: var(--flaeche);
 		border-radius: var(--radius);
 		min-width: 0;
@@ -721,8 +721,9 @@
 		color: var(--text-zweit);
 	}
 
+	/* Darunter kommt immer eine Überschrift, deshalb 24 px wie zwischen zwei Gruppen. */
 	.zusammenfassung {
-		margin: calc(-1 * var(--raum-3)) 0 var(--raum-4);
+		margin: calc(-1 * var(--raum-3)) 0 var(--raum-5);
 		color: var(--text-zweit);
 		font-size: var(--unterzeile);
 	}

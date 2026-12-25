@@ -29,7 +29,7 @@
 			if (!antwort.ok) throw new Error();
 			await invalidateAll();
 		} catch {
-			bild_fehler = methode === 'POST' ? 'Das Foto ließ sich nicht sichern.' : 'Das Foto ließ sich nicht entfernen.';
+			bild_fehler = methode === 'POST' ? 'Das Foto ließ sich nicht sichern.' : 'Das Foto ließ sich nicht löschen.';
 		} finally {
 			laedt = false;
 			if (datei) datei.value = '';
@@ -63,7 +63,7 @@
 			<div class="knoepfe">
 				<button type="button" class="text-knopf" disabled={laedt} onclick={() => datei?.click()}>{data.eigenes_bild ? 'Anderes Foto …' : 'Foto wählen …'}</button>
 				{#if data.eigenes_bild}
-					<button type="button" class="text-knopf rot" disabled={laedt} onclick={() => void bild_senden('DELETE')}>Foto entfernen</button>
+					<button type="button" class="text-knopf rot" disabled={laedt} onclick={() => void bild_senden('DELETE')}>Foto löschen</button>
 				{/if}
 			</div>
 			<input bind:this={datei} type="file" accept="image/*" hidden onchange={() => void gewaehlt()} />
@@ -159,7 +159,7 @@
 	}
 
 	.text-knopf.rot {
-		color: var(--zerstoerend);
+		color: var(--schwere-kritisch);
 	}
 
 	form {
@@ -169,7 +169,7 @@
 	}
 
 	.haupt {
-		min-height: var(--treffflaeche);
+		min-height: var(--zeile);
 		border: none;
 		border-radius: var(--radius-rund);
 		background: var(--akzent);
@@ -185,6 +185,6 @@
 	}
 
 	.fuss.fehler {
-		color: var(--zerstoerend);
+		color: var(--schwere-kritisch);
 	}
 </style>

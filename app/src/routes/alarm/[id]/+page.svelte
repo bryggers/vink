@@ -27,6 +27,7 @@
 	import { DAUERN, WARTUNG_KOMMENTAR } from '#lib/stumm';
 	import { kommentar_lesen } from '#lib/wartung';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
+	import { fest, schlicht } from '#lib/umbruch';
 	import { dauer, tag_ausgeschrieben, uhrzeit, zeitpunkt } from '#lib/zeit';
 
 	let { data } = $props();
@@ -51,7 +52,7 @@
 
 	/**
 	 * Was eine Schaltung umfasst, erkannt am Kommentar, mit dem Vink sie
-	 * anlegt. „Nur dieser“ wäre bei einer Wartung falsch: „Aufheben“ beendet
+	 * anlegt. „Nur diesen“ wäre bei einer Wartung falsch: „Aufheben“ beendet
 	 * sie ganz. Was jemand anders anlegte, sagt sein eigener Kommentar.
 	 */
 	function umfasst(s: { kommentar: string; alle: boolean }): string {
@@ -60,7 +61,7 @@
 		if (geplant) return `Wartung „${geplant.anlass}“`;
 		if (s.kommentar.startsWith('Vink: Regel ')) return 'Die ganze Regel';
 		if (!s.kommentar.startsWith('Vink: ')) return s.kommentar || 'Stummschaltung';
-		return s.alle ? `Alle ${a.name}` : 'Nur dieser';
+		return s.alle ? `Alle ${a.name}` : 'Nur diesen';
 	}
 
 	const blatt = nur_fuer(() => a.id);
@@ -137,7 +138,7 @@
 		const text = [
 			`${feuert ? SCHWERE[schwere(a.schwere)].wort : unbelegt ? 'Zuletzt behoben' : 'Behoben'}: ${ueberschrift(a)}`,
 			zeile(a),
-			`${feuert ? 'Feuert seit' : 'Dauerte'} ${dauer(laenge)} (Beginn ${zeitpunkt(a.beginn, new Date(jetzt))})`
+			schlicht(`${feuert ? 'Aktiv seit' : 'Dauerte'} ${dauer(laenge)} (Beginn ${zeitpunkt(a.beginn, new Date(jetzt))})`)
 		].join('\n');
 		const url = `${location.origin}/alarm/${a.id}`;
 		if (navigator.share) {
@@ -150,7 +151,7 @@
 		}
 		try {
 			await navigator.clipboard.writeText(`${text}\n${url}`);
-			hinweis_zeigen({ text: 'In die Zwischenablage kopiert' });
+			hinweis_zeigen({ text: 'Text und Link kopiert' });
 		} catch {
 			hinweis_zeigen({ text: 'Kopieren ging nicht.' });
 		}
@@ -175,7 +176,7 @@
 		</div>
 	</header>
 
-	<p class="beschreibung">{zeile(a)}</p>
+	<p class="beschreibung">{fest(zeile(a))}</p>
 	{#if unbelegt}
 		<p class="beschreibung" role="status">Zuletzt war er behoben. <button class="nochmal" type="button" onclick={erneut}>Erneut versuchen</button></p>
 	{/if}
@@ -235,7 +236,7 @@
 				/>
 				<p class="fuss">
 					Der Messwert der Regel{#if data.mit_schwelle}, gestrichelt ihre Schwelle{/if}. Getönt:
-					{feuert ? 'seit wann der Alarm feuert' : 'solange der Alarm feuerte'}.
+					{feuert ? 'seit wann der Alarm aktiv ist' : 'solange der Alarm aktiv war'}.
 				</p>
 			</section>
 		{/if}
@@ -245,7 +246,7 @@
 		<ul class="liste">
 			<li>
 				<div class="zeile">
-					<span class="haupt">{feuert ? 'Feuert seit' : 'Dauerte'}</span>
+					<span class="haupt">{feuert ? 'Aktiv seit' : 'Dauerte'}</span>
 					<span class="wert">{dauer(laenge)}</span>
 				</div>
 			</li>
@@ -265,8 +266,8 @@
 			{/if}
 			<li>
 				<div class="zeile">
-					<span class="haupt">In 30 Tagen</span>
-					<span class="wert">{data.haeufigkeit}-mal gefeuert</span>
+					<span class="haupt">In 30&nbsp;Tagen</span>
+					<span class="wert">{data.haeufigkeit}-mal aktiv</span>
 				</div>
 			</li>
 			{#if data.haeufigkeit > 1}
@@ -296,7 +297,7 @@
 									<span class="symbol-stumm"><Symbol name="stumm" gefuellt groesse="1.4em" /></span>
 									<div class="inhalt">
 										<div class="haupt">Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}</div>
-										<div class="neben">{umfasst(s)} · von {s.von}</div>
+										<div class="neben">{umfasst(s)}&nbsp;· von {s.von}</div>
 									</div>
 									<button class="text-knopf">Aufheben</button>
 								</div>
@@ -372,7 +373,7 @@
 							<div class="inhalt">
 								<div class="haupt">{tag_ausgeschrieben(f.beginn)}</div>
 								<div class="neben">
-									{uhrzeit(f.beginn)}{' · '}{f.ende ? dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime()) : 'feuert'}
+									{uhrzeit(f.beginn)}&nbsp;· {f.ende ? dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime()) : 'aktiv'}
 								</div>
 							</div>
 							<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
@@ -383,13 +384,13 @@
 		</section>
 	{/if}
 
-	<p class="kennung">{a.name} · {a.meldungen}-mal gemeldet</p>
+	<p class="kennung">{a.name}&nbsp;· {a.meldungen}-mal gemeldet</p>
 </Seite>
 
 <Blatt bind:offen={blatt.offen} titel="Wie lange stumm?">
 	<div class="umfang">
 		<div class="segmente" role="group" aria-label="Was stummschalten">
-			<button type="button" aria-pressed={umfang === 'dieser'} onclick={() => (umfang = 'dieser')}>Nur dieser</button>
+			<button type="button" aria-pressed={umfang === 'dieser'} onclick={() => (umfang = 'dieser')}>Nur diesen</button>
 			<button type="button" aria-pressed={umfang === 'alle'} onclick={() => (umfang = 'alle')}>Alle dieser Art</button>
 		</div>
 	</div>
@@ -403,7 +404,7 @@
 
 <Aktionsblatt
 	offen={beenden.offen}
-	nachricht="Meldet der Absender ihn noch einmal, feuert er wieder."
+	nachricht="Meldet der Absender ihn noch einmal, ist er wieder aktiv."
 	aktionen={[
 		{
 			text: 'Als behoben eintragen',
@@ -421,7 +422,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--raum-4);
-		margin: calc(-1 * var(--raum-2)) 0 var(--raum-4);
+		margin: calc(-1 * var(--raum-2)) 0 var(--raum-5);
 	}
 
 	.verweise .verweis {
@@ -432,14 +433,10 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--raum-1);
-		margin: calc(-1 * var(--raum-2)) 0 var(--raum-4);
+		margin: calc(-1 * var(--raum-2)) 0 var(--raum-5);
 		font-size: var(--unterzeile);
 		color: var(--akzent);
 		text-decoration: none;
-	}
-
-	.verweis:active {
-		opacity: 0.55;
 	}
 
 	.zeile.knopf.label {
@@ -466,12 +463,6 @@
 		color: var(--akzent);
 		cursor: pointer;
 		-webkit-tap-highlight-color: transparent;
-		transition: transform 0.15s ease, opacity 0.15s ease;
-	}
-
-	.teilen:active {
-		transform: scale(0.9);
-		opacity: 0.6;
 	}
 
 	.kopf {
@@ -485,8 +476,6 @@
 		font-size: var(--unterzeile);
 		font-weight: 600;
 		color: var(--text-zweit);
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
 	}
 
 	h1 {
@@ -551,26 +540,41 @@
 		overflow-wrap: anywhere;
 		text-align: center;
 		font-size: var(--fussnote);
-		color: var(--text-dritt);
+		color: var(--text-zweit);
 		margin-top: var(--raum-2);
 	}
 
 	.wahl {
 		display: flex;
 		flex-direction: column;
-		border-radius: 0 0 var(--radius-gross) var(--radius-gross);
+		border-radius: 0 0 var(--radius) var(--radius);
 		overflow: hidden;
 		background: var(--flaeche-hoch);
 	}
 
 	.wahl button {
 		min-height: 56px;
+		position: relative;
 		border: 0;
-		border-top: 0.5px solid var(--linie);
 		background: none;
 		color: var(--akzent);
 		font-size: var(--titel-3);
 		cursor: pointer;
+	}
+
+	/* Linien wie im Aktionsblatt: 16 px vor beiden Rändern. Über der ersten Dauer steht der Umschalter. */
+	.wahl button + button::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		right: var(--raum-4);
+		left: var(--raum-4);
+		border-top: 0.5px solid var(--linie);
+	}
+
+	.wahl button:active::before,
+	.wahl button:active + button::before {
+		border-color: transparent;
 	}
 
 	.wahl button:active {

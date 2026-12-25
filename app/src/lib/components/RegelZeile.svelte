@@ -17,7 +17,7 @@
 		const teile: string[] = [];
 		if (r.fehler) teile.push('Gestört');
 		if (r.zustand === 'feuert') {
-			teile.push(`Feuert${r.feuernd > 1 ? ` ${r.feuernd}-mal` : ''}${seit ? ` seit ${seit}` : ''}`);
+			teile.push(`${r.feuernd > 1 ? `${r.feuernd}\u00a0Alarme aktiv` : 'Aktiv'}${seit ? ` seit ${seit}` : ''}`);
 		} else if (r.zustand === 'bahnt') {
 			teile.push(`Seit ${seit ?? 'eben'}, meldet ${wartezeit_text(r.wartezeit)}`);
 		} else {
@@ -25,7 +25,7 @@
 		}
 		if (r.stumm_bis) teile.push(`stumm bis ${zeitpunkt(r.stumm_bis, new Date(jetzt))}`);
 		if (mit_gruppe) teile.push(r.gruppe);
-		return teile.join(' · ');
+		return teile.join('\u00a0· ');
 	});
 </script>
 
@@ -68,7 +68,7 @@
 
 	.gestoert {
 		display: inline-flex;
-		color: var(--zerstoerend);
+		color: var(--schwere-kritisch);
 	}
 
 	.mond {

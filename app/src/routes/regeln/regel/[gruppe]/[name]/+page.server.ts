@@ -9,6 +9,7 @@ import { aktive, haeufigkeit, je_tag, letzte_einer_regel } from '#lib/server/ala
 import { eigene_bereiche } from '#lib/server/bereiche';
 import { gescheitert, inzwischen_anders } from '#lib/server/fehler';
 import { messwerte_zugang } from '#lib/server/messwerte';
+import { anzeigenamen } from '#lib/server/personen';
 import { laufende_wenn_da, quelle_name, regel_abgleicher, regel_link, regelwerk, stumm_fuer, stummbar, type Regel } from '#lib/server/regeln';
 import { aufheben, stummschalten, wiederherstellen } from '#lib/server/stummschaltungen';
 import { nachziehen, zuruecknehmen } from '#lib/server/wartung';
@@ -27,18 +28,19 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 		error(503, 'Die Regeln lassen sich gerade nicht lesen.');
 	}
 	const r = regel_suchen(werk, params);
-	if (!r) error(404, 'Diese Regel gibt es nicht (mehr).');
+	if (!r) error(404, 'Diese Regel gibt es nicht mehr.');
 	const bereiche = bereiche_bilden(await eigene_bereiche(), werk.regeln.map((x) => x.gruppe));
 	const schluessel = bereich_von(r.gruppe, bereiche);
 	const bereich = bereiche.find((b) => b.schluessel === schluessel);
 
-	const [feuernd, mal, tage, letzte, laufend, messwerte, link] = await Promise.all([
+	const [feuernd, mal, tage, letzte, laufend, messwerte, name_von, link] = await Promise.all([
 		aktive(),
 		haeufigkeit(r.name),
 		je_tag(30, r.name),
 		letzte_einer_regel(r.name, r.gruppe, 8),
 		laufende_wenn_da(),
 		messwerte_zugang(),
+		anzeigenamen(),
 		regel_link(r, werk.art)
 	]);
 	const z = zerlegen(r.ausdruck);
@@ -84,7 +86,7 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 						id: s.id,
 						beginn: s.startsAt,
 						bis: s.endsAt,
-						von: s.createdBy,
+						von: name_von(s.createdBy),
 						art: art_der_schaltung(s.comment, r)
 					})),
 		stummbar: stummbar(r),
@@ -130,7 +132,7 @@ export const actions: Actions = {
 		const { name } = regel_aus_pfad(params.name);
 		if (!werk) return fail(503, { fehler: 'Die Regeln lassen sich gerade nicht lesen.' });
 		const r = werk.regeln.find((x) => x.gruppe === params.gruppe && x.name === name && x.schwere === form.get('schwere'));
-		if (!r) return fail(404, { fehler: 'Diese Regel gibt es so nicht mehr.' });
+		if (!r) return fail(404, { fehler: 'Diese Regel gibt es nicht mehr.' });
 		if (!stummbar(r)) return fail(400, { fehler: 'Die Regeln über Vink selbst bleiben immer laut.' });
 		try {
 			const s = await stummschalten({ abgleicher: regel_abgleicher(r, werk.art), bis: ende, von: locals.benutzer?.benutzername ?? 'vink', kommentar: regel_kommentar(r) });

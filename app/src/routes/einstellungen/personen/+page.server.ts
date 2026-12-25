@@ -92,7 +92,7 @@ async function personen_aktion<T>(
 ) {
 	if (!locals.benutzer) return fail(401);
 	const id = String((await request.formData()).get('id') ?? '');
-	if (!ist_uuid(id)) return fail(404, { fehler: 'Diese Person gibt es nicht.' });
+	if (!ist_uuid(id)) return fail(404, { fehler: 'Diese Person gibt es nicht mehr.' });
 	try {
 		return await tun(id, locals.benutzer.id);
 	} catch (f) {

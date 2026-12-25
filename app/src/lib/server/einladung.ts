@@ -74,7 +74,7 @@ export async function einladung_lesen(
 export const EINLADUNG_TEXTE: Record<Exclude<EinladungsStand, 'gueltig'>, string> = {
 	benutzt: 'Diese Einladung wurde schon benutzt. Um eine neue bitten.',
 	abgelaufen: 'Diese Einladung ist abgelaufen. Um eine neue bitten.',
-	unbekannt: 'Diese Einladung gibt es nicht (mehr). Vielleicht wurde sie zurückgezogen.'
+	unbekannt: 'Diese Einladung gibt es nicht mehr. Vielleicht wurde sie zurückgezogen.'
 };
 
 /**

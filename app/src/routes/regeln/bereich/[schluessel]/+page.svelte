@@ -25,7 +25,7 @@
 	{/if}
 	{#each data.gruppen as g (g.name)}
 		<section class="gruppe">
-			{#if data.gruppen.length > 1 || g.name !== data.bereich.name}<h2>{g.name}</h2>{/if}
+			{#if data.gruppen.length > 1 || g.name.toLowerCase() !== data.bereich.name.toLowerCase()}<h2 class="gruppenname">{g.name}</h2>{/if}
 			<ul class="liste" style:--trenner-links="52px">
 				{#each g.regeln as r (regel_schluessel(r))}
 					<li><RegelZeile regel={r} jetzt={data.jetzt} /></li>
@@ -36,6 +36,11 @@
 </Seite>
 
 <style>
+	/* In den Regeldateien heißen Gruppen oft klein. */
+	.gruppenname::first-letter {
+		text-transform: uppercase;
+	}
+
 	.unbekannt {
 		margin-bottom: var(--raum-4);
 	}

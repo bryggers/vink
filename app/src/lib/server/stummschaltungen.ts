@@ -46,7 +46,7 @@ const eigene_ablage: Ablage = {
 		).map((z) => lesen(z)),
 	eine: async (id) => {
 		const [z] = await db.select().from(stummschaltung).where(eq(stummschaltung.id, id));
-		if (!z) throw new Error('Diese Stummschaltung gibt es nicht (mehr).');
+		if (!z) throw new Error('Diese Stummschaltung gibt es nicht mehr.');
 		return lesen(z);
 	},
 	sichern: async (s) => {

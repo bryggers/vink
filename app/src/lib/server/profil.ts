@@ -56,7 +56,7 @@ export async function passwort_aendern(b: Benutzer, alt: string, neu: string, ei
 	const r = await eigenes_passwort_pruefen(b.benutzername, alt, frisch.hash);
 	if (!r.ok) {
 		throw new PasswortFehler(
-			r.warten_ms > 0 ? `Zu viele Fehlversuche. Bitte in ${wartezeit_text(r.warten_ms)} noch einmal versuchen.` : 'Das bisherige Passwort stimmt nicht.',
+			r.warten_ms > 0 ? `Zu viele Fehlversuche. Bitte in ${wartezeit_text(r.warten_ms)} erneut versuchen.` : 'Das bisherige Passwort stimmt nicht.',
 			'alt'
 		);
 	}

@@ -78,8 +78,9 @@
 		align-items: center;
 		gap: var(--raum-4);
 		max-width: 30rem;
-		padding: var(--raum-2) var(--raum-2) var(--raum-2) var(--raum-4);
-		border-radius: var(--radius-gross);
+		padding: var(--raum-2) var(--raum-3) var(--raum-2) 20px;
+		/* Kapsel wie die Leiste darunter; mit mehr Text bleibt die Rundung stehen. */
+		border-radius: 30px;
 		background: #2c2c2e;
 		color: #fff;
 		font-size: var(--unterzeile);
@@ -113,6 +114,18 @@
 	@container style(--ab-ax1: 1px) {
 		.hinweis:has(button) span {
 			min-width: min(10em, 100%);
+		}
+	}
+
+	/* Ohne Knopf ist rechts so viel Rand wie links. */
+	.hinweis:not(:has(button)) {
+		padding-right: 20px;
+	}
+
+	/* Eine Stufe heller als ein Blatt mit seinen Karten, sonst ginge er darin unter. */
+	@media (prefers-color-scheme: dark) {
+		.hinweis {
+			background: #3a3a3c;
 		}
 	}
 

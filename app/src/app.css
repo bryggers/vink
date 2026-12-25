@@ -83,10 +83,17 @@
 	--rand-oben: max(var(--raum-4), env(safe-area-inset-top));
 
 	/* --- Radien -------------------------------------------------------- */
+	/* Nach iOS 27, in allen Apps gleich: Karten 26 px, auf der Seite wie im
+	   Blatt, Blätter 38 px. Eine einzelne Zeile (52 px) wird damit von selbst
+	   zur Kapsel. Was mit 8 px Abstand in einer Karte liegt, ist zu ihr
+	   konzentrisch (26 − 8). Klein sind nur Vorschaubilder und Symbolkästchen. */
+	--radius: 26px;
+	--radius-innen: 18px;
 	--radius-klein: 8px;
-	--radius: 12px;
-	--radius-gross: 18px;
+	--radius-gross: 38px;
 	--radius-rund: 999px;
+	/* So hoch ist eine Zeile mindestens, ein Knopf über die ganze Breite auch. */
+	--zeile: 52px;
 
 	/* --- Schatten ------------------------------------------------------ */
 	--schatten-schwebend: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.1);
@@ -310,6 +317,10 @@ html {
 		scroll-padding-bottom: calc(var(--kapsel-unten) + var(--kapsel-hoehe) + var(--raum-3));
 	}
 }
+/* Liegt ein Blatt darüber, gilt das nicht: Sonst rückte die Seite dahinter, sobald unten im Blatt ein Feld den Fokus bekommt. */
+html:is(.blatt-offen, .einstellungen-offen) {
+	scroll-padding: 0;
+}
 
 /* Langes Drücken auf Leiste, Zeile oder Knopf öffnete sonst Safaris Linkvorschau und markierte die Beschriftung, wie es keine App tut.
    Verweise nach draußen behalten die Vorschau, Texte und Werte lassen sich weiter markieren. */
@@ -470,6 +481,24 @@ p {
 	margin: 0;
 }
 
+/* Kein Absatz endet mit einem einzelnen Wort, und eine Überschrift über zwei Zeilen
+   teilt sich gleichmäßig. Zahl und Einheit hält ein geschütztes Leerzeichen zusammen
+   (lib/umbruch.ts), sonst trennte `pretty` gern „2 | Std.“. */
+h2,
+h3,
+p,
+li,
+.haupt,
+.neben,
+.fuss,
+.blatt-fussnote {
+	text-wrap-style: pretty;
+}
+
+h1 {
+	text-wrap-style: balance;
+}
+
 a {
 	color: var(--akzent);
 }
@@ -477,6 +506,26 @@ a {
 button {
 	font: inherit;
 	color: inherit;
+}
+
+/* Unter dem Finger werden Zeilen grau (siehe dort), alle übrigen Knöpfe blasser,
+   überall gleich stark. Was hier ausgenommen ist, wird selbst grau. */
+button:active:not(:disabled, .zeile, .kern, .blatt-zeile, .blatt-knopfzeile, .segmente > *, .gruppe-knoepfe > *, [role='menuitem'], [role='checkbox'], .wahl > *, .ausdruck),
+a:is(.zurueck, .voll, .ton, .haupt, .neben, .knopf-voll, .mehr, .verweis):active,
+p a:active {
+	opacity: 0.6;
+}
+
+/* Leiser als alles Eingetragene, hell wie dunkel. */
+::placeholder {
+	color: color-mix(in srgb, var(--text) 42%, transparent);
+	opacity: 1;
+}
+
+@media (prefers-contrast: more) {
+	::placeholder {
+		color: var(--text-zweit);
+	}
 }
 
 /* Sichtbarer Fokus für Tastatur (Mac), nicht für Finger. */
@@ -516,6 +565,20 @@ label.spuerbar.fleck {
 	pointer-events: none;
 }
 
+/* Die angetippte Zeile, bis die neue Seite da ist, und beim Zurückkommen (lib/zeile.ts). */
+.angetippt.angetippt {
+	background-color: var(--flaeche-gedrueckt);
+}
+.war-angetippt {
+	animation: loslassen 0.5s ease-out;
+}
+@keyframes loslassen {
+	0%,
+	25% {
+		background-color: var(--flaeche-gedrueckt);
+	}
+}
+
 .nur-vorlesen {
 	position: absolute;
 	width: 1px;
@@ -530,15 +593,63 @@ label.spuerbar.fleck {
 	margin: 0 0 var(--raum-5);
 }
 
+/* Überschrift über einer Karte, zwei Arten: grau über Einstellungen und
+   Angaben, als `kopf` in der Textfarbe über Inhalten (Räume, Alarme, Tage,
+   Überfällig). Beide stehen auf der Achse des Textes in der Karte, die Zahl
+   daneben ist grau und normal. Von Karte zu Karte sind es 56 px wie in iOS. */
 .gruppe > h2,
-.gruppenkopf {
-	font-size: var(--fussnote);
-	font-weight: 400;
-	text-transform: uppercase;
-	letter-spacing: 0.02em;
-	color: var(--text-zweit);
-	padding: 0 var(--raum-4) var(--raum-2);
+.gruppenkopf,
+.blatt-kopf,
+h2.kopf {
+	display: flex;
+	/* Bei großer Schrift rutscht die Zahl oder der Knopf darunter, statt das Wort zu zerlegen. */
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 var(--raum-2);
 	margin: 0;
+	padding: 2px var(--raum-4) var(--raum-2);
+	font-size: var(--kopfzeile);
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--text-zweit);
+	/* Ein langer Name ohne Leerzeichen liefe sonst aus dem Bild. */
+	overflow-wrap: anywhere;
+}
+
+.gruppe > h2.kopf,
+h2.kopf {
+	color: var(--text);
+}
+
+:is(.gruppe > h2, h2.kopf) > .anzahl {
+	font-size: var(--unterzeile);
+	font-weight: 400;
+	color: var(--text-zweit);
+	font-variant-numeric: tabular-nums;
+}
+
+.blatt-kopf {
+	margin-top: var(--raum-5);
+}
+
+/* Kleine Blätter sind Glas: Hell scheint die abgedunkelte Seite durch, das übliche
+   Grau hätte darauf nur 4,3:1. */
+@media (prefers-color-scheme: light) and (prefers-contrast: no-preference) {
+	.blatt.glas {
+		--text-zweit: #5c5c60; /* 5.0:1 auf #dfdfe4 */
+	}
+}
+
+/* Ganz oben im Blatt trennt schon dessen Kopf. */
+.inhalt > .blatt-kopf:first-child,
+.inhalt > form:first-child > .blatt-kopf:first-child {
+	margin-top: var(--raum-2);
+}
+
+/* Unter dem Titel und der Zeile darunter sind es 16 px bis zur Karte. Kommt erst
+   eine Überschrift, sind es 24 wie zwischen zwei Gruppen. */
+main > :is(h1, .zusammenfassung, .stand, .unter, .jahr, .treffer, .filter) + .gruppe:has(> h2:first-child) {
+	margin-top: var(--raum-2);
 }
 
 .gruppe > .fuss {
@@ -562,9 +673,20 @@ label.spuerbar.fleck {
 	content: '';
 	position: absolute;
 	top: 0;
-	right: 0;
+	right: var(--raum-4);
 	left: var(--trenner-links, var(--raum-4));
 	border-top: 0.5px solid var(--linie);
+}
+
+/* Der Fokusring einer Zeile (Mac) folgt den Ecken der Karte. */
+.liste > li:first-child {
+	border-radius: var(--radius) var(--radius) 0 0;
+}
+.liste > li:last-child {
+	border-radius: 0 0 var(--radius) var(--radius);
+}
+.liste > li:only-child {
+	border-radius: var(--radius);
 }
 
 .zeile {
@@ -572,8 +694,10 @@ label.spuerbar.fleck {
 	display: flex;
 	align-items: center;
 	gap: var(--raum-3);
-	min-height: var(--treffflaeche);
-	padding: var(--raum-3) var(--raum-4);
+	min-height: var(--zeile);
+	/* Zwei Zeilen Text werden damit 60 px hoch. */
+	padding: 9px var(--raum-4);
+	line-height: 1.3;
 	color: inherit;
 	text-decoration: none;
 	width: 100%;
@@ -583,9 +707,18 @@ label.spuerbar.fleck {
 	box-sizing: border-box;
 }
 
+/* Gedrückt wird die ganze Zeile grau, und die Linien über und unter ihr
+   verschwinden, wie im System. `kern` heißt der Knopf oder Verweis in einer
+   Zeile, neben dem noch ein zweiter steht. */
 a.zeile:active,
-button.zeile:active {
+button.zeile:active,
+.zeile:has(> :is(a, button).kern:active) {
 	background: var(--flaeche-gedrueckt);
+}
+
+.liste > li:has(a.zeile:active, button.zeile:active, .zeile > :is(a, button).kern:active) .zeile::before,
+.liste > li:has(a.zeile:active, button.zeile:active, .zeile > :is(a, button).kern:active) + li .zeile::before {
+	border-color: transparent;
 }
 
 /* Am Mac: Zeilen heben sich unter dem Zeiger leicht ab,
@@ -641,12 +774,13 @@ button.zeile:active {
 /* Knopf in einer Liste, mittig (Abmelden, Probe). */
 .zeile.knopf {
 	justify-content: center;
+	text-align: center;
 	color: var(--akzent);
 	cursor: pointer;
 }
 
 .zeile.knopf.zerstoerend {
-	color: var(--zerstoerend);
+	color: var(--schwere-kritisch); /* --zerstoerend ist die Fläche, als Schrift im Dunkeln zu schwach */
 }
 
 .zeile.knopf:disabled {
@@ -974,7 +1108,6 @@ search.suchfeld[class] {
 search.suchfeld[class] input[type='search'] {
 	height: auto;
 	min-height: var(--treffflaeche);
-	margin-block: calc((38px - var(--treffflaeche)) / 2);
 	padding-block: 0.3em;
 	text-overflow: ellipsis;
 }
@@ -1052,23 +1185,66 @@ search.suchfeld[class] input[type='search'] {
 	font-weight: 600;
 }
 
-/* Segmentierte Steuerung (segmented-controls.md). */
+/* Segmentierte Steuerung (segmented-controls.md), als Kapsel wie in iOS 27.
+   Die helle Fläche ist eine für alle Felder und gleitet zum neuen. Wo sie
+   steht, liest sie an den Feldern ab, die alle gleich breit sind. */
 .segmente {
+	--feld: 0;
+	--felder: 2;
+	position: relative;
 	display: flex;
 	padding: 2px;
-	border-radius: 9px;
+	border-radius: var(--radius-rund);
 	background: var(--ruhend);
 	margin: 0 0 var(--raum-5);
 }
 
+.segmente:has(> :nth-child(3)) {
+	--felder: 3;
+}
+.segmente:has(> :nth-child(4)) {
+	--felder: 4;
+}
+.segmente:has(> :nth-child(5)) {
+	--felder: 5;
+}
+.segmente:has(> :nth-child(2):is([aria-current='page'], [aria-pressed='true'], [aria-checked='true'])) {
+	--feld: 1;
+}
+.segmente:has(> :nth-child(3):is([aria-current='page'], [aria-pressed='true'], [aria-checked='true'])) {
+	--feld: 2;
+}
+.segmente:has(> :nth-child(4):is([aria-current='page'], [aria-pressed='true'], [aria-checked='true'])) {
+	--feld: 3;
+}
+.segmente:has(> :nth-child(5):is([aria-current='page'], [aria-pressed='true'], [aria-checked='true'])) {
+	--feld: 4;
+}
+
+.segmente::before {
+	content: '';
+	position: absolute;
+	inset: 2px auto 2px 2px;
+	width: calc((100% - 4px) / var(--felder));
+	border-radius: inherit;
+	background: var(--flaeche-hoch);
+	box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+	translate: calc(var(--feld) * 100%) 0;
+}
+
+.segmente:not(:has(> :is([aria-current='page'], [aria-pressed='true'], [aria-checked='true'])))::before {
+	display: none;
+}
+
 .segmente > * {
+	position: relative;
 	flex: 1;
 	min-width: 0;
 	min-height: 32px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: 7px;
+	border-radius: inherit;
 	border: 0;
 	background: none;
 	color: var(--text);
@@ -1078,17 +1254,23 @@ search.suchfeld[class] input[type='search'] {
 	cursor: pointer;
 }
 
-.segmente > [aria-current='page'],
-.segmente > [aria-pressed='true'] {
-	background: var(--flaeche-hoch);
-	box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+.segmente > :is([aria-current='page'], [aria-pressed='true'], [aria-checked='true']) {
 	font-weight: 600;
 }
 
+.segmente > :not([aria-current='page'], [aria-pressed='true'], [aria-checked='true']):active {
+	background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
 @media (prefers-color-scheme: dark) {
-	.segmente > [aria-current='page'],
-	.segmente > [aria-pressed='true'] {
+	.segmente::before {
 		background: #636366;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.segmente::before {
+		transition: translate 0.36s cubic-bezier(0.3, 1.2, 0.5, 1);
 	}
 }
 
@@ -1120,11 +1302,25 @@ html.einstellungen-offen body {
 	html[data-richtung] .platz:popover-open {
 		view-transition-name: hinweis;
 	}
+	/* Im Standbild fehlt die Unschärfe über der Leiste. Danach blendet sie ein, sonst spränge der Text dort auf einmal von scharf auf weich. */
+	html:not([data-richtung]) .rand-unten::before,
+	html:not([data-richtung]) .rand-unten::after {
+		animation: rand-kommt 0.3s ease-out;
+	}
+	/* Oben bleiben die beiden Ecken auch stehen: „‹ …“ und die Knöpfe rechts blenden an ihrem Platz über, nur der Inhalt schiebt. */
+	html[data-richtung] .leiste > .ecke:nth-of-type(1) {
+		view-transition-name: ecke-links;
+	}
+	html[data-richtung] .leiste > .ecke:nth-of-type(2) {
+		view-transition-name: ecke-rechts;
+	}
 	/* So und nicht anders: Mit bewegter Gruppe wandert die Leiste in Safari weg, ohne das alte Bild darin verschwindet sie. */
 	::view-transition-group(leiste),
 	::view-transition-group(leistenrand),
-	::view-transition-group(hinweis) {
-		animation: none;
+	::view-transition-group(hinweis),
+	::view-transition-group(ecke-links),
+	::view-transition-group(ecke-rechts) {
+		animation-name: none;
 	}
 	/* Ein Standbild kennt keine Unschärfe dahinter, seine Hülle schon. Ab 768 px ist die Leiste deckend. */
 	@media (max-width: 767.98px), (max-height: 499.98px) {
@@ -1138,7 +1334,8 @@ html.einstellungen-offen body {
 	html[data-richtung]::view-transition-old(root),
 	html[data-richtung]::view-transition-new(root) {
 		animation-duration: 0.38s;
-		animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1);
+		/* Die Feder, mit der iOS eine Seite schiebt, auf 1 % genau. Sie läuft aus der Ruhe an; vorher sprang die Seite im ersten Bild 38 px weit. */
+		animation-timing-function: cubic-bezier(0.22, 0.15, 0.16, 1);
 		animation-fill-mode: both;
 		mix-blend-mode: normal;
 	}
@@ -1158,6 +1355,11 @@ html.einstellungen-offen body {
 	}
 }
 
+@keyframes rand-kommt {
+	from {
+		opacity: 0;
+	}
+}
 @keyframes seite-weicht {
 	to {
 		transform: translateX(-30%);
@@ -1179,4 +1381,58 @@ html.einstellungen-offen body {
 		transform: translateX(-30%);
 		filter: brightness(0.92);
 	}
+}
+
+/* --- Suchfeld ------------------------------------------------------------ */
+/* Kapsel, Lupe links, Leeren rechts. */
+.suchfeld {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--raum-2);
+	min-height: var(--treffflaeche);
+	margin-bottom: var(--raum-4);
+	padding: 0 0 0 var(--raum-4);
+	border-radius: var(--radius-rund);
+	background: color-mix(in srgb, var(--text) 8%, transparent);
+	color: var(--text-zweit);
+}
+
+.suchfeld input {
+	flex: 1;
+	min-width: 0;
+	min-height: var(--treffflaeche);
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--text);
+	/* 16 px: darunter zoomt Safari beim Antippen hinein. */
+	font: inherit;
+	font-size: max(16px, 1em);
+	text-overflow: ellipsis;
+	outline: none;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+.suchfeld input::placeholder {
+	color: var(--text-zweit);
+	opacity: 1;
+}
+
+.suchfeld input::-webkit-search-cancel-button {
+	display: none;
+}
+
+.suchfeld .leeren {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: var(--treffflaeche);
+	height: var(--treffflaeche);
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--text-dritt);
+	cursor: pointer;
 }

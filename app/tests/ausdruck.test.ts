@@ -78,18 +78,20 @@ describe('einheit', () => {
 		expect(einheit(Object.values(regel('FunkgeraetStumm').annotations))).toBe('');
 	});
 	it('hängt sie an', () => {
-		expect(wert_text(47, 'zahl', '°C')).toBe('47 °C');
-		expect(wert_text(95 * 1024 ** 2, 'bytes', 'bit/s')).toBe('95 Mibit/s');
+		expect(wert_text(47, 'zahl', '°C')).toBe('47\u00a0°C');
+		expect(wert_text(95 * 1024 ** 2, 'bytes', 'bit/s')).toBe('95\u00a0Mibit/s');
 	});
 });
 
 describe('wert_text', () => {
 	it('schreibt Dauern, Prozente und Zahlen kurz', () => {
-		expect(wert_text(172800, 'dauer')).toBe('2 Tg.');
-		expect(wert_text(5400, 'dauer')).toBe('1,5 Std.');
-		expect(wert_text(91.44, 'prozent')).toBe('91 %');
-		expect(wert_text(0.25, 'anteil')).toBe('25 %');
-		expect(wert_text(3 * 1024 ** 3, 'bytes')).toBe('3 GiB');
+		expect(wert_text(172800, 'dauer')).toBe('2\u00a0Tg.');
+		expect(wert_text(5400, 'dauer')).toBe('1,5\u00a0Std.');
+		expect(wert_text(30, 'dauer')).toBe('30\u00a0Sek.');
+		expect(wert_text(91.44, 'prozent')).toBe('91\u00a0%');
+		expect(wert_text(0.25, 'anteil')).toBe('25\u00a0%');
+		expect(wert_text(3 * 1024 ** 3, 'bytes')).toBe('3\u00a0GiB');
+		expect(wert_text(2.5e6, 'zahl', 'W')).toBe('2,5\u00a0Mio.\u00a0W');
 		expect(wert_text(1, 'zahl')).toBe('1');
 	});
 });

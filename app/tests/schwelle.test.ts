@@ -60,12 +60,13 @@ describe('Eingabe', () => {
 	it('nimmt die Einheit der Anzeige', () => {
 		expect(eingabe_einheit('dauer', 172800)).toEqual({ faktor: 86400, text: 'Tage' });
 		expect(eingabe_einheit('dauer', 900)).toEqual({ faktor: 60, text: 'Min.' });
+		expect(eingabe_einheit('dauer', 30)).toEqual({ faktor: 1, text: 'Sek.' });
 		expect(eingabe_einheit('anteil', 0.9)).toEqual({ faktor: 0.01, text: '%' });
 		expect(eingabe_einheit('bytes', 5 * 1024 ** 3)).toEqual({ faktor: 1024 ** 3, text: 'GiB' });
 		expect(eingabe_einheit('zahl', 70, '°C')).toEqual({ faktor: 1, text: '°C' });
 	});
 	it('versteht, was jemand tippt', () => {
-		for (const [s, n] of [['80', 80], ['80 %', 80], ['0,5', 0.5], ['0.5', 0.5], [',5', 0.5], ['1.234,5', 1234.5], ['1.234.567,5 GiB', 1234567.5], ['-3', -3], ['+4', 4], ['12 Min.', 12], [' 70°C ', 70]] as const) expect(eingabe_lesen(s), s).toBe(n);
+		for (const [s, n] of [['80', 80], ['80 %', 80], ['0,5', 0.5], ['0.5', 0.5], [',5', 0.5], ['1.234,5', 1234.5], ['1.234.567,5 GiB', 1234567.5], ['-3', -3], ['+4', 4], ['12 Min.', 12], ['91\u00a0%', 91], [' 70°C ', 70]] as const) expect(eingabe_lesen(s), s).toBe(n);
 		for (const s of ['', ' ', '%', 'viel', '1,2,3', '3-4', '1e5']) expect(eingabe_lesen(s), s).toBeNull();
 	});
 	it('rundet die Vorgabe', () => {

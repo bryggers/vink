@@ -130,7 +130,7 @@
 	const heute = kalendertag(new Date(), 0);
 </script>
 
-<Formblatt {offen} titel="Wartung planen" fragt_selbst={stand() !== vorgabe} onschliessen={schliessen}>
+<Formblatt {offen} tippen titel="Wartung planen" fragt_selbst={stand() !== vorgabe} onschliessen={schliessen}>
 	{#snippet links()}
 		<button type="button" class="kopfknopf" onclick={schliessen}>Abbrechen</button>
 	{/snippet}
@@ -203,10 +203,10 @@
 			{:else if problem_umfang}
 				{problem_umfang}
 			{:else}
-				{#if regeln.length}Trifft {vorschau.getroffen} von {regeln.length} Regeln{#if !kritisch}, Kritisches meldet sich weiter{/if}.{:else if !kritisch}Kritisches
+				{#if regeln.length}Trifft {vorschau.getroffen} von {regeln.length}&nbsp;Regeln{#if !kritisch}, Kritisches meldet sich weiter{/if}.{:else if !kritisch}Kritisches
 					meldet sich weiter.{/if}
 				{#if vorschau.jetzt_stumm.length}
-					Gerade feuert davon: {vorschau.jetzt_stumm.map((a) => a.titel).slice(0, 3).join(', ')}{vorschau.jetzt_stumm.length > 3 ? ` und ${vorschau.jetzt_stumm.length - 3} weitere` : ''}.
+					Davon gerade aktiv: {vorschau.jetzt_stumm.map((a) => a.titel).slice(0, 3).join(', ')}{vorschau.jetzt_stumm.length > 3 ? ` und ${vorschau.jetzt_stumm.length - 3}\u00a0weitere` : ''}.
 				{/if}
 				Alarme über Vink selbst bleiben laut.
 			{/if}
@@ -281,16 +281,6 @@
 
 	#wartung-planen .wann input::-webkit-calendar-picker-indicator {
 		display: none;
-	}
-
-	.blatt-kopf {
-		margin: var(--raum-5) 0 var(--raum-1);
-		padding: 0 var(--raum-4);
-		font-size: var(--fussnote);
-		font-weight: 400;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--text-zweit);
 	}
 
 	/* Eine Zeile, die Segment und Kapseln untereinander trägt. */

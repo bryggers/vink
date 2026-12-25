@@ -21,7 +21,7 @@ export const WOFUER: Record<Wofuer, { wort: string; name: string; bereich: 'meld
 		wort: 'Home Assistant',
 		name: 'Home Assistant',
 		bereich: 'haushalt',
-		erklaerung: 'Für die Integration „Vink“. Sie zeigt dort, was feuert, schaltet stumm und meldet eigene Alarme.'
+		erklaerung: 'Für die Integration „Vink“. Sie zeigt dort, was aktiv ist, schaltet stumm und meldet eigene Alarme.'
 	},
 	pleje: {
 		wort: 'Pleje',

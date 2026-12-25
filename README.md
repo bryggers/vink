@@ -55,7 +55,7 @@ Bei uns läuft sie seit Dezember 2026. Ein fertiges Produkt ist sie nicht, und d
 
 - Mit Nachtruhe weckt nur, was kritisch ist. Morgens steht in einer Mitteilung, wie viel sonst noch war.
 - Wird am Donnerstag der Strom abgestellt, plant man dafür eine Wartung. Dann meldet sich nur Kritisches, sofern Vink selbst noch Strom hat.
-- Feuert eine Regel ständig, probiert man eine andere Schwelle aus. Vink rechnet nach, wie oft sie damit in der letzten Woche gefeuert hätte.
+- Meldet sich eine Regel ständig, probiert man eine andere Schwelle aus. Vink rechnet nach, wie oft sie sich damit in der letzten Woche gemeldet hätte.
 - Mit [Pleje](https://github.com/bryggers/pleje) steht bei einer leeren Batterie gleich dabei, welche Zelle hineingehört und ob noch eine da ist.
 - Dass es selbst ausgefallen ist, kann Vink schlecht melden. Dafür gibt es [fertige Regeln](docs/betrieb.md#vink-selbst-überwachen), die man an Vink vorbei schickt, etwa per E-Mail.
 

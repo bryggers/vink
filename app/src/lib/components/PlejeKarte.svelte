@@ -14,6 +14,7 @@
 	import { nach_safari } from '#lib/nach_safari';
 	import type { Karte } from '#lib/pleje';
 	import type { Erledigt, Was } from '#lib/server/erledigen';
+	import { fest } from '#lib/umbruch';
 	import { tag_mit_jahr } from '#lib/zeit';
 
 	let { karte: k, alarm_id }: { karte: Karte; alarm_id: number } = $props();
@@ -47,7 +48,7 @@
 	<li>
 		<div class="zeile">
 			<span class="haupt">{name}</span>
-			<span class="wert" class:fehlt>{wert}</span>
+			<span class="wert" class:fehlt>{fest(wert)}</span>
 		</div>
 	</li>
 {/snippet}
@@ -92,7 +93,7 @@
 		{#if k.link}Aus <a href={k.link} target="_blank" rel="noreferrer" onclick={nach_safari}>Pleje</a>.{:else}Aus Pleje.{/if}
 		{#if k.art === 'batterie'}
 			{#if k.frisch}
-				Seinen neuen Stand meldet das Gerät oft erst nach Stunden. Bis dahin feuert der Alarm noch.
+				Seinen neuen Stand meldet das Gerät oft erst nach Stunden. Bis dahin bleibt der Alarm aktiv.
 			{:else}
 				Ein Wechsel steht danach auch dort{k.styr ? ', und die Zellen gehen in Styr aus dem Vorrat ab' : ''}. Der Alarm schweigt dann, bis das Gerät
 				seinen neuen Stand meldet, höchstens einen Tag.

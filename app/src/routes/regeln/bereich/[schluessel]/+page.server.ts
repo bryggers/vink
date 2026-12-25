@@ -16,7 +16,7 @@ export const load: PageServerLoad = async ({ params, depends, locals: { frische,
 	const laufend = await laufende_wenn_da();
 	const liste = werk.regeln.map((r) => kurz(r, werk.art, laufend));
 	const b = bereiche_bilden(await eigene_bereiche(), liste.map((r) => r.gruppe)).find((x) => x.schluessel === params.schluessel);
-	if (!b) error(404, 'Diesen Bereich gibt es nicht.');
+	if (!b) error(404, 'Diesen Bereich gibt es nicht mehr.');
 	const drin = liste.filter((r) => b.gruppen.includes(r.gruppe));
 	// Je Gruppe ein Abschnitt, Gruppen mit Auffälligem zuerst.
 	const gruppen = [...new Set(drin.map((r) => r.gruppe))]

@@ -23,7 +23,7 @@
 		alertmanager: {
 			titel: 'Alertmanager',
 			beispiel: 'http://alertmanager:9093',
-			wozu: 'Vink gleicht jede Minute ab, was feuert, und schaltet dort stumm. Ohne Verbindung schaltet Vink selbst stumm und verlässt sich auf den Webhook. Für Alarme aus Grafana braucht es das nicht.',
+			wozu: 'Vink gleicht jede Minute ab, was aktiv ist, und schaltet dort stumm. Ohne Verbindung schaltet Vink selbst stumm und verlässt sich auf den Webhook. Für Alarme aus Grafana braucht es das nicht.',
 			link: false
 		},
 		regeln: {
@@ -98,9 +98,9 @@
 	}
 </script>
 
-<Formblatt offen={dienst !== null} titel={t.titel} {onschliessen}>
-	{#snippet links()}
-		<button type="button" class="kopfknopf" onclick={onschliessen}>Abbrechen</button>
+<Formblatt fragt offen={dienst !== null} titel={t.titel} {onschliessen}>
+	{#snippet links(weg)}
+		<button type="button" class="kopfknopf" onclick={weg}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
 		<button type="submit" form="verbindung" class="kopfknopf fett" disabled={sendet || !adresse.trim()}>{sendet ? 'Prüft …' : 'Verbinden'}</button>

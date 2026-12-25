@@ -78,7 +78,7 @@ describe('Eine Aktion', () => {
 		]) {
 			antwort = a;
 			getan.mockClear();
-			expect(await aktion('/aktiv?/stumm', {})).toEqual({ ok: false, fehler: 'Keine Antwort von Vink. Ob es geklappt hat, ist unklar.', unklar: true });
+			expect(await aktion('/aktiv?/stumm', {})).toEqual({ ok: false, fehler: 'Vink antwortet nicht. Ob es ankam, ist noch unklar.', unklar: true });
 			expect(getan.mock.calls).toEqual([[null]]);
 		}
 	});

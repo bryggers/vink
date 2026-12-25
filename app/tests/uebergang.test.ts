@@ -79,6 +79,44 @@ describe('Wohin es schiebt', () => {
 	});
 });
 
+describe('Etwas anderes statt des Schiebens', () => {
+	const lauf: string[] = [];
+	const eine = (name = '') => (_: unknown, wohin: string) => (lauf.push(`${name}${wohin}`), { ankommen: async () => void lauf.push(`${name}da`), ende: () => void lauf.push(`${name}weg`) });
+	/** Ein Wechsel, dessen Daten schon da sind. */
+	const fertig = () => {
+		const complete = Promise.resolve();
+		const nav = wechsel('/aktiv', '/alarm/1', { complete });
+		navigating.complete = complete;
+		return nav;
+	};
+	beforeEach(() => void lauf.splice(0));
+	it('wird vor dem ersten Bild gefragt, sieht die neue Seite und räumt am Ende auf', async () => {
+		void u.uebergang(fertig(), eine());
+		expect(lauf).toEqual(['vor']);
+		await b.laeufe[0].bild();
+		expect(lauf).toEqual(['vor', 'da']);
+		b.laeufe[0].ende();
+		await ruhe();
+		expect(lauf).toEqual(['vor', 'da', 'weg']);
+	});
+	it('räumt auf, bevor die nächste Bewegung aufnimmt, und nur einmal', async () => {
+		void u.uebergang(fertig(), eine('a '));
+		void u.uebergang(fertig(), eine('b '));
+		b.laeufe[0].ende();
+		await ruhe();
+		expect(lauf).toEqual(['a vor', 'a weg', 'b vor']);
+	});
+	it('scheitert es, schiebt es trotzdem', async () => {
+		const gemeldet = vi.spyOn(console, 'error').mockImplementation(() => {});
+		void u.uebergang(fertig(), () => {
+			throw new Error('kaputt');
+		});
+		await b.laeufe[0].bild();
+		expect([b.html.dataset.richtung, gemeldet.mock.calls.length]).toEqual(['vor', 1]);
+		gemeldet.mockRestore();
+	});
+});
+
 describe('Mitten in der Bewegung', () => {
 	it('gilt der nächste Wechsel, wenn er schneller war als das Bild', async () => {
 		let losgelassen = false;

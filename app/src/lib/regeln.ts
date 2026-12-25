@@ -255,7 +255,7 @@ export function je_bereich(liste: RegelKurz[], bereiche: Bereich[]): BereichStan
 		.filter((b) => b.regeln > 0);
 }
 
-/** „82 Regeln, 3 feuern, 1 bahnt sich an.“ oder „Alle 82 Regeln ruhig.“ */
+/** „82 Regeln, 3 aktiv, 1 bahnt sich an.“ oder „Alle 82 Regeln ruhig.“ */
 export function zusammenfassung(liste: RegelKurz[]): string {
 	const n = liste.length;
 	if (n === 0) return 'Noch keine Alarmregeln.';
@@ -263,21 +263,21 @@ export function zusammenfassung(liste: RegelKurz[]): string {
 	const b = liste.filter((r) => r.zustand === 'bahnt').length;
 	const g = liste.filter((r) => r.fehler).length;
 	const teile: string[] = [];
-	if (f) teile.push(f === 1 ? '1 feuert' : `${f} feuern`);
-	if (b) teile.push(b === 1 ? '1 bahnt sich an' : `${b} bahnen sich an`);
-	if (g) teile.push(g === 1 ? '1 gestört' : `${g} gestört`);
-	if (teile.length === 0) return n === 1 ? 'Die eine Regel ist ruhig.' : `Alle ${n} Regeln ruhig.`;
-	return `${n} ${n === 1 ? 'Regel' : 'Regeln'}, ${teile.join(', ')}.`;
+	if (f) teile.push(`${f}\u00a0aktiv`);
+	if (b) teile.push(b === 1 ? '1\u00a0bahnt sich an' : `${b}\u00a0bahnen sich an`);
+	if (g) teile.push(`${g}\u00a0gestört`);
+	if (teile.length === 0) return n === 1 ? 'Die eine Regel ist ruhig.' : `Alle ${n}\u00a0Regeln ruhig.`;
+	return `${n}\u00a0${n === 1 ? 'Regel' : 'Regeln'}, ${teile.join(', ')}.`;
 }
 
 /** Wartezeit in Worten: „sofort“, „nach 5 Min.“, „nach 1 Std. 30 Min.“ */
 export function wartezeit_text(sekunden: number): string {
 	if (!sekunden) return 'sofort';
 	const m = Math.round(sekunden / 60);
-	if (m < 1) return `nach ${sekunden} s`;
-	if (m < 60) return `nach ${m} Min.`;
+	if (m < 1) return `nach ${sekunden}\u00a0Sek.`;
+	if (m < 60) return `nach ${m}\u00a0Min.`;
 	const h = Math.floor(m / 60);
 	const rest = m % 60;
-	if (h >= 24 && rest === 0 && h % 24 === 0) return `nach ${h / 24} ${h === 24 ? 'Tag' : 'Tagen'}`;
-	return `nach ${h} Std.${rest ? ` ${rest} Min.` : ''}`;
+	if (h >= 24 && rest === 0 && h % 24 === 0) return `nach ${h / 24}\u00a0${h === 24 ? 'Tag' : 'Tagen'}`;
+	return `nach ${h}\u00a0Std.${rest ? ` ${rest}\u00a0Min.` : ''}`;
 }

@@ -61,7 +61,7 @@ async function sichern(id: number | null, eingabe: BereichEingabe): Promise<numb
 		kennung = z.id;
 	} else {
 		const [z] = await db.update(bereich).set(werte).where(eq(bereich.id, id)).returning({ id: bereich.id });
-		if (!z) throw new EingabeFehler('Diesen Bereich gibt es nicht (mehr).', 404);
+		if (!z) throw new EingabeFehler('Diesen Bereich gibt es nicht mehr.', 404);
 		kennung = z.id;
 	}
 	await anderswo_entfernen(e.gruppen, kennung);

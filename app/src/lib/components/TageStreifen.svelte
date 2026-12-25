@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * 30 kleine Säulen, eine je Tag, heute rechts: wie oft etwas gefeuert
-	 * hat. Auf der Detailseite für eine Alarmart, im Verlauf
+	 * 30 kleine Säulen, eine je Tag, heute rechts: wie oft etwas aktiv
+	 * war. Auf der Detailseite für eine Alarmart, im Verlauf
 	 * für alle. Ein Blick genügt, ob etwas „immer mal wieder“ kommt.
 	 *
 	 * Barrierefrei als ein Bild mit Zusammenfassung; die Säulen selbst
@@ -20,7 +20,7 @@
 		jetzt: string | number;
 		tage?: number;
 		farbe?: string;
-		/** z. B. „Gefeuert in 30 Tagen“ */
+		/** Was gezählt wird, für VoiceOver: „Alarme je Tag“. */
 		beschriftung: string;
 	} = $props();
 
@@ -42,7 +42,7 @@
 		{/each}
 	</div>
 	<figcaption aria-hidden="true">
-		<span>vor {tage} Tagen</span>
+		<span>vor {tage}&nbsp;Tagen</span>
 		<span>heute</span>
 	</figcaption>
 </figure>

@@ -32,6 +32,7 @@
 	import { kalendertag } from '#lib/kalender';
 	import { uhrzeit, tag_schluessel, tag_name } from '#lib/zeit';
 	import Seite from '#lib/components/Seite.svelte';
+	import Leer from '#lib/components/Leer.svelte';
 	import Ungewiss from '#lib/components/Ungewiss.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
@@ -90,9 +91,9 @@
 		const zu = () => (menue = null);
 		if (s.zustand === 'pending') return [{ text: 'Absagen', zerstoerend: true, tun: () => (zu(), void sofort_aufheben(s)) }];
 		return [
-			{ text: '1 Stunde länger', tun: () => (zu(), void verlaengern(s)) },
-			{ text: '4 Stunden länger', tun: () => (zu(), void verlaengern(s, 4 * STUNDE)) },
-			{ text: '1 Tag länger', tun: () => (zu(), void verlaengern(s, 24 * STUNDE)) },
+			{ text: '1\u00a0Stunde länger', tun: () => (zu(), void verlaengern(s)) },
+			{ text: '4\u00a0Stunden länger', tun: () => (zu(), void verlaengern(s, 4 * STUNDE)) },
+			{ text: '1\u00a0Tag länger', tun: () => (zu(), void verlaengern(s, 24 * STUNDE)) },
 			{ text: 'Aufheben', zerstoerend: true, tun: () => (zu(), void sofort_aufheben(s)) }
 		];
 	});
@@ -163,7 +164,7 @@
 	}
 
 	const zusatz = (s: { wartung?: boolean; umfang: string | null; alle: boolean; abgleicher: { name: string; wert: string; zeichen: string }[] }) =>
-		s.umfang ? s.umfang : s.wartung ? 'Alles außer Kritischem' : s.alle ? 'Alle dieser Art' : s.abgleicher.filter((m) => m.name !== 'alertname').map((m) => (m.zeichen === '=' ? m.wert : `${m.name}${m.zeichen}${m.wert}`)).join(' · ');
+		s.umfang ? s.umfang : s.wartung ? 'Alles außer Kritischem' : s.alle ? 'Alle dieser Art' : s.abgleicher.filter((m) => m.name !== 'alertname').map((m) => (m.zeichen === '=' ? m.wert : `${m.name}${m.zeichen}${m.wert}`)).join('\u00a0· ');
 </script>
 
 <svelte:head><title>Stumm – Vink</title></svelte:head>
@@ -208,17 +209,13 @@
 		</div>
 	{:else if data.schaltungen.length === 0 && gewiss !== 'sicher'}
 		<!-- „Jeder Alarm meldet sich“ ist auch ein Versprechen. -->
-		<div class="leer"><Ungewiss {gewiss} gross was="Stummschaltungen" /></div>
+		<div class="ungewiss"><Ungewiss {gewiss} gross was="Stummschaltungen" /></div>
 	{:else if data.schaltungen.length === 0}
-		<div class="leer">
-			<span class="symbol"><Symbol name="stumm" groesse="3em" /></span>
-			<h2>Nichts stumm</h2>
-			<p>Jeder Alarm meldet sich. Zum Stummschalten auf Aktiv eine Zeile nach links wischen oder lange drücken.</p>
-		</div>
+		<Leer symbol="stumm" titel="Nichts stumm" text="Jeder Alarm meldet sich. Zum Stummschalten auf Aktiv eine Zeile nach links wischen oder lange drücken." />
 	{:else}
 		{#if geplant.length}
 			<section class="gruppe" transition:slide={gleiten}>
-				<h2>Geplant</h2>
+				<h2 class="kopf">Geplant</h2>
 				<ul class="liste" style:--trenner-links="58px">
 					{#each geplant as s (s.id)}
 						<li use:langer_druck={(anker) => (menue = { s, anker })} transition:slide={gleiten}>
@@ -235,7 +232,7 @@
 									<div class="inhalt">
 										<div class="haupt">{s.titel}</div>
 										<div class="neben">{spanne(s)}</div>
-										<div class="neben">in {dauer(new Date(s.beginn).getTime() - jetzt.getTime())}{#if zusatz(s)}{' · '}{zusatz(s)}{/if}</div>
+										<div class="neben">in {dauer(new Date(s.beginn).getTime() - jetzt.getTime())}{#if zusatz(s)}&nbsp;· {zusatz(s)}{/if}</div>
 										<div class="neben klein">Von {s.von}</div>
 									</div>
 									<button
@@ -255,7 +252,7 @@
 		{/if}
 		{#if laeuft.length}
 			<section class="gruppe" transition:slide={gleiten}>
-				{#if geplant.length}<h2>Läuft</h2>{/if}
+				{#if geplant.length}<h2 class="kopf">Läuft</h2>{/if}
 				<ul class="liste" style:--trenner-links="58px">
 					{#each laeuft as s (s.id)}
 						{@const r = rest(s)}
@@ -265,7 +262,7 @@
 					>
 						<Wischzeile
 							links={{
-								beschriftung: '+1 Std.',
+								beschriftung: '+1\u00a0Std.',
 								vorlesen: `Eine Stunde länger stumm: ${s.titel}`,
 								farbe: 'var(--stumm)',
 								ausfuehren: () => verlaengern(s)
@@ -297,10 +294,10 @@
 								{#if zusatz(s)}<div class="neben">{zusatz(s)}</div>{/if}
 								<div class="neben">
 									{s.zustand === 'pending' ? `Ab ${zeitpunkt(s.beginn, jetzt)} bis` : 'Bis'}
-									{zeitpunkt(s.bis, jetzt)} · noch {dauer(new Date(s.bis).getTime() - jetzt.getTime())}
+									{zeitpunkt(s.bis, jetzt)}&nbsp;· noch&nbsp;{dauer(new Date(s.bis).getTime() - jetzt.getTime())}
 								</div>
 								<div class="neben klein">
-									Von {s.von}{#if s.trifft > 0}{' · '}betrifft {s.trifft} {s.trifft === 1 ? 'feuernden Alarm' : 'feuernde Alarme'}{/if}
+									Von {s.von}{#if s.trifft > 0}&nbsp;· betrifft {s.trifft}&nbsp;{s.trifft === 1 ? 'aktiven Alarm' : 'aktive Alarme'}{/if}
 								</div>
 							</div>
 							<button
@@ -367,6 +364,16 @@
 />
 
 <style>
+	/* Wie Leer.svelte: Kommt die Antwort, springt nichts. */
+	.ungewiss {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		padding: var(--raum-5) var(--raum-4) var(--raum-7);
+	}
+
 	/* Langer Druck gehört dem Kontextmenü. */
 	.liste > li {
 		-webkit-touch-callout: none;
@@ -428,6 +435,7 @@
 	/* Aktionen in der Liste wie in iOS links mit Symbol, nicht mittig. */
 	.zeile.knopf.wartung {
 		justify-content: flex-start;
+		text-align: left;
 		gap: var(--raum-3);
 	}
 
@@ -453,32 +461,4 @@
 		cursor: pointer;
 		flex: none;
 	}
-
-	.leer {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		text-align: center;
-		gap: var(--raum-2);
-		padding: var(--raum-7) var(--raum-4);
-	}
-
-	.leer .symbol {
-		color: var(--text-dritt);
-	}
-
-	.leer h2 {
-		font-size: var(--titel-2);
-		font-weight: 700;
-		margin-top: var(--raum-2);
-	}
-
-	.leer p {
-		color: var(--text-zweit);
-		font-size: var(--hinweis);
-		max-width: 22rem;
-	}
-
 </style>

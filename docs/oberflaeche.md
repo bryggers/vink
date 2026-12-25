@@ -10,7 +10,7 @@ Variablen in `app/src/app.css`, jede Farbe hell und dunkel. Namen wie
 
 | Ansicht | Inhalt |
 |---|---|
-| Aktiv | Nach Alarmname gruppiert, das Schlimmste zuerst; darunter „Stummgeschaltet“ und „Kürzlich behoben“ (3 Stunden). Bänder für eine laufende oder nahe Wartung und für „Alertmanager antwortet nicht“. Feuert nichts: Gruß, „Ruhig seit“, „Ohne kritischen Alarm“. Vor dem ersten Alarm: erste Schritte |
+| Aktiv | Nach Alarmname gruppiert, das Schlimmste zuerst; darunter „Stummgeschaltet“ und „Kürzlich behoben“ (3 Stunden). Bänder für eine laufende oder nahe Wartung und für „Alertmanager antwortet nicht“. Ist nichts aktiv: Gruß, „Ruhig seit“, „Ohne kritischen Alarm“. Vor dem ersten Alarm: erste Schritte |
 | Alarm | Beschreibung, was Pleje dazu weiß (Batterie oder Aufgabe), Verlaufskurve, seit wann, Häufigkeit in 30 Tagen, Stummschalten, Labels, Verweise, frühere Male. Oben rechts Teilen |
 | Verlauf | Segmente Alarme und Mitteilungen, nach Tagen, mit Suche, Filter nach Schwere und „Alarme je Tag“. Bei Mitteilungen der Weg: „An 2 Geräte“, Ersatzweg, still, stummgeschaltet, nicht zugestellt |
 | Stumm | „Wartung jetzt“, „Wartung planen“, darunter Geplantes und Laufendes mit Restzeit |
@@ -100,6 +100,12 @@ Was man dabei leicht wieder kaputtmacht:
   „Stand unbekannt“ mit „Erneut versuchen“. Dasselbe gilt für die Zahl der Alarme
   darüber und für „Alle 82 Regeln ruhig“. Alarme, die schon bekannt sind, bleiben
   stehen, und an derselben Stelle ist immer gleich viel Platz: Nichts springt.
+- **Ein stummer kritischer Alarm ist nicht „Alles ruhig“.** Dann steht oben
+  „1 kritischer Alarm aktiv, stummgeschaltet.“ und gleich darunter die Liste, ohne
+  Haken und ohne „Ruhig seit“. Stumme Warnungen ändern nichts daran, sonst stünde
+  „Alles ruhig“ bei einem dauerhaft stummen Funkgerät nie mehr da. Die Zeile braucht
+  denselben Beleg wie „Alles ruhig“, denn sie sagt auch, dass sonst nichts aktiv ist.
+  Die Zahl am Tab und am App-Symbol zählt nur, was laut ist (`lib/aktiv.ts`).
 - **Bleibt eine Antwort aus**, sagt Vink nach neun Sekunden, dass es unklar ist, und
   zeigt an der Zeile, was gilt. Von selbst schickt es nichts noch einmal.
 - **„Rückgängig“ gibt es nur, wenn der eigene Tipp etwas geändert hat.** War der
@@ -122,6 +128,24 @@ Was man dabei leicht wieder kaputtmacht:
 - **Fertige Einträge statt einer Anleitung:** Beim Anlegen eines Schlüssels
   steht der Eintrag für Alertmanager, Grafana oder ein Skript gleich mit
   Adresse und Schlüssel da.
+
+## Wörter
+
+- **Ein Alarm ist „aktiv“**, wie der Bereich, in dem er steht. „Feuern“ sagt
+  Prometheus. In der Datenbank, im Code und in der [Schnittstelle](api.md) heißt
+  der Zustand trotzdem `feuert`, dort lesen ihn andere Programme.
+- **„Löschen“**, wenn es danach weg ist (Bereich, Foto), **„entfernen“**, wenn es
+  nur aus einer Liste geht (Person, sie lässt sich zurückholen).
+- **Immer derselbe Wortlaut:** „Erneut versuchen“, „Einen Moment …“, „… gibt es
+  nicht mehr.“, ohne Netz „Keine Verbindung zu Vink.“ und, wenn nur die Antwort
+  ausbleibt, „Vink antwortet nicht. Ob es ankam, ist noch unklar.“
+- **Personen stehen mit ihrem Namen da**, nicht mit dem Benutzernamen. Der steht
+  nur in der Stummschaltung selbst.
+- **Zahl und Einheit bleiben in einer Zeile**, und keine beginnt mit dem Punkt
+  zwischen zwei Angaben. Dafür sorgt ein geschütztes Leerzeichen, bei eigenen
+  Texten dort, wo sie entstehen, bei Beschreibungen aus einem Alarm beim Anzeigen
+  (`lib/umbruch.ts`). In Mitteilungen, in der Schnittstelle, in der Suche und in
+  geteilten Texten steht ein gewöhnliches, dort vergleicht sie vielleicht jemand.
 
 ## Barrierefreiheit
 

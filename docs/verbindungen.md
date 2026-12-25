@@ -25,7 +25,7 @@ So greifen alle vier ineinander:
    fest, Home Assistant ebenso (mit Battery Notes), und Styr nimmt zwei
    Zellen aus dem Vorrat.
 5. Der Alarm schweigt, bis das Gerät seinen neuen Stand meldet, höchstens
-   einen Tag. Feuert er danach noch, lag es nicht an der Batterie.
+   einen Tag. Ist er danach noch aktiv, lag es nicht an der Batterie.
 
 Vertippt? **Rückgängig** nimmt den Wechsel überall zurück.
 

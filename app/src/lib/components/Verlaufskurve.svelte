@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * Verlaufskurve eines Alarms: Messwert aus Prometheus oder VictoriaMetrics,
-	 * Schwelle der Regel gestrichelt, die Zeit, in der der Alarm feuert,
+	 * Schwelle der Regel gestrichelt, die Zeit, in der der Alarm aktiv ist,
 	 * getönt. Darunter der Zeitbereich als Segment.
 	 *
 	 * Eigenes SVG ohne Bibliothek, wie der Tagesstreifen. Für VoiceOver
@@ -200,7 +200,7 @@
 	{:else if letzter}
 		<p class="jetzt" in:fade={{ duration: 200 }}>
 			<span class="zahl">{wert_text(letzter.v, k.art, k.einheit)}</span>
-			<span class="dazu">{ist_jetzt ? 'jetzt' : 'zuletzt'}{#if k.schwelle !== null}{' · '}Schwelle {wert_text(k.schwelle, k.art, k.einheit)}{/if}</span>
+			<span class="dazu">{ist_jetzt ? 'jetzt' : 'zuletzt'}{#if k.schwelle !== null}&nbsp;· Schwelle {wert_text(k.schwelle, k.art, k.einheit)}{/if}</span>
 		</p>
 	{/if}
 	<div class="flaeche" bind:clientWidth={breite}>

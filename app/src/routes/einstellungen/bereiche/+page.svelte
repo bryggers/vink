@@ -104,9 +104,9 @@
 	</section>
 </Seite>
 
-<Formblatt {offen} titel={id ? 'Bereich' : 'Neuer Bereich'} onschliessen={() => (offen = false)}>
-	{#snippet links()}
-		<button type="button" class="kopfknopf" onclick={() => (offen = false)}>Abbrechen</button>
+<Formblatt fragt {offen} ruht={id ? 'unveraendert' : !name.trim()} tippen={!id} titel={id ? 'Bereich' : 'Neuer Bereich'} onschliessen={() => (offen = false)}>
+	{#snippet links(weg)}
+		<button type="button" class="kopfknopf" onclick={weg}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
 		<button type="submit" form="bereich" class="kopfknopf fett" disabled={sendet || !name.trim()}>Sichern</button>
@@ -120,7 +120,7 @@
 		</div>
 		{#if fehler}<p class="blatt-fussnote blatt-fehler" role="alert">{fehler}</p>{/if}
 
-		<h3 class="kopf">Gruppen</h3>
+		<h3 class="blatt-kopf">Gruppen</h3>
 		{#if data.gruppen.length}
 			<div class="blatt-karte">
 				{#each data.gruppen as g (g.gruppe)}
@@ -129,7 +129,7 @@
 						<span class="spalte">
 							<span>{g.name}</span>
 							<span class="klein">
-								{g.regeln === 0 ? 'gerade keine Regeln' : g.regeln === 1 ? '1 Regel' : `${g.regeln} Regeln`}{#if woanders.has(g.gruppe)}, jetzt in „{woanders.get(g.gruppe)}“{/if}
+								{g.regeln === 0 ? 'gerade keine Regeln' : g.regeln === 1 ? '1\u00a0Regel' : `${g.regeln}\u00a0Regeln`}{#if woanders.has(g.gruppe)}, jetzt in „{woanders.get(g.gruppe)}“{/if}
 							</span>
 						</span>
 						<span class="haken" class:an aria-hidden="true"><Symbol name="haken" groesse="1.1em" /></span>
@@ -140,7 +140,7 @@
 			<p class="blatt-fussnote">Noch keine. Die Gruppen kommen aus den Regeln, siehe Einstellungen › Quellen.</p>
 		{/if}
 
-		<h3 class="kopf">Alarme ohne Regel</h3>
+		<h3 class="blatt-kopf">Alarme ohne Regel</h3>
 		<div class="blatt-karte">
 			<label class="blatt-zeile">
 				<span>Label</span>
@@ -178,21 +178,6 @@
 
 	form {
 		padding: var(--raum-2) 0 var(--raum-5);
-	}
-
-	.kopf {
-		margin: var(--raum-5) 0 var(--raum-1);
-		padding: 0 var(--raum-4);
-		font-size: var(--fussnote);
-		font-weight: 400;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--text-zweit);
-	}
-
-	/* Die Knopfzeilen des Blatts bringen keine eigene Trennlinie mit. */
-	button.blatt-zeile + button.blatt-zeile {
-		border-top: 0.5px solid var(--linie);
 	}
 
 	.spalte {

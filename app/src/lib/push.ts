@@ -153,7 +153,7 @@ async function dienst(): Promise<ServiceWorkerRegistration> {
 	try {
 		return await Promise.race([bereit, zu_lang]);
 	} catch {
-		throw new Error('Keine Verbindung – später noch einmal versuchen.');
+		throw new Error('Keine Verbindung zu Vink.');
 	} finally {
 		clearTimeout(frist);
 	}
@@ -258,5 +258,5 @@ export async function einstellen(werte: {
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ endpunkt, ...werte })
 	});
-	if (!antwort.ok) throw new Error(`Nicht gespeichert (${antwort.status}).`);
+	if (!antwort.ok) throw new Error('Nicht gesichert.');
 }

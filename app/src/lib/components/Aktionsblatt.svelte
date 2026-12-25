@@ -129,7 +129,7 @@
 
 	/* Beide Gruppen deckend: So liest es sich besser als auf Glas. */
 	.gruppe-knoepfe {
-		border-radius: 26px;
+		border-radius: var(--radius);
 		overflow: hidden;
 		background: var(--flaeche-hoch);
 		flex: none;
@@ -158,19 +158,28 @@
 		min-height: 56px;
 		background: none;
 		border: none;
-		border-top: 0.5px solid var(--linie);
 		color: var(--akzent);
 		font-size: var(--titel-3);
 		cursor: pointer;
 	}
 
-	.nachricht + button,
-	.gruppe-knoepfe > button:first-child {
-		border-top: none;
+	/* Linie über jedem Knopf außer dem obersten der Karte, 16 px vor beiden Rändern. */
+	button {
+		position: relative;
 	}
 
-	.nachricht ~ button:first-of-type {
+	.gruppe-knoepfe > * + button::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		right: var(--raum-4);
+		left: var(--raum-4);
 		border-top: 0.5px solid var(--linie);
+	}
+
+	button:active::before,
+	button:active + button::before {
+		border-color: transparent;
 	}
 
 	button:active {

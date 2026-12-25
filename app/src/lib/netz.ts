@@ -10,7 +10,7 @@ export const antwortet = (ms = 2000) => fetch('/gesundheit', { cache: 'no-store'
 
 /** Mit `was` („das Konto“) sagt der Hinweis, was offen blieb. */
 export function keine_verbindung(was?: string, zustand = 'ist unverändert') {
-	hinweis_zeigen({ text: was ? `Keine Verbindung – ${was} ${zustand}.` : 'Keine Verbindung – später noch einmal versuchen.' });
+	hinweis_zeigen({ text: was ? `Keine Verbindung – ${was} ${zustand}.` : 'Keine Verbindung zu Vink.' });
 }
 
 /**

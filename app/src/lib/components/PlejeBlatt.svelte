@@ -72,9 +72,9 @@
 	}
 </script>
 
-<Formblatt {offen} titel="Pleje" {onschliessen}>
-	{#snippet links()}
-		<button type="button" class="kopfknopf" onclick={onschliessen}>Abbrechen</button>
+<Formblatt fragt {offen} titel="Pleje" {onschliessen}>
+	{#snippet links(weg)}
+		<button type="button" class="kopfknopf" onclick={weg}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
 		<button type="submit" form="pleje-verbinden" class="kopfknopf fett" disabled={sendet || !adresse.trim()}>{sendet ? 'Prüft …' : 'Verbinden'}</button>
@@ -113,7 +113,7 @@
 			Weg ankommen, etwa über Alertmanager.
 		</p>
 
-		<h3>So geht’s</h3>
+		<h3 class="blatt-kopf">So geht’s</h3>
 		<div class="blatt-karte">
 			<ol class="anleitung">
 				<li>Oben die Adresse eintragen, unter der du Pleje öffnest.</li>
@@ -140,16 +140,6 @@
 <style>
 	form {
 		padding-top: var(--raum-2);
-	}
-
-	h3 {
-		margin: var(--raum-5) 0 var(--raum-2);
-		padding: 0 var(--raum-4);
-		font-size: var(--fussnote);
-		font-weight: 400;
-		letter-spacing: 0.02em;
-		text-transform: uppercase;
-		color: var(--text-zweit);
 	}
 
 	.anleitung {

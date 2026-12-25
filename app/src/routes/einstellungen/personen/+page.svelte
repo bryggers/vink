@@ -119,7 +119,7 @@
 					<Plakette anzeigename={p.anzeigename} bildUrl={p.bildUrl} groesse={32} />
 					<div class="inhalt">
 						<div class="haupt">{p.anzeigename}{#if p.id === data.ich}<span class="leise">{' (du)'}</span>{/if}</div>
-						<div class="neben">{p.art ? `${p.benutzername} · ${p.art}` : p.benutzername}</div>
+						<div class="neben">{p.art ? `${p.benutzername}\u00a0· ${p.art}` : p.benutzername}</div>
 					</div>
 				{/snippet}
 				<li>
@@ -246,6 +246,6 @@
 	}
 
 	.text-knopf.rot {
-		color: var(--zerstoerend);
+		color: var(--schwere-kritisch);
 	}
 </style>

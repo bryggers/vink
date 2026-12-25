@@ -42,8 +42,12 @@ export const laeuft = () => laufend !== null;
 /** Für alles, was bis nach der Bewegung warten soll. */
 export const bewegung_zu_ende = () => laufend?.finished.catch(() => undefined) ?? Promise.resolve();
 
-/** Für `onNavigate` im Layout. */
-export function uebergang(nav: OnNavigate) {
+/** Was statt des Schiebens fährt (lib/fahrt.ts): Es sieht sich die neue Seite an, sobald sie steht, und räumt am Ende auf. */
+export type Fahrt = { ankommen: () => Promise<void>; ende: () => void };
+let aufraeumen: Fahrt['ende'] | undefined;
+
+/** Für `onNavigate` im Layout. `fahrt` wird vor dem ersten Bild gefragt, mit `null` schiebt es wie immer. */
+export function uebergang(nav: OnNavigate, fahrt?: (nav: OnNavigate, wohin: 'vor' | 'zurueck') => Fahrt | null) {
 	const ua = ua_zeigt;
 	ua_zeigt = undefined;
 	const g = griff;
@@ -58,6 +62,16 @@ export function uebergang(nav: OnNavigate) {
 	if (!wohin) return;
 
 	return new Promise<void>((bereit) => {
+		// Die vorige ist damit vorbei. Was sie benannt hat, soll diese nicht mit aufnehmen.
+		aufraeumen?.();
+		let f: Fahrt | null | undefined;
+		try {
+			f = fahrt?.(nav, wohin);
+		} catch (x) {
+			// Sie schmückt nur. Der Wechsel selbst darf daran nicht scheitern.
+			console.error(x);
+		}
+		aufraeumen = f?.ende;
 		document.documentElement.dataset.richtung = wohin;
 		const t = document.startViewTransition(async () => {
 			// Ein paar Millisekunden liegen zwischen Adresse und Bild. Ging es in der Zeit schon
@@ -67,6 +81,7 @@ export function uebergang(nav: OnNavigate) {
 			bereit();
 			// Bricht SvelteKit diesen Wechsel später ab, ist das kein Fehler.
 			await nav.complete.catch(() => undefined);
+			await f?.ankommen().catch(() => undefined);
 		});
 		laufend = t;
 		// Beginnt schon die nächste Bewegung, überspringt der Browser diese und meldet auch das als Fehler.
@@ -78,6 +93,8 @@ export function uebergang(nav: OnNavigate) {
 				if (laufend !== t) return;
 				laufend = null;
 				delete document.documentElement.dataset.richtung;
+				aufraeumen?.();
+				aufraeumen = undefined;
 			});
 	});
 }

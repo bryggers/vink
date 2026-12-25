@@ -41,5 +41,5 @@ export async function aktion<T = Record<string, unknown>>(ziel: string, felder: 
 	}
 	clearTimeout(frist);
 	getan(stand);
-	return r ?? { ok: false, fehler: 'Keine Antwort von Vink. Ob es geklappt hat, ist unklar.', unklar: true };
+	return r ?? { ok: false, fehler: 'Vink antwortet nicht. Ob es ankam, ist noch unklar.', unklar: true };
 }

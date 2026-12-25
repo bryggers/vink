@@ -8,7 +8,7 @@
 	 * Nie, solange ein Dialog offen ist oder ein Feld den Fokus hat.
 	 */
 	import { onMount, untrack } from 'svelte';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { erlaubt, laden } from '#lib/aktualisieren';
 	import { gummiband, gummiband_tempo, gummiband_weg, type Feder } from '#lib/feder';
 	import { tick } from '#lib/haptik';
@@ -25,6 +25,18 @@
 	let laedt = $state(false);
 	/** Wie viele der zwölf Striche schon da sind, solange gezogen wird. */
 	let striche = $state(0);
+
+	/* Kommt eine Seite nicht gleich, dreht sich derselbe Kringel, bis sie da ist: Die Leiste unten zeigt schon das Ziel, der Inhalt noch nicht. */
+	const WARTET_AB_MS = 800;
+	let wartet = $state(false);
+	$effect(() => {
+		if (!navigating.to) return;
+		const uhr = setTimeout(() => (wartet = true), WARTET_AB_MS);
+		return () => {
+			clearTimeout(uhr);
+			wartet = false;
+		};
+	});
 
 	const beschaeftigt = () =>
 		document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') !== null ||
@@ -120,8 +132,8 @@
 	});
 </script>
 
-{#if da}
-	<div class="aktualisieren" class:laedt bind:this={kringel} role="status" aria-live="polite">
+{#if da || wartet}
+	<div class="aktualisieren" class:laedt={laedt || wartet} class:wartet={wartet && !da} bind:this={kringel} role="status" aria-live="polite">
 		<svg viewBox="0 0 28 28" aria-hidden="true">
 			{#each { length: 12 } as _, i (i)}
 				<rect
@@ -131,7 +143,7 @@
 					height="7"
 					rx="1.25"
 					transform="rotate({i * 30} 14 14)"
-					opacity={i < striche ? 0.25 + (i / 12) * 0.75 : 0}
+					opacity={wartet || i < striche ? 0.25 + (i / 12) * 0.75 : 0}
 				/>
 			{/each}
 		</svg>
@@ -156,6 +168,17 @@
 		pointer-events: none;
 		/* Bei 0 ist er noch nicht da. */
 		opacity: 0;
+	}
+
+	.wartet {
+		translate: -50%;
+		opacity: 1;
+		animation: einblenden 0.2s ease-out;
+	}
+	@keyframes einblenden {
+		from {
+			opacity: 0;
+		}
 	}
 
 	svg {

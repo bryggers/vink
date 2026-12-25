@@ -163,7 +163,7 @@ describe('Anmelden mit lokalem Konto', () => {
 		for (let i = 0; i < 4; i++) await aufruf(`falsch-${i}-xxxxx`);
 		const r = (await aufruf('falsch-5-xxxxx')) as { status: number; data: { fehler: string } };
 		expect(r.status).toBe(429);
-		expect(r.data.fehler).toBe('Zu viele Fehlversuche. Bitte in 15 Minuten noch einmal versuchen.');
+		expect(r.data.fehler).toBe('Zu viele Fehlversuche. Bitte in 15\u00a0Minuten erneut versuchen.');
 	});
 });
 

@@ -20,7 +20,7 @@ export async function quellen_stand(): Promise<Record<Dienst, Stand>> {
 	const regeln = !(await regeln_verbunden())
 		? ist('nicht verbunden')
 		: await regelwerk()
-				.then((w) => ist(`${quelle_name(w.art)}, ${w.regeln.length} ${w.regeln.length === 1 ? 'Regel' : 'Regeln'}`))
+				.then((w) => ist(`${quelle_name(w.art)}, ${w.regeln.length}\u00a0${w.regeln.length === 1 ? 'Regel' : 'Regeln'}`))
 				.catch(() => ist('antwortet nicht', true));
 	return {
 		alertmanager: !am ? ist('nicht verbunden') : !abgleich ? ist('verbunden') : abgleich.ok ? ist('erreichbar') : ist('antwortet nicht', true),

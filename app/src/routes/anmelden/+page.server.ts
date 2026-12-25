@@ -51,7 +51,7 @@ export const actions: Actions = {
 			if (e.grund === 'gesperrt') {
 				return fail(429, {
 					name,
-					fehler: `Zu viele Fehlversuche. Bitte in ${wartezeit_text(e.warten_ms)} noch einmal versuchen.`
+					fehler: `Zu viele Fehlversuche. Bitte in ${wartezeit_text(e.warten_ms)} erneut versuchen.`
 				});
 			}
 			return fail(400, { name, fehler: 'Benutzername oder Passwort stimmt nicht.' });

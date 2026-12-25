@@ -2,6 +2,27 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.4.0 (2026-12-25)
+
+**Vink sieht aus und bewegt sich wie eine App von iOS 27.**
+
+- Karten sind runder, einzeilige Zeilen überall gleich hoch, Trennlinien enden vor dem Rand. Überschriften, Schalter und Umschalter haben die Maße von iOS.
+- Die angetippte Zeile bleibt grau, bis die Seite da ist, und blendet beim Zurückkommen aus. Dauert ein Wechsel länger als 0,8 Sekunden, dreht sich oben ein Kringel. „‹ …“ und die Knöpfe oben stehen still, nur der Inhalt schiebt.
+- Jeder Bereich merkt sich zehn Minuten lang, wo man war. Noch ein Tipp auf ihn führt an seinen Anfang.
+- Wer ein Blatt mit Getipptem schließt, wird gefragt: „Änderungen verwerfen“ oder „Weiter bearbeiten“. „Sichern“ ist grau, solange es nichts zu sichern gibt. „Wartung planen“, ein neuer Bereich und ein neuer Schlüssel öffnen gleich mit Tastatur.
+
+**Ein stummer kritischer Alarm ist nicht mehr „Alles ruhig“.** Oben steht dann „1 kritischer Alarm aktiv, stummgeschaltet.“ Bei stummen Warnungen bleibt es ruhig.
+
+**Ein Alarm ist jetzt „aktiv“ und „feuert“ nicht mehr**, überall in der App. An der Schnittstelle ändert sich nichts, dort heißt der Zustand weiter `feuert`.
+
+Dazu:
+
+- Zahl und Einheit bleiben in einer Zeile, kein Absatz endet mit einem einzelnen Wort und keine Zeile beginnt mit dem Punkt zwischen zwei Angaben.
+- Wer etwas stummgeschaltet hat, steht mit Namen da statt mit dem Benutzernamen.
+- Dieselbe Sache heißt überall gleich: „Nur diesen“, „Erneut versuchen“, „Keine Verbindung zu Vink.“, „… gibt es nicht mehr.“ „Löschen“ heißt, dass es danach weg ist.
+
+**Beim Update** ist nichts zu tun, es gibt keine Migration.
+
 ## 0.3.10 (2026-12-25)
 
 **Ohne Netz entwarnt nichts mehr.** 0.3.9 zeigt dann, was auf einer Seite zuletzt stand, und das ging in drei Fällen zu weit:

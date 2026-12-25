@@ -12,10 +12,12 @@
 	import { suchfeld } from '#lib/eingabe';
 	import { SCHWERE, schwere as schwere_von } from '#lib/schwere';
 	import Seite from '#lib/components/Seite.svelte';
+	import Leer from '#lib/components/Leer.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
 	import { ueberschrift, zeile } from '#lib/alarm';
+	import { fest } from '#lib/umbruch';
 	import { dauer, tag_name, tag_schluessel, uhrzeit } from '#lib/zeit';
 
 	let { data } = $props();
@@ -136,11 +138,11 @@
 			</section>
 		{/if}
 		{#if alarm_tage.length === 0 && begriffe.length === 0 && !filter}
-			<p class="leer">In den letzten {data.tage} Tagen hat nichts gefeuert.</p>
+			<Leer titel="Kein Alarm" text="In den letzten {data.tage}&nbsp;Tagen gab es keinen." />
 		{/if}
 		{#each alarm_tage as t (t.schluessel)}
 			<section class="gruppe">
-				<h2>{t.name}</h2>
+				<h2 class="kopf">{t.name}</h2>
 				<ul class="liste" style:--trenner-links="52px">
 					{#each t.eintraege as a (a.id)}
 						{@const feuert = a.zustand === 'feuert'}
@@ -149,12 +151,12 @@
 								<SchwereSymbol schwere={feuert ? a.schwere : 'behoben'} groesse="1.4em" />
 								<div class="inhalt">
 									<div class="haupt">{ueberschrift(a)}</div>
-									<div class="neben">{zeile(a)}</div>
+									<div class="neben">{fest(zeile(a))}</div>
 								</div>
 								<div class="zeit">
 									<span>{uhrzeit(a.beginn)}</span>
 									<span class="dauer">
-										{#if feuert}feuert{:else if a.ende}{dauer(new Date(a.ende).getTime() - new Date(a.beginn).getTime())}{/if}
+										{#if feuert}aktiv{:else if a.ende}{dauer(new Date(a.ende).getTime() - new Date(a.beginn).getTime())}{/if}
 									</span>
 								</div>
 							</a>
@@ -165,11 +167,11 @@
 		{/each}
 	{:else}
 		{#if mitteilung_tage.length === 0 && begriffe.length === 0 && !filter}
-			<p class="leer">In den letzten {data.tage} Tagen gab es keine Mitteilung.</p>
+			<Leer symbol="aktiv" titel="Keine Mitteilung" text="In den letzten {data.tage}&nbsp;Tagen gab es keine." />
 		{/if}
 		{#each mitteilung_tage as t (t.schluessel)}
 			<section class="gruppe">
-				<h2>{t.name}</h2>
+				<h2 class="kopf">{t.name}</h2>
 				<ul class="liste" style:--trenner-links="52px">
 					{#each t.eintraege as m (m.id)}
 						<li>
@@ -177,7 +179,7 @@
 								<SchwereSymbol schwere={m.schwere} groesse="1.4em" />
 								<div class="inhalt">
 									<div class="haupt">{m.titel}</div>
-									<div class="neben mehrzeilig">{m.text}</div>
+									<div class="neben mehrzeilig">{fest(m.text)}</div>
 									<div class="weg">
 										{#if m.still}
 											Bei der Übernahme schon bekannt, nicht gemeldet
@@ -186,7 +188,7 @@
 										{:else if m.ersatz}
 											{data.ersatz_name === 'Ersatzweg' ? 'Über den Ersatzweg' : `Über ${data.ersatz_name}`}
 										{:else if m.zugestellt > 0}
-											An {m.zugestellt} {m.zugestellt === 1 ? 'Gerät' : 'Geräte'}
+											An {m.zugestellt}&nbsp;{m.zugestellt === 1 ? 'Gerät' : 'Geräte'}
 										{:else}
 											<span class="nicht">Nicht zugestellt</span>
 										{/if}
@@ -201,16 +203,21 @@
 		{/each}
 	{/if}
 
-	<p class="fuss"><Symbol name="verlauf" groesse="1em" /> Die letzten {data.tage} Tage</p>
+	<p class="fuss"><Symbol name="verlauf" groesse="1em" /> Die letzten {data.tage}&nbsp;Tage</p>
 </Seite>
 
 <style>
+	.suchfeld {
+		margin-bottom: var(--raum-3);
+	}
+
 	.filter {
 		display: flex;
 		gap: var(--raum-2);
-		/* Die Reihe rollt seitlich und klemmt deshalb auch oben und unten: Der Platz für die Treffflächen liegt in ihr, der Abstand nach außen wird um dasselbe Maß kleiner. Oben 5 px, darüber fängt schon das Suchfeld an. */
-		margin: calc(-1 * var(--raum-2) - 5px) 0 calc(var(--raum-4) - 7px);
-		padding-block: 5px 7px;
+		/* Bis an den Rand des Schirms, damit nichts mitten auf der Seite abgeschnitten ist. Die Reihe rollt seitlich und klemmt deshalb auch oben
+		   und unten: Der Platz für die Treffflächen liegt in ihr, der Abstand nach außen wird um dasselbe Maß kleiner. */
+		margin: -5px calc(-1 * var(--seitenrand)) calc(var(--raum-4) - 7px);
+		padding: 5px var(--seitenrand) 7px;
 		overflow-x: auto;
 		scrollbar-width: none;
 	}
@@ -260,49 +267,6 @@
 		background: var(--flaeche);
 	}
 
-	/* Suchfeld wie in iOS: Kapsel, Lupe links, Leeren rechts. */
-	.suchfeld {
-		display: flex;
-		align-items: center;
-		gap: var(--raum-2);
-		height: 38px;
-		margin-bottom: var(--raum-4);
-		padding: 0 var(--raum-2) 0 var(--raum-3);
-		border-radius: var(--radius-rund);
-		background: color-mix(in srgb, var(--text) 8%, transparent);
-		color: var(--text-zweit);
-	}
-
-	.suchfeld input {
-		flex: 1;
-		min-width: 0;
-		height: 100%;
-		border: none;
-		background: none;
-		color: var(--text);
-		/* 16 px: darunter zoomt Safari beim Antippen hinein. */
-		font: inherit;
-		font-size: max(16px, 1em);
-		outline: none;
-		-webkit-appearance: none;
-		appearance: none;
-	}
-
-	.suchfeld input::-webkit-search-cancel-button {
-		display: none;
-	}
-
-	.leeren {
-		display: grid;
-		place-items: center;
-		width: 32px;
-		height: 32px;
-		border: none;
-		background: none;
-		color: var(--text-dritt);
-		cursor: pointer;
-	}
-
 	.treffer {
 		font-size: var(--unterzeile);
 		color: var(--text-zweit);
@@ -350,16 +314,10 @@
 		color: var(--schwere-kritisch);
 	}
 
-	.leer {
-		text-align: center;
-		color: var(--text-zweit);
-		padding: var(--raum-7) var(--raum-4);
-	}
-
 	.fuss {
 		text-align: center;
 		font-size: var(--fussnote);
-		color: var(--text-dritt);
+		color: var(--text-zweit);
 		margin-top: var(--raum-2);
 	}
 </style>

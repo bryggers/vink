@@ -117,7 +117,7 @@ export function umfang_lesen(saetze: Abgleicher[][], umfeld: Pick<Umfeld, 'berei
 
 export function umfang_text(u: UmfangGelesen): string {
 	const was = u.alle ? 'Alle Bereiche' : u.namen.join(', ') || 'Einzelne Alarme';
-	return u.kritisch ? `${was} · auch Kritisches` : `${was} · außer Kritischem`;
+	return u.kritisch ? `${was}\u00a0· auch Kritisches` : `${was}\u00a0· außer Kritischem`;
 }
 
 /** Höchstens so weit voraus und so lang (Alertmanager hält mehr aus, aber wer plant drei Monate voraus?). */
@@ -127,15 +127,15 @@ export const HOECHSTENS_DAUER_TAGE = 7;
 /** Fehlertext für die Eingaben, sonst `null`. */
 export function pruefen(p: { anlass: string; ab: Date; bis: Date; umfang: Umfang }, jetzt = new Date()): string | null {
 	if (!p.anlass.trim()) return 'Bitte einen Anlass angeben.';
-	if (p.anlass.length > 80) return 'Der Anlass ist zu lang (höchstens 80 Zeichen).';
+	if (p.anlass.length > 80) return 'Der Anlass ist zu lang (höchstens 80\u00a0Zeichen).';
 	if (/ · /.test(p.anlass)) return 'Der Anlass darf „ · “ nicht enthalten.';
 	if (Number.isNaN(p.ab.getTime()) || Number.isNaN(p.bis.getTime())) return 'Beginn und Ende fehlen.';
 	if (p.ab.getTime() < jetzt.getTime() - 5 * 60_000) return 'Der Beginn liegt in der Vergangenheit. Für sofort: „Wartung jetzt“.';
 	if (p.ab.getTime() > jetzt.getTime() + HOECHSTENS_VORAUS_TAGE * 86400_000)
-		return `Höchstens ${HOECHSTENS_VORAUS_TAGE} Tage im Voraus.`;
+		return `Höchstens ${HOECHSTENS_VORAUS_TAGE}\u00a0Tage im Voraus.`;
 	if (p.bis.getTime() <= p.ab.getTime()) return 'Das Ende muss nach dem Beginn liegen.';
 	if (p.bis.getTime() - p.ab.getTime() > HOECHSTENS_DAUER_TAGE * 86400_000)
-		return `Eine Wartung dauert höchstens ${HOECHSTENS_DAUER_TAGE} Tage.`;
+		return `Eine Wartung dauert höchstens ${HOECHSTENS_DAUER_TAGE}\u00a0Tage.`;
 	if (!p.umfang.alle && p.umfang.bereiche.length === 0) return 'Bitte mindestens einen Bereich wählen.';
 	return null;
 }

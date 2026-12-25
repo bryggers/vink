@@ -201,15 +201,15 @@ export function wert_text(v: number, art: Wertart, einheit = ''): string {
 	switch (art) {
 		case 'dauer': {
 			const a = Math.abs(v);
-			if (a >= 86400 * 2) return `${zahl_de(v / 86400, 1)} Tg.`;
-			if (a >= 3600) return `${zahl_de(v / 3600, a >= 36000 ? 0 : 1)} Std.`;
-			if (a >= 60) return `${zahl_de(v / 60, 0)} Min.`;
-			return `${zahl_de(v, 0)} s`;
+			if (a >= 86400 * 2) return `${zahl_de(v / 86400, 1)}\u00a0Tg.`;
+			if (a >= 3600) return `${zahl_de(v / 3600, a >= 36000 ? 0 : 1)}\u00a0Std.`;
+			if (a >= 60) return `${zahl_de(v / 60, 0)}\u00a0Min.`;
+			return `${zahl_de(v, 0)}\u00a0Sek.`;
 		}
 		case 'anteil':
-			return `${zahl_de(v * 100, Math.abs(v) < 0.1 ? 1 : 0)} %`;
+			return `${zahl_de(v * 100, Math.abs(v) < 0.1 ? 1 : 0)}\u00a0%`;
 		case 'prozent':
-			return `${zahl_de(v, Math.abs(v) < 10 ? 1 : 0)} %`;
+			return `${zahl_de(v, Math.abs(v) < 10 ? 1 : 0)}\u00a0%`;
 		case 'bytes': {
 			const grund = einheit || 'B';
 			const e = ['', 'Ki', 'Mi', 'Gi', 'Ti'].map((p) => p + grund);
@@ -219,13 +219,13 @@ export function wert_text(v: number, art: Wertart, einheit = ''): string {
 				x /= 1024;
 				i++;
 			}
-			return `${zahl_de(x, Math.abs(x) < 10 ? 1 : 0)} ${e[i]}`;
+			return `${zahl_de(x, Math.abs(x) < 10 ? 1 : 0)}\u00a0${e[i]}`;
 		}
 		default: {
 			const a = Math.abs(v);
-			const dazu = einheit ? ` ${einheit}` : '';
-			if (a >= 1e6) return `${zahl_de(v / 1e6, 1)} Mio.${dazu}`;
-			if (a >= 1e4) return `${zahl_de(v / 1e3, 0)} Tsd.${dazu}`;
+			const dazu = einheit ? `\u00a0${einheit}` : '';
+			if (a >= 1e6) return `${zahl_de(v / 1e6, 1)}\u00a0Mio.${dazu}`;
+			if (a >= 1e4) return `${zahl_de(v / 1e3, 0)}\u00a0Tsd.${dazu}`;
 			return zahl_de(v, a < 1 ? 3 : a < 10 ? 2 : a < 100 ? 1 : 0) + dazu;
 		}
 	}

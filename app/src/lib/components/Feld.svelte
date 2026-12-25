@@ -56,13 +56,13 @@
 		font-size: var(--unterzeile);
 		font-weight: 500;
 		color: var(--text-zweit);
-		padding: 0 var(--raum-1);
+		padding: 0 var(--raum-4);
 	}
 
 	input {
 		width: 100%;
-		min-height: var(--treffflaeche);
-		padding: var(--raum-2) var(--raum-3);
+		min-height: var(--zeile);
+		padding: var(--raum-2) var(--raum-4);
 		border-radius: var(--radius);
 		border: 1px solid var(--linie-stark);
 		background: var(--flaeche-hoch);
@@ -72,10 +72,6 @@
 		box-sizing: border-box;
 	}
 
-	input::placeholder {
-		color: var(--text-dritt);
-	}
-
 	input[aria-invalid='true'] {
 		border-color: var(--signal-leer);
 	}
@@ -83,7 +79,7 @@
 	.text {
 		font-size: var(--fussnote);
 		color: var(--text-zweit);
-		padding: 0 var(--raum-1);
+		padding: 0 var(--raum-4);
 	}
 
 	.fehler {

@@ -98,7 +98,7 @@ describe('Bremse', () => {
 	it('gilt auch für das bisherige Passwort beim Ändern', async () => {
 		const anna = await person('anna');
 		for (let i = 0; i < 4; i++) await expect(passwort_aendern(anna, `falsch-${i}-xxxxx`, NEU, undefined)).rejects.toThrow(/stimmt nicht/);
-		await expect(passwort_aendern(anna, 'falsch-5-xxxxx', NEU, undefined)).rejects.toThrow(/Zu viele Fehlversuche.*15 Minuten/);
+		await expect(passwort_aendern(anna, 'falsch-5-xxxxx', NEU, undefined)).rejects.toThrow(/Zu viele Fehlversuche.*15\u00a0Minuten/);
 		await expect(passwort_aendern(anna, PASSWORT, NEU, undefined)).rejects.toThrow(/Zu viele Fehlversuche/);
 	});
 });

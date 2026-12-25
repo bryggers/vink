@@ -120,11 +120,11 @@ function gesperrt(schluessel: string, jetzt: number): number {
 	return z && z.gesperrt_bis > jetzt ? z.gesperrt_bis - jetzt : 0;
 }
 
-/** "einer Minute", "15 Minuten", "2 Stunden" – für „Bitte in … noch einmal versuchen“. */
+/** "einer Minute", "15 Minuten", "2 Stunden" – für „Bitte in … erneut versuchen“. */
 export function wartezeit_text(ms: number): string {
 	const min = Math.ceil(ms / 60_000);
-	if (min < 90) return min === 1 ? 'einer Minute' : `${min} Minuten`;
-	return `${Math.round(min / 60)} Stunden`;
+	if (min < 90) return min === 1 ? 'einer Minute' : `${min}\u00a0Minuten`;
+	return `${Math.round(min / 60)}\u00a0Stunden`;
 }
 
 /**

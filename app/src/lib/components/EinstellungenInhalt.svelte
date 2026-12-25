@@ -113,7 +113,7 @@
 		meldung = null;
 		try {
 			const n = await probe_senden();
-			meldung = n > 0 ? `Probe an ${n} ${n === 1 ? 'Gerät' : 'Geräte'} geschickt.` : 'Kein Gerät hat die Probe angenommen.';
+			meldung = n > 0 ? `Probe an ${n}\u00a0${n === 1 ? 'Gerät' : 'Geräte'} geschickt.` : 'Kein Gerät hat die Probe angenommen.';
 			await neu_laden();
 		} catch (f) {
 			meldung = (f as Error).message;
@@ -145,7 +145,7 @@
 			<Plakette anzeigename={data.benutzer?.anzeigename} bildUrl={data.benutzer?.bild ?? null} groesse={60} />
 			<div class="inhalt">
 				<div class="konto-name">{data.benutzer?.anzeigename}</div>
-				<div class="konto-neben">{data.anbieter ? `${data.anbieter} · ` : ''}{data.benutzer?.benutzername}</div>
+				<div class="konto-neben">{data.anbieter ? `${data.anbieter}\u00a0· ` : ''}{data.benutzer?.benutzername}</div>
 			</div>
 			<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
 		</a>
@@ -248,12 +248,12 @@
 						</span>
 						<div class="inhalt">
 							<div class="haupt">
-								{g.name}{#if g.endpunkt === endpunkt} <span class="dieses">· dieses Gerät</span>{/if}
+								{g.name}{#if g.endpunkt === endpunkt}&nbsp;<span class="dieses">· dieses Gerät</span>{/if}
 							</div>
 							<div class="neben">
 								{g.umfang === 'kritisch' ? 'Nur kritische' : 'Alle Alarme'}{g.entwarnungen ? ', mit Entwarnung' : ''}{g.ruhe
-									? `, Ruhe ${g.ruhe.von}–${g.ruhe.bis} Uhr`
-									: ''} ·
+									? `, Ruhe ${g.ruhe.von}–${g.ruhe.bis}\u00a0Uhr`
+									: ''}&nbsp;·
 								{g.zuletzt ? `zuletzt ${vor(g.zuletzt)}` : `seit ${zeitpunkt(g.angelegt)}`}
 							</div>
 							{#if g.fehler}<div class="neben fehler">Letzter Fehler: {g.fehler}</div>{/if}
@@ -292,7 +292,7 @@
 			? 'Noch bekommt kein Gerät Mitteilungen.'
 			: data.geraete_gesamt === 1
 				? 'Ein Gerät bekommt Mitteilungen.'
-				: `${data.geraete_gesamt} Geräte bekommen Mitteilungen.`}
+				: `${data.geraete_gesamt}\u00a0Geräte bekommen Mitteilungen.`}
 	</p>
 </section>
 
@@ -362,6 +362,10 @@
 
 	.fassung a {
 		color: inherit;
+	}
+
+	.konto {
+		padding-block: var(--raum-3);
 	}
 
 	.konto-name {

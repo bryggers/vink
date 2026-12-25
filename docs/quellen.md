@@ -62,7 +62,7 @@ receivers:
   spätere zur selben Gruppe ersetzt die ältere auf dem Handy.
 - `send_resolved: true` bringt die Entwarnungen.
 - `repeat_interval` in der Route bestimmt, wie oft Alertmanager an etwas
-  erinnert, das weiter feuert.
+  erinnert, das noch aktiv ist.
 - Läuft beides im selben Docker-Netz, geht auch `http://vink:3000/eingang`.
 
 **Neben einem anderen Empfänger** (E-Mail, Telegram) bekommt Vink eine eigene
@@ -78,7 +78,7 @@ route:
     - receiver: mail
 ```
 
-**Beim Umstieg** schickt Alertmanager alles, was gerade feuert, dem neuen
+**Beim Umstieg** schickt Alertmanager alles, was gerade aktiv ist, dem neuen
 Empfänger noch einmal. Wer das nicht als Schwall von Mitteilungen möchte,
 verbindet erst Alertmanager, setzt `UEBERNAHME_AM` auf den Zeitpunkt der
 Umstellung und stellt dann um: Was vorher begann, trägt Vink still ein.
@@ -88,8 +88,8 @@ Umstellung und stellt dann um: Was vorher begann, trägt Vink still ein.
 **Einstellungen › Quellen › Alertmanager**, zum Beispiel
 `http://alertmanager:9093`. Danach
 
-- gleicht Vink jede Minute ab, was feuert. Ging ein Webhook verloren, stimmt
-  die Liste trotzdem.
+- gleicht Vink jede Minute ab, was aktiv ist. Ging ein Webhook verloren,
+  stimmt die Liste trotzdem.
 - liegen Stummschaltungen und Wartungen in Alertmanager und gelten auch für
   dessen andere Empfänger.
 
@@ -139,7 +139,7 @@ mit einem Prometheus verbunden, nimmt Vink dasselbe.
 Damit zeigt ein Alarm den Messwert seiner Regel über 6 Stunden, 24 Stunden
 oder 7 Tage mit der Schwelle, und „Schwelle ausprobieren“ rechnet auf der
 Seite einer Regel nach, wie oft sie in den letzten 7 Tagen mit einem anderen
-Wert gefeuert hätte. Beides geht bei Regeln der Form „Ausdruck, Vergleich,
+Wert aktiv gewesen wäre. Beides geht bei Regeln der Form „Ausdruck, Vergleich,
 Zahl“, also den meisten.
 
 ## Eigene Apps und Skripte
@@ -177,7 +177,7 @@ widerrufen, enden sie von selbst.
 Am einfachsten mit der Integration „Vink“: Sie meldet Alarme aus Home
 Assistant (ausgewählte Sensoren, schwache Batterien, Geräte ohne Verbindung,
 Reparaturen und alles, was eine Automation melden will), zeigt dort, was
-feuert, und kann stummschalten. Einrichten in fünf Minuten:
+aktiv ist, und kann stummschalten. Einrichten in fünf Minuten:
 [Vink verbinden](verbindungen.md#home-assistant).
 
 Ohne die Integration geht es mit Bordmitteln:

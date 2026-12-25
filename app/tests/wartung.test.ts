@@ -77,8 +77,8 @@ describe.each([
 	});
 
 	it('lässt sich in Worten zurücklesen', () => {
-		expect(umfang_text(umfang_lesen(abgleicher_fuer({ alle: false, bereiche: ['technik', 'haus'], kritisch: true }, u), u))).toBe('Technik, Haus · auch Kritisches');
-		expect(umfang_text(umfang_lesen(abgleicher_fuer({ alle: true, bereiche: [], kritisch: false }, u), u))).toBe('Alle Bereiche · außer Kritischem');
+		expect(umfang_text(umfang_lesen(abgleicher_fuer({ alle: false, bereiche: ['technik', 'haus'], kritisch: true }, u), u))).toBe('Technik, Haus\u00a0· auch Kritisches');
+		expect(umfang_text(umfang_lesen(abgleicher_fuer({ alle: true, bereiche: [], kritisch: false }, u), u))).toBe('Alle Bereiche\u00a0· außer Kritischem');
 	});
 
 	it('ergibt nichts, wenn die Auswahl nichts trifft', () => {

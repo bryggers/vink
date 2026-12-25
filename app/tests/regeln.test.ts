@@ -160,13 +160,15 @@ describe('Liste', () => {
 	});
 	it('fasst zusammen', () => {
 		expect(zusammenfassung([])).toBe('Noch keine Alarmregeln.');
-		expect(zusammenfassung([regel({}), regel({})])).toBe('Alle 2 Regeln ruhig.');
-		expect(zusammenfassung([regel({ zustand: 'feuert' }), regel({ zustand: 'bahnt' }), regel({})])).toBe('3 Regeln, 1 feuert, 1 bahnt sich an.');
+		expect(zusammenfassung([regel({}), regel({})])).toBe('Alle 2\u00a0Regeln ruhig.');
+		expect(zusammenfassung([regel({ zustand: 'feuert' }), regel({ zustand: 'bahnt' }), regel({})])).toBe('3\u00a0Regeln, 1\u00a0aktiv, 1\u00a0bahnt sich an.');
+		expect(zusammenfassung([regel({ zustand: 'feuert' }), regel({ zustand: 'feuert' }), regel({ fehler: 'x' })])).toBe('3\u00a0Regeln, 2\u00a0aktiv, 1\u00a0gestört.');
 	});
 	it('nennt die Wartezeit', () => {
 		expect(wartezeit_text(0)).toBe('sofort');
-		expect(wartezeit_text(300)).toBe('nach 5 Min.');
-		expect(wartezeit_text(5400)).toBe('nach 1 Std. 30 Min.');
-		expect(wartezeit_text(172800)).toBe('nach 2 Tagen');
+		expect(wartezeit_text(20)).toBe('nach 20\u00a0Sek.');
+		expect(wartezeit_text(300)).toBe('nach 5\u00a0Min.');
+		expect(wartezeit_text(5400)).toBe('nach 1\u00a0Std. 30\u00a0Min.');
+		expect(wartezeit_text(172800)).toBe('nach 2\u00a0Tagen');
 	});
 });

@@ -1,9 +1,11 @@
 /** Was die Alarmseite und „Regeln“ zu sehen bekommen (`load` der Seiten). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '#lib/server/db';
-import { alarm, stummschaltung } from '#lib/server/db/schema';
+import { alarm, benutzer, stummschaltung } from '#lib/server/db/schema';
 import { load as alarm_laden } from '../src/routes/alarm/[id]/+page.server';
 import { load as regeln_laden } from '../src/routes/regeln/+page.server';
+import { load as regel_laden } from '../src/routes/regeln/regel/[gruppe]/[name]/+page.server';
+import { load as stumm_laden } from '../src/routes/stumm/+page.server';
 import { rules_antwort } from '../werkzeuge/probewelt/regeln.mjs';
 import { fangen, gegenstelle, leeren, verbinden } from './hilfe';
 
@@ -60,6 +62,31 @@ describe('Die Alarmseite', () => {
 
 	it.each(['abc', '0', '-1', '1.5', '999999999999', '99999'])('gibt es nicht: %s', async (id) => {
 		expect((await laden(id)).wurf).toMatchObject({ status: 404 });
+	});
+});
+
+describe('Wer stummgeschaltet hat', () => {
+	const EIN_JAHR = 8760;
+	const abgleicher = [{ name: 'alertname', value: 'LastHoch', isRegex: false, isEqual: true }];
+	const von = (seite: unknown, feld: 'stumm' | 'schaltungen') => (seite as Record<string, { von: string }[]>)[feld].map((s) => s.von).sort();
+
+	it('steht auf jeder Seite mit dem Namen da. Ein Programm bleibt, wie es sich nennt, und wo zwei denselben Benutzernamen haben, rät niemand', async () => {
+		await db.insert(benutzer).values([
+			{ benutzername: 'anna', anzeigename: 'Anna Muster', oidcSub: 'a' },
+			{ benutzername: 'ben', anzeigename: 'Ben Muster', oidcSub: 'b', entferntAm: in_h(-1) },
+			{ benutzername: 'ida', anzeigename: 'Ida Muster', oidcSub: 'c' },
+			{ benutzername: 'ida', anzeigename: 'Ida Beispiel', passwortHash: 'x' }
+		]);
+		const id = await feuern('LastHoch', { alertgroup: 'server' });
+		await db.insert(stummschaltung).values(['anna', 'ben', 'ida', 'Home Assistant'].map((wer, i) => ({ abgleicher, beginn: in_h(-1), ende: in_h(EIN_JAHR + i), von: wer, kommentar: `${i}` })));
+		const g = await gegenstelle(() => ({ json: rules_antwort('vmalert', {}) }));
+		await verbinden('regeln', g.url);
+
+		const erwartet = ['Anna Muster', 'Ben Muster', 'Home Assistant', 'ida'];
+		expect(von(await stumm_laden(ereignis()), 'schaltungen')).toEqual(erwartet);
+		expect(von(await alarm_laden(ereignis({ id: String(id) })), 'stumm')).toEqual(erwartet);
+		expect(von(await regel_laden(ereignis({ gruppe: 'server', name: 'LastHoch' })), 'stumm')).toEqual(erwartet);
+		await g.zu();
 	});
 });
 

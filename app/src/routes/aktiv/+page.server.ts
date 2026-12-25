@@ -106,7 +106,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const id = Number(form.get('id'));
 		const a = Number.isInteger(id) && id > 0 ? await einzeln(id) : null;
-		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht (mehr).' });
+		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht mehr.' });
 		const ende = bis(String(form.get('dauer') ?? '1h'));
 		if (!ende) return fail(400, { fehler: 'Unbekannte Dauer.' });
 		try {

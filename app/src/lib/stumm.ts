@@ -2,11 +2,11 @@
 import { naechste_stunde } from './zeit';
 
 export const DAUERN = [
-	{ wert: '1h', text: '1 Stunde' },
-	{ wert: '4h', text: '4 Stunden' },
-	{ wert: 'morgen', text: 'Bis morgen, 8 Uhr' },
-	{ wert: '1d', text: '1 Tag' },
-	{ wert: '7d', text: '1 Woche' }
+	{ wert: '1h', text: '1\u00a0Stunde' },
+	{ wert: '4h', text: '4\u00a0Stunden' },
+	{ wert: 'morgen', text: 'Bis morgen, 8\u00a0Uhr' },
+	{ wert: '1d', text: '1\u00a0Tag' },
+	{ wert: '7d', text: '1\u00a0Woche' }
 ] as const;
 
 /**
@@ -16,10 +16,10 @@ export const DAUERN = [
  */
 export const WARTUNG_KOMMENTAR = 'Vink: Wartung';
 export const WARTUNG_DAUERN = [
-	{ wert: '30m', text: '30 Minuten', ms: 30 * 60_000 },
-	{ wert: '1h', text: '1 Stunde', ms: 3600_000 },
-	{ wert: '2h', text: '2 Stunden', ms: 2 * 3600_000 },
-	{ wert: '4h', text: '4 Stunden', ms: 4 * 3600_000 }
+	{ wert: '30m', text: '30\u00a0Minuten', ms: 30 * 60_000 },
+	{ wert: '1h', text: '1\u00a0Stunde', ms: 3600_000 },
+	{ wert: '2h', text: '2\u00a0Stunden', ms: 2 * 3600_000 },
+	{ wert: '4h', text: '4\u00a0Stunden', ms: 4 * 3600_000 }
 ] as const;
 
 export function bis(wert: string, jetzt = new Date()): Date | null {

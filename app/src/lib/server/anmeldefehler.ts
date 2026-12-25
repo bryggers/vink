@@ -116,7 +116,7 @@ export function fehler_text(grund: FehlerGrund, u: FehlerUmfeld): { titel: strin
 			return {
 				titel: 'Anmeldung gescheitert',
 				text: `${u.name} hat die Anmeldung nicht abgeschlossen.`,
-				hilfe: 'Einzelheiten stehen im Log von Vink.'
+				hilfe: 'Bleibt es dabei, hilft, wer den Server betreut.'
 			};
 	}
 }

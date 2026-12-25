@@ -41,6 +41,9 @@
 	import { nur_gemeintes } from '#lib/gemeint';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 	import { bereich_getippt, bewegung_zu_ende, laeuft, tipp_weiterreichen, uebergang } from '#lib/uebergang';
+	import { verlasse, wieder_da, wo_war } from '#lib/wo_war';
+	import { ort as ort_von } from '#lib/ebenen';
+	import { zeile_halten, zeile_loslassen } from '#lib/zeile';
 	import { merken, verlassen } from '#lib/verlauf.svelte';
 	import { abrufe_begleiten } from '#lib/nachladen';
 	import { antwortet, keine_verbindung } from '#lib/netz';
@@ -102,6 +105,10 @@
 	beforeNavigate((weg) => {
 		if (!blatt_zuerst(weg)) neue_fassung(weg, antwortet);
 	});
+	beforeNavigate((weg) => {
+		zeile_halten(weg);
+		if (weg.from) verlasse(tab_von(weg.from.url), ort_von(weg.from.url) + weg.from.url.search);
+	});
 	/* Einen Augenblick später: Erst dann hört SvelteKit auf Verweise. */
 	onMount(() => void setTimeout(() => window.nachholen?.()));
 	onMount(() => {
@@ -114,6 +121,9 @@
 		return uebergang(nav);
 	});
 	afterNavigate((nav) => {
+		zeile_loslassen(nav);
+		const y = nav.to && wieder_da(ort_von(nav.to.url));
+		if (y) window.scrollTo(0, y);
 		const { from, to } = nav;
 		merken(nav);
 		if (to) seite_da(to.url);
@@ -149,7 +159,15 @@
 	function tab_tippen(e: MouseEvent, ziel: string) {
 		if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
 		bereich_getippt(ziel, aktiver_tab === ziel);
-		if (aktiver_tab !== ziel) return;
+		if (aktiver_tab !== ziel) {
+			// Dorthin, wo man in diesem Bereich zuletzt war.
+			const s = wo_war(ziel);
+			if (!s) return;
+			e.preventDefault();
+			// Vielleicht gibt es sie inzwischen nicht mehr, dann an den Anfang des Bereichs.
+			void goto(s.href).then(() => (page.error ? goto(ziel, { replace: true }) : window.scrollTo(0, s.y)));
+			return;
+		}
 		e.preventDefault();
 		if (page.url.pathname !== ziel) {
 			void goto(ziel);
@@ -703,7 +721,7 @@
 			justify-content: center;
 			gap: 3px;
 			min-height: 58px;
-			border-radius: 12px;
+			border-radius: var(--radius);
 			color: var(--text-zweit);
 		}
 
@@ -846,7 +864,7 @@
 			gap: var(--raum-3);
 			min-height: var(--treffflaeche);
 			padding: var(--raum-2) var(--raum-3);
-			border-radius: 10px;
+			border-radius: var(--radius-rund);
 			color: var(--text);
 		}
 

@@ -19,6 +19,7 @@
 	import { navigating } from '$app/state';
 	import { verlauf } from '#lib/verlauf.svelte';
 	import { zurueck_per_knopf } from '#lib/uebergang';
+	import { zurueck_zur_liste } from '#lib/wo_war';
 
 	let {
 		titel,
@@ -39,7 +40,7 @@
 		if (navigating.type === 'popstate') return e.preventDefault();
 		zurueck_per_knopf(zurueck.href);
 		const davor = verlauf.davor?.split('?')[0];
-		if (davor !== zurueck.href.split('?')[0]) return;
+		if (davor !== zurueck.href.split('?')[0]) return zurueck_zur_liste(zurueck.href);
 		e.preventDefault();
 		// Im Verlauf davor liegt auch einmal eine Liste mit offenem Einstellungsblatt.
 		zurueck_per_knopf();
@@ -130,15 +131,15 @@
 				bind:this={klein}
 				aria-hidden="true">{kurztitel}</span
 			>
-			{#if zurueck}
-				<a class="zurueck" href={zurueck.href} onclick={zurueck_tippen} bind:this={links_el}>
-					<Symbol name="winkel-links" groesse="1.3em" />
-					<span class="wohin">{zurueck.text}</span>
-				</a>
-			{:else}
-				<span></span>
-			{/if}
-			<div class="rechts" bind:this={rechts_el}>{#if rechts}{@render rechts()}{/if}</div>
+			<div class="ecke">
+				{#if zurueck}
+					<a class="zurueck" href={zurueck.href} onclick={zurueck_tippen} bind:this={links_el}>
+						<Symbol name="winkel-links" groesse="1.3em" />
+						<span class="wohin">{zurueck.text}</span>
+					</a>
+				{/if}
+			</div>
+			<div class="ecke"><div class="rechts" bind:this={rechts_el}>{#if rechts}{@render rechts()}{/if}</div></div>
 		</div>
 	{/if}
 	{#if titel}<h1>{titel}</h1>{/if}
@@ -206,6 +207,25 @@
 
 	.leiste > :not(.leisten-grund) {
 		position: relative;
+	}
+
+	/* Links „‹ …“, rechts die Knöpfe. Beide Ecken sind immer gleich groß, so blenden sie beim Seitenwechsel an ihrem Platz über (app.css). Getippt wird nur, was darin steht. */
+	.ecke {
+		flex: 1 1 0;
+		align-self: stretch;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		pointer-events: none;
+	}
+	.ecke > :global(*) {
+		pointer-events: auto;
+	}
+	.ecke > .zurueck {
+		max-width: 100%;
+	}
+	.ecke:last-child {
+		justify-content: flex-end;
 	}
 
 	.leiste .leisten-grund {

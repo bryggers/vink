@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { eingang_lesen, schwerste, text_bauen, zeilen_kuerzen, type AmEingang } from '../src/lib/server/text';
 import { bis } from '../src/lib/stumm';
+import { schlicht } from '../src/lib/umbruch';
 import { dauer, naechste_stunde } from '../src/lib/zeit';
 
 function eingang(teil: Partial<AmEingang> & { alerts: AmEingang['alerts'] }): AmEingang {
@@ -98,11 +99,15 @@ describe('eingang_lesen', () => {
 });
 
 describe('Zeiten', () => {
-	it('dauer', () => {
-		expect(dauer(30_000)).toBe('30 Sek.');
-		expect(dauer(12 * 60_000)).toBe('12 Min.');
-		expect(dauer(133 * 60_000)).toBe('2 Std. 13 Min.');
-		expect(dauer(3 * 86400_000 + 4 * 3600_000)).toBe('3 Tg. 4 Std.');
+	it('dauer: Zahl und Einheit bleiben zusammen, zwischen Stunden und Minuten darf die Zeile umbrechen', () => {
+		expect(dauer(30_000)).toBe('30\u00a0Sek.');
+		expect(dauer(12 * 60_000)).toBe('12\u00a0Min.');
+		expect(dauer(133 * 60_000)).toBe('2\u00a0Std. 13\u00a0Min.');
+		expect(dauer(3 * 86400_000 + 4 * 3600_000)).toBe('3\u00a0Tg. 4\u00a0Std.');
+	});
+
+	it('schlicht: Wer es sucht oder weitergibt, bekommt gewöhnliche Leerzeichen', () => {
+		expect(schlicht(`Aktiv seit ${dauer(133 * 60_000)}`)).toBe('Aktiv seit 2 Std. 13 Min.');
 	});
 
 	it('bis morgen 8 Uhr, im Winter wie im Sommer', () => {

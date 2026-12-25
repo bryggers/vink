@@ -15,7 +15,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 	if (!url.searchParams.get('schwelle') || !Number.isFinite(schwelle)) return json({ fehler: 'Keine Zahl.' }, { status: 400 });
 	const { name, nr } = regel_aus_pfad(params.name);
 	const r = (await regelwerk_wenn_da()).regeln.find((x) => x.gruppe === params.gruppe && x.name === name && x.nr === nr);
-	if (!r) return json({ fehler: 'Diese Regel gibt es nicht (mehr).' }, { status: 404 });
+	if (!r) return json({ fehler: 'Diese Regel gibt es nicht mehr.' }, { status: 404 });
 	try {
 		return json(await probieren(r, schwelle), { headers: { 'cache-control': 'private, max-age=60' } });
 	} catch (f) {

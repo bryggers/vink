@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { onMount, untrack, type Snippet } from 'svelte';
+	import { onMount, tick, untrack, type Snippet } from 'svelte';
 	import { blattzug } from '#lib/blattzug';
 	import { Auftritt, BLATT, schliessbar } from '#lib/dialog';
 	import { eingabe } from '#lib/eingabe';
+	import { feldnamen } from '#lib/vorlesen';
 	import Aktionsblatt from './Aktionsblatt.svelte';
 
 	/**
@@ -29,6 +30,8 @@
 		klein = false,
 		fragt = false,
 		fragt_selbst = false,
+		ruht = false,
+		tippen = false,
 		links,
 		rechts,
 		children,
@@ -49,6 +52,14 @@
 		fragt?: boolean;
 		/** Der Inhalt fragt gerade selbst nach, `onschliessen` ließe das Blatt also offen. Gezogen gibt es dann nur zäh nach, statt erst hinaus- und wieder hereinzufahren. */
 		fragt_selbst?: boolean;
+		/**
+		 * Es gibt noch nichts zu sichern, der Knopf rechts ist grau: `unveraendert`, bis sich am Blatt etwas
+		 * ändert, sonst, solange das hier wahr ist, etwa ohne Namen. Tippen lässt er sich trotzdem. Dann sagt
+		 * das Blatt, was fehlt, und eine Änderung, die hier niemand bemerkt hat, geht nicht verloren.
+		 */
+		ruht?: boolean | 'unveraendert';
+		/** Ein Blatt mit einem Zweck: Das erste Feld hat gleich den Fokus, am iPhone kommt die Tastatur mit. Was darin steht, ist markiert. */
+		tippen?: boolean;
 		/** Bekommt `weg` gereicht: Mit `fragt` gehört das an „Abbrechen“, sonst ginge es dort ohne Nachfrage zu. */
 		links?: Snippet<[() => void]>;
 		rechts?: Snippet;
@@ -84,11 +95,17 @@
 		// Neu geöffnet, oder schon auf dem Weg hinaus: Der Inhalt beginnt oben.
 		const neu = !dialog!.open || auftritt().geht;
 		blatt!.style.height = '';
-		auftritt().herein();
+		auftritt().herein(tippen ? erstes_feld : undefined);
 		if (!neu) return;
-		beruehrt = frage = false;
+		beruehrt = frage = geaendert = false;
 		seit = performance.now();
 		inhalt?.scrollTo(0, 0);
+	}
+
+	function erstes_feld() {
+		const feld = [...(inhalt?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(MIT_TASTATUR) ?? [])].find((f) => !f.readOnly && !f.disabled && f.getClientRects().length);
+		feld?.focus({ preventScroll: true });
+		if (feld?.value) feld.select();
 	}
 
 	async function hinaus() {
@@ -101,21 +118,34 @@
 
 	/* --- Schließen --------------------------------------------------------- */
 
-	/** Abdruck aller Eingaben, bevor jemand die erste berührt hat. Was erst nachgeladen wird, gilt so nie als Änderung. */
+	/** Abdruck aller Eingaben, bevor jemand die erste berührt hat, mit `tippen` vor dem ersten Buchstaben. Was erst nachgeladen oder vorbelegt wird, gilt so nie als Änderung. */
 	let anfang = '';
 	let beruehrt = false;
-	const abdruck = () =>
-		JSON.stringify(
-			[...(inhalt?.querySelectorAll<HTMLInputElement>('input:not([aria-hidden]), textarea, select, [aria-pressed], [aria-checked]') ?? [])].map((e) =>
-				/^(checkbox|radio)$/.test(e.type) ? e.checked : [e.value, e.getAttribute('aria-pressed'), e.getAttribute('aria-checked')]
-			)
-		);
+	/** Was sofort gilt, etwa ein Schalter, steht in `data-sofort` und zählt nicht: Da ist nichts mehr zu sichern. */
+	const eingaben = () =>
+		[...(inhalt?.querySelectorAll<HTMLInputElement>('input:not([aria-hidden]), textarea, select, [aria-pressed], [aria-checked]') ?? [])].filter((e) => !e.closest('[data-sofort]'));
+	const abdruck = () => JSON.stringify(eingaben().map((e) => (/^(checkbox|radio)$/.test(e.type) ? e.checked : [e.value, e.getAttribute('aria-pressed'), e.getAttribute('aria-checked')])));
+	let wie_viele = 0;
 	const vor_der_eingabe = () => {
-		if (rechts && !beruehrt) anfang = abdruck();
+		if (!rechts || beruehrt) return;
+		anfang = abdruck();
+		wie_viele = eingaben().length;
 	};
-	const beruehren = () => (beruehrt = true);
 	/** Ohne Knopf rechts gilt alles sofort, da ist nichts zu sichern. */
 	const ungesichert = () => !!rechts && beruehrt && abdruck() !== anfang;
+	/** Dasselbe für den Knopf rechts, nach jeder Eingabe neu. */
+	let geaendert = $state(false);
+	const nachsehen = () => (geaendert = ungesichert());
+	function beruehren() {
+		beruehrt = true;
+		// Erst muss dastehen, was die Eingabe sonst noch auslöst.
+		void tick().then(nachsehen);
+	}
+	/** Auch ein Knopf im Inhalt ändert etwas: Er wählt einen Monat oder nimmt eine Zeile weg. Kommen nur Felder dazu, ist noch nichts eingetragen. */
+	function geklickt(e: MouseEvent) {
+		const waehlt = (e.target as Element).closest('[aria-pressed], [aria-checked]')?.closest('[data-sofort]') === null;
+		void tick().then(() => (waehlt || eingaben().length < wie_viele) && beruehren());
+	}
 
 	let frage = $state(false);
 	/**
@@ -306,7 +336,7 @@
 			<span class="griff" aria-hidden="true"></span>
 			<div class="links">{#if links}{@render links(weg)}{/if}</div>
 			<h2>{titel}</h2>
-			<div class="rechts">{#if rechts}{@render rechts()}{/if}</div>
+			<div class="rechts" class:ruht={ruht === 'unveraendert' ? !geaendert : ruht}>{#if rechts}{@render rechts()}{/if}</div>
 		</header>
 		<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
 		<div
@@ -314,10 +344,12 @@
 			bind:this={inhalt}
 			onpointerdowncapture={vor_der_eingabe}
 			onfocusincapture={vor_der_eingabe}
+			onbeforeinputcapture={vor_der_eingabe}
 			use:eingabe
+			use:feldnamen
 			oninput={beruehren}
 			onchange={beruehren}
-			onclick={(e) => (e.target as Element).closest('[aria-pressed], [aria-checked]') && beruehren()}
+			onclick={geklickt}
 			ontouchmove={rollt_selbst}
 			onwheel={rollt_selbst}
 			onsubmit={() => {
@@ -390,7 +422,7 @@
 		height: calc(var(--sicht-hoehe, 100dvh) - max(10px, env(safe-area-inset-top)));
 		display: flex;
 		flex-direction: column;
-		border-radius: var(--radius) var(--radius) 0 0;
+		border-radius: var(--radius-gross) var(--radius-gross) 0 0;
 		overflow: hidden;
 		container: formblatt / inline-size;
 	}
@@ -435,7 +467,7 @@
 			bottom: calc(var(--sicht-unten, 0px) + var(--raum-2));
 			height: auto;
 			max-height: calc(var(--sicht-hoehe, 100dvh) - max(10px, env(safe-area-inset-top)) - var(--raum-2));
-			border-radius: 38px;
+			border-radius: var(--radius-gross);
 		}
 
 		dialog.klein header {
@@ -454,11 +486,11 @@
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
-		gap: var(--raum-2);
+		gap: var(--raum-1);
 		min-height: 56px;
-		padding: var(--raum-2) var(--raum-2) var(--raum-1);
-		padding-left: max(var(--raum-2), env(safe-area-inset-left));
-		padding-right: max(var(--raum-2), env(safe-area-inset-right));
+		padding: var(--raum-3) var(--raum-3) var(--raum-1);
+		padding-left: max(var(--raum-3), env(safe-area-inset-left));
+		padding-right: max(var(--raum-3), env(safe-area-inset-right));
 		touch-action: pinch-zoom;
 		user-select: none;
 		-webkit-user-select: none;
@@ -605,13 +637,15 @@
 		font-weight: 600;
 	}
 
-	.blatt :global(.kopfknopf:disabled) {
+	/* `aria-disabled`, solange es sichert: Mit `disabled` verlöre der Knopf den Fokus, und VoiceOver begänne von vorn. */
+	.blatt :global(.kopfknopf:is(:disabled, [aria-disabled='true'])),
+	.blatt .rechts.ruht :global(.kopfknopf[type='submit']) {
 		background: var(--ruhend);
 		color: var(--ruhend-inhalt);
 		cursor: default;
 	}
 
-	.blatt :global(.kopfknopf:active:not(:disabled)) {
+	.blatt :global(.kopfknopf:active:not(:disabled, [aria-disabled='true'])) {
 		opacity: 0.6;
 	}
 
@@ -626,8 +660,7 @@
 	 */
 	.blatt :global(.blatt-karte) {
 		background: var(--flaeche);
-		border-radius: var(--radius-gross);
-		border: 0.5px solid var(--linie);
+		border-radius: var(--radius);
 		overflow: hidden;
 	}
 
@@ -641,7 +674,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--raum-4);
-		min-height: var(--treffflaeche);
+		min-height: var(--zeile);
 		padding: var(--raum-2) var(--raum-4);
 		font-size: var(--koerper);
 		color: var(--text);
@@ -690,7 +723,7 @@
 	/* Für sich allein. Zusammen mit `.blatt-zeile` bleibt sie eine Zeile mit Wert rechts. */
 	.blatt :global(.blatt-knopfzeile:where(:not(.blatt-zeile))) {
 		display: block;
-		min-height: var(--treffflaeche);
+		min-height: var(--zeile);
 		padding: var(--raum-2) var(--raum-4);
 		color: var(--akzent);
 	}
@@ -699,20 +732,32 @@
 		background: var(--flaeche-gedrueckt);
 	}
 
-	/* Nach der Knopfzeile, sonst löscht deren `border: none` die Trennlinie darüber. */
-	.blatt :global(.blatt-karte > * + *) {
+	/* Trennlinie wie in den Listen der Seiten: links unter dem Text, rechts 16 px vor
+	   dem Rand. Unter der gedrückten Zeile verschwindet sie. */
+	.blatt :global(.blatt-karte > *) {
+		position: relative;
+	}
+
+	.blatt :global(.blatt-karte:not(.raster) > * + *::before) {
+		content: '';
+		position: absolute;
+		top: 0;
+		right: var(--raum-4);
+		left: var(--trenner-links, var(--raum-4));
 		border-top: 0.5px solid var(--linie);
+	}
+
+	.blatt :global(.blatt-karte:not(.raster) > :is(a, button):active) {
+		background: var(--flaeche-gedrueckt);
+	}
+
+	.blatt :global(.blatt-karte > :is(a, button):active::before),
+	.blatt :global(.blatt-karte > :is(a, button):active + *::before) {
+		border-color: transparent;
 	}
 
 	.blatt :global(.blatt-rot) {
 		color: var(--signal-leer);
-	}
-
-	/* Zwischenüberschrift über einer Karte. */
-	.blatt :global(.blatt-kopf) {
-		margin: var(--raum-5) var(--raum-4) var(--raum-2);
-		font-size: var(--koerper);
-		font-weight: 600;
 	}
 
 	.blatt :global(.blatt-fussnote) {

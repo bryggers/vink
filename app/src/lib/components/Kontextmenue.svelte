@@ -275,7 +275,7 @@
 		   Transparenz wird es deckend (app.css, `.glas`). */
 		--glas-grund: var(--glas-dick);
 		--glas-unschaerfe: 28px;
-		border-radius: 22px;
+		border-radius: var(--radius);
 		outline: none;
 	}
 
@@ -304,11 +304,8 @@
 	}
 
 	.segmente {
-		display: flex;
-		gap: 2px;
-		padding: 2px;
-		border-radius: 9px;
-		background: var(--flaeche-gedrueckt);
+		margin: 0;
+		background: var(--linse);
 	}
 
 	.segmente button {
@@ -316,16 +313,19 @@
 		justify-content: center;
 		min-height: 36px;
 		padding: 0 var(--raum-2);
-		border: none;
-		border-radius: 7px;
+		border-radius: inherit;
 		font-size: var(--fussnote);
+		font-weight: 500;
 		color: var(--text);
 	}
 
 	.segmente button.an {
-		background: var(--flaeche-hoch);
-		box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 		font-weight: 600;
+	}
+
+	.segmente button:active,
+	.segmente button:focus-visible {
+		background: none;
 	}
 
 	.titel {
@@ -337,6 +337,7 @@
 	}
 
 	button {
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: var(--raum-2);
@@ -345,16 +346,25 @@
 		padding: 0 var(--raum-4) 0 var(--raum-2);
 		background: none;
 		border: none;
-		border-top: 0.5px solid color-mix(in srgb, var(--linie) 70%, transparent);
 		color: var(--text);
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
 	}
 
-	.titel + button,
-	button:first-child {
-		border-top: none;
+	/* Linien 16 px vor beiden Rändern, wie in den Listen. */
+	button[role='menuitem']:not(:first-child, .titel + button)::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		right: var(--raum-4);
+		left: var(--raum-4);
+		border-top: 0.5px solid color-mix(in srgb, var(--linie) 70%, transparent);
+	}
+
+	button:active::before,
+	button:active + button::before {
+		border-color: transparent;
 	}
 
 	button:active,

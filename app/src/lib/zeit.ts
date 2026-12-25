@@ -5,6 +5,7 @@
  * jedem Gerät dieselbe Nacht meinen.
  */
 import { TZ } from '$app/env/public';
+import { schlicht } from './umbruch';
 
 const ZONE = TZ || 'Europe/Berlin';
 
@@ -64,22 +65,22 @@ export function zeitpunkt(d: Date | string, jetzt = new Date()): string {
 	return t === 'Heute' ? uhrzeit(d) : `${t}, ${uhrzeit(d)}`;
 }
 
-/** Dauer in Worten, grob: „45 Sek.“, „12 Min.“, „2 Std. 13 Min.“, „3 Tg. 4 Std.“ */
+/** Dauer in Worten, grob: „45 Sek.“, „12 Min.“, „2 Std. 13 Min.“, „3 Tg. 4 Std.“ Mit geschützten Leerzeichen (lib/umbruch.ts), also für den Schirm. */
 export function dauer(ms: number): string {
 	const s = Math.max(0, Math.round(ms / 1000));
-	if (s < 60) return `${s} Sek.`;
+	if (s < 60) return `${s}\u00a0Sek.`;
 	const m = Math.floor(s / 60);
-	if (m < 60) return `${m} Min.`;
+	if (m < 60) return `${m}\u00a0Min.`;
 	const h = Math.floor(m / 60);
-	if (h < 24) return m % 60 ? `${h} Std. ${m % 60} Min.` : `${h} Std.`;
+	if (h < 24) return m % 60 ? `${h}\u00a0Std. ${m % 60}\u00a0Min.` : `${h}\u00a0Std.`;
 	const t = Math.floor(h / 24);
-	return h % 24 ? `${t} Tg. ${h % 24} Std.` : `${t} Tg.`;
+	return h % 24 ? `${t}\u00a0Tg. ${h % 24}\u00a0Std.` : `${t}\u00a0Tg.`;
 }
 
 /** Dauer ausgeschrieben für Vorlesen: „2 Stunden 13 Minuten“. */
 export function dauer_vorlesen(ms: number): string {
 	// Einzahl für „1“: „1 Stunde 5 Minuten“, nicht „1 Stunden“.
-	return dauer(ms)
+	return schlicht(dauer(ms))
 		.replace(/\b1 Sek\./, '1 Sekunde')
 		.replace(/\b1 Min\./, '1 Minute')
 		.replace(/\b1 Std\./, '1 Stunde')

@@ -79,7 +79,7 @@ export function eingabe_einheit(art: Wertart, schwelle: number, einheit = ''): {
 			if (a >= 86400 * 2) return { faktor: 86400, text: 'Tage' };
 			if (a >= 3600) return { faktor: 3600, text: 'Std.' };
 			if (a >= 60) return { faktor: 60, text: 'Min.' };
-			return { faktor: 1, text: 's' };
+			return { faktor: 1, text: 'Sek.' };
 		case 'anteil':
 			return { faktor: 0.01, text: '%' };
 		case 'prozent':
