@@ -11,11 +11,14 @@
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import Blatt from '#lib/components/Blatt.svelte';
+	import Kurz from '#lib/components/Kurz.svelte';
 	import PlejeKarte from '#lib/components/PlejeKarte.svelte';
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import Verlaufskurve from '#lib/components/Verlaufskurve.svelte';
 	import { aktion } from '#lib/aktion';
+	import { ansagen } from '#lib/ansage';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { alarm_ansagen } from '#lib/lage_ansage.svelte';
 	import { erneut, gewissheit } from '#lib/live.svelte';
 	import { nachgereicht } from '#lib/nachgereicht.svelte';
 	import { nur_fuer } from '#lib/nur_fuer.svelte';
@@ -28,13 +31,22 @@
 	import { kommentar_lesen } from '#lib/wartung';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import { fest, schlicht } from '#lib/umbruch';
-	import { dauer, tag_ausgeschrieben, uhrzeit, zeitpunkt } from '#lib/zeit';
+	import { EIN_SATZ } from '#lib/vorlesen';
+	import { ausgeschrieben, dauer, tag_ausgeschrieben, uhrzeit, zeitpunkt } from '#lib/zeit';
 
 	let { data } = $props();
 	const a = $derived(data.alarm);
 	const feuert = $derived(a.zustand === 'feuert');
 	/** Auch „Behoben“ entwarnt. Bekommt Vink nichts mehr heraus, etwa ohne Netz, steht das statt dessen da. Einen Alarm, der feuert, zeigt die Seite immer. */
 	const unbelegt = $derived(!feuert && gewissheit(data.frische) === 'unbekannt');
+	alarm_ansagen(() => ({
+		id: a.id,
+		titel: ueberschrift(a),
+		feuert,
+		gewiss: gewissheit(data.frische),
+		frische: data.frische,
+		kritisch: a.schwere === 'critical' && !a.unterdrueckt
+	}));
 	const kurve = nachgereicht(() => data.alarm.id, () => data.kurve);
 	const pleje = nachgereicht(() => data.alarm.id, () => data.pleje);
 	/** Kommt sie nach, gilt bis dahin, was Pleje zuletzt sagte. */
@@ -64,7 +76,9 @@
 		return s.alle ? `Alle ${a.name}` : 'Nur diesen';
 	}
 
-	const blatt = nur_fuer(() => a.id);
+	/** Geht dieselbe Zeile wieder auf, ist es ein anderes Mal: Das Blatt von vorhin meinte das davor. */
+	const dieses = $derived(`${a.id}/${a.mal}`);
+	const blatt = nur_fuer(() => dieses);
 	let umfang = $state<'dieser' | 'alle'>('dieser');
 	/** An welchen Alarmen gerade etwas unterwegs ist. Eine Mitteilung kann dazwischen zu einem anderen führen, dort geht alles weiter. */
 	let unterwegs = $state.raw<number[]>([]);
@@ -82,7 +96,7 @@
 	const uhr = laufende_zeit(() => data.jetzt);
 	const jetzt = $derived(uhr.ms);
 	const laenge = $derived((a.ende ? new Date(a.ende).getTime() : jetzt) - new Date(a.beginn).getTime());
-	const beenden = nur_fuer(() => a.id);
+	const beenden = nur_fuer(() => dieses);
 	let beenden_form: HTMLFormElement | undefined = $state();
 	// Endet der Alarm, während ein Blatt offen ist, gibt es nichts mehr stummzuschalten oder zu beenden.
 	$effect(() => {
@@ -98,6 +112,12 @@
 		stummschalten: (titel: string) => `${titel} ist stumm`,
 		beenden: (titel: string) => `${titel} ist behoben`
 	};
+	/** Auf dieser Seite sieht man es an der Zeile, deshalb ist es nur zu hören. Dass er behoben ist, sagt `alarm_ansagen`. */
+	const HIER_GETAN = {
+		// Vielleicht hat ihn noch jemand stummgeschaltet.
+		aufheben: (titel: string) => (a.unterdrueckt ? `Stummschaltung für ${titel} aufgehoben.` : `${titel} meldet sich wieder.`),
+		stummschalten: (titel: string, { bis }: { bis?: string }) => ausgeschrieben(`${titel} ist stumm${bis ? ` bis ${zeitpunkt(bis, new Date())}` : ''}.`)
+	};
 	/**
 	 * Schickt ein Formular ab, auch wenn es gerade schon zurück zur Liste geht:
 	 * Der Alarm steht dann noch da, die Adresse ist aber schon ihre, und ein
@@ -108,20 +128,21 @@
 	const absenden = (was: keyof typeof GETAN) => async (e: SubmitEvent) => {
 		e.preventDefault();
 		if (sendet || (was === 'stummschalten' && !blatt.offen)) return;
-		const { id } = a;
+		const [{ id }, fuer] = [a, dieses];
 		unterwegs = [...unterwegs, id];
 		fehler = null;
 		const titel = `„${ueberschrift(a)}“`;
 		const hier = () => page.url.pathname === `/alarm/${id}` && !navigating.to;
 		const f = e.target as HTMLFormElement;
-		const r = await aktion(f.action, Object.fromEntries(new FormData(f, e.submitter)) as Record<string, string>);
+		const r = await aktion<{ bis?: string }>(f.action, Object.fromEntries(new FormData(f, e.submitter)) as Record<string, string>);
 		if (r.ok) {
 			await nachladen();
 			if (!hier()) hinweis_zeigen({ text: GETAN[was](titel) });
+			else if (was !== 'beenden') ansagen(HIER_GETAN[was](titel, r.daten));
 		} else if (hier()) fehler = { alarm: id, text: r.fehler };
 		else hinweis_zeigen({ text: `${titel}: ${r.fehler}` });
 		unterwegs = unterwegs.filter((x) => x !== id);
-		blatt.fertig(id);
+		blatt.fertig(fuer);
 	};
 
 	async function kopieren(wert: string) {
@@ -167,7 +188,7 @@
 		</button>
 	{/snippet}
 	<header class="kopf">
-		{#if unbelegt}<span class="ungewiss"><Symbol name="ohne-netz" groesse="2.6em" /></span>{:else}<SchwereSymbol schwere={feuert ? a.schwere : 'behoben'} groesse="2.6em" />{/if}
+		{#if unbelegt}<span class="ungewiss"><Symbol name="ohne-netz" groesse="2.6em" /></span>{:else}<SchwereSymbol schwere={feuert ? a.schwere : 'behoben'} groesse="2.6em" ohne_wort />{/if}
 		<div>
 			<p class="art">
 				{feuert ? SCHWERE[schwere(a.schwere)].wort : unbelegt ? 'Stand unbekannt' : 'Behoben'}{#if a.unterdrueckt}{' · stumm'}{/if}
@@ -178,12 +199,12 @@
 
 	<p class="beschreibung">{fest(zeile(a))}</p>
 	{#if unbelegt}
-		<p class="beschreibung" role="status">Zuletzt war er behoben. <button class="nochmal" type="button" onclick={erneut}>Erneut versuchen</button></p>
+		<p class="beschreibung">Zuletzt war er behoben. <button class="nochmal" type="button" onclick={erneut}>Erneut versuchen</button></p>
 	{/if}
 
 	{#if fehler?.alarm === a.id}
 		<div class="band kritisch" role="alert">
-			<SchwereSymbol schwere="critical" groesse="1.3em" />
+			<SchwereSymbol schwere="critical" groesse="1.3em" ohne_wort />
 			<p>{fehler.text}</p>
 		</div>
 	{/if}
@@ -211,7 +232,7 @@
 		{#if karte}
 			<!-- Kommt sie überraschend spät, schiebt sie sich sanft dazwischen. War der Platz schon frei, setzt sie sich hinein. -->
 			<div in:slide={{ ...klappen, duration: data.pleje_kommt ? 0 : klappen.duration }} out:slide={klappen}>
-				<PlejeKarte {karte} alarm_id={a.id} />
+				<PlejeKarte {karte} alarm={a} />
 			</div>
 		{:else if pleje.unterwegs && data.pleje_kommt}
 			<!-- So hoch wie eine gewöhnliche Aufgabe in PlejeKarte.svelte: vier Angaben, der Knopf, der Fußtext. -->
@@ -234,7 +255,8 @@
 					ende={a.ende}
 					farbe={feuert ? SCHWERE[schwere(a.schwere)].farbe : 'var(--schwere-behoben)'}
 				/>
-				<p class="fuss">
+				<!-- Erklärt nur das Bild. -->
+				<p class="fuss" aria-hidden="true">
 					Der Messwert der Regel{#if data.mit_schwelle}, gestrichelt ihre Schwelle{/if}. Getönt:
 					{feuert ? 'seit wann der Alarm aktiv ist' : 'solange der Alarm aktiv war'}.
 				</p>
@@ -245,27 +267,27 @@
 	<section class="gruppe">
 		<ul class="liste">
 			<li>
-				<div class="zeile">
+				<div class="zeile" {...EIN_SATZ}>
 					<span class="haupt">{feuert ? 'Aktiv seit' : 'Dauerte'}</span>
-					<span class="wert">{dauer(laenge)}</span>
+					<span class="wert"><Kurz text={dauer(laenge)} /></span>
 				</div>
 			</li>
 			<li>
-				<div class="zeile">
+				<div class="zeile" {...EIN_SATZ}>
 					<span class="haupt">Beginn</span>
-					<span class="wert">{zeitpunkt(a.beginn, new Date(jetzt))}</span>
+					<span class="wert"><Kurz text={zeitpunkt(a.beginn, new Date(jetzt))} /></span>
 				</div>
 			</li>
 			{#if a.ende}
 				<li>
-					<div class="zeile">
+					<div class="zeile" {...EIN_SATZ}>
 						<span class="haupt">Behoben</span>
-						<span class="wert">{zeitpunkt(a.ende, new Date(jetzt))}</span>
+						<span class="wert"><Kurz text={zeitpunkt(a.ende, new Date(jetzt))} /></span>
 					</div>
 				</li>
 			{/if}
 			<li>
-				<div class="zeile">
+				<div class="zeile" {...EIN_SATZ}>
 					<span class="haupt">In 30&nbsp;Tagen</span>
 					<span class="wert">{data.haeufigkeit}-mal aktiv</span>
 				</div>
@@ -274,7 +296,7 @@
 				<li>
 					<TageStreifen
 						je_tag={data.je_tag}
-						jetzt={data.jetzt}
+						jetzt={uhr.ms}
 						farbe={feuert ? SCHWERE[schwere(a.schwere)].farbe : 'var(--text-zweit)'}
 						beschriftung="{ueberschrift(a)} in 30 Tagen"
 					/>
@@ -295,11 +317,11 @@
 								<input type="hidden" name="id" value={s.id} />
 								<div class="zeile">
 									<span class="symbol-stumm"><Symbol name="stumm" gefuellt groesse="1.4em" /></span>
-									<div class="inhalt">
-										<div class="haupt">Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}</div>
+									<div class="inhalt" {...EIN_SATZ}>
+										<div class="haupt"><Kurz text="Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}" /></div>
 										<div class="neben">{umfasst(s)}&nbsp;· von {s.von}</div>
 									</div>
-									<button class="text-knopf">Aufheben</button>
+									<button class="text-knopf" aria-label="Aufheben: {umfasst(s)}">Aufheben</button>
 								</div>
 							</form>
 						</li>
@@ -327,7 +349,7 @@
 			</ul>
 			<p class="fuss">Sonst endet er, sobald sein Absender Entwarnung schickt.</p>
 		</section>
-		<form method="POST" action="/alarm/{a.id}?/beenden" onsubmit={absenden('beenden')} bind:this={beenden_form} hidden></form>
+		<form method="POST" action="/alarm/{a.id}?/beenden" onsubmit={absenden('beenden')} bind:this={beenden_form} hidden><input type="hidden" name="mal" value={a.mal} /></form>
 	{/if}
 
 	{#if labels.length > 0}
@@ -353,10 +375,17 @@
 			<ul class="liste">
 				{#each weitere as w (w.k)}
 					<li>
-						<div class="zeile">
-							<span class="haupt" class:schluessel={w.name === w.k}>{w.name}</span>
-							<span class="wert">{#if ist_adresse(w.v)}<a href={w.v} target="_blank" rel="noreferrer" onclick={nach_safari}>Öffnen</a>{:else}{w.v}{/if}</span>
-						</div>
+						{#if ist_adresse(w.v)}
+							<div class="zeile">
+								<span class="haupt" class:schluessel={w.name === w.k} aria-hidden="true">{w.name}</span>
+								<span class="wert"><a href={w.v} aria-label="{w.name} öffnen" target="_blank" rel="noreferrer" onclick={nach_safari}><span aria-hidden="true">Öffnen</span></a></span>
+							</div>
+						{:else}
+							<div class="zeile" {...EIN_SATZ}>
+								<span class="haupt" class:schluessel={w.name === w.k}>{w.name}</span>
+								<span class="wert">{w.v}</span>
+							</div>
+						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -373,7 +402,7 @@
 							<div class="inhalt">
 								<div class="haupt">{tag_ausgeschrieben(f.beginn)}</div>
 								<div class="neben">
-									{uhrzeit(f.beginn)}&nbsp;· {f.ende ? dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime()) : 'aktiv'}
+									<Kurz text="{uhrzeit(f.beginn)}&nbsp;· {f.ende ? dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime()) : 'aktiv'}" />
 								</div>
 							</div>
 							<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
@@ -396,8 +425,9 @@
 	</div>
 	<form method="POST" action="/alarm/{a.id}?/stummschalten" class="wahl" onsubmit={absenden('stummschalten')}>
 		<input type="hidden" name="umfang" value={umfang} />
+		<input type="hidden" name="mal" value={a.mal} />
 		{#each DAUERN as d (d.wert)}
-			<button name="dauer" value={d.wert} disabled={sendet}>{d.text}</button>
+			<button name="dauer" value={d.wert} aria-disabled={sendet}>{d.text}</button>
 		{/each}
 	</form>
 </Blatt>

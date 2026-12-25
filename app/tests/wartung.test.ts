@@ -13,7 +13,6 @@ const umfeld = (x: Partial<Umfeld> = {}): Umfeld => ({
 	bereiche: bereiche_bilden(eigene, GRUPPEN.map((g) => g.name)),
 	gruppen_label: true,
 	regeln,
-	kritisch: ['critical'],
 	...x
 });
 
@@ -70,9 +69,9 @@ describe.each([
 	});
 
 	it('kennt andere Schreibweisen von kritisch', () => {
-		const s = abgleicher_fuer({ alle: true, bereiche: [], kritisch: false }, { ...u, kritisch: ['critical', 'page'] });
-		expect(trifft(s, { alertname: 'X', severity: 'page' })).toBe(false);
-		expect(trifft(s, { alertname: 'X', severity: 'critical' })).toBe(false);
+		const s = abgleicher_fuer({ alle: true, bereiche: [], kritisch: false }, u);
+		for (const severity of ['critical', 'page', 'CRITICAL', ' Critical ', 'P1']) expect(trifft(s, { alertname: 'X', severity })).toBe(false);
+		expect(trifft(s, { alertname: 'X', severity: 'warning' })).toBe(true);
 		expect(trifft(s, { alertname: 'X' })).toBe(true);
 	});
 

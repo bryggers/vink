@@ -19,17 +19,21 @@
 	 * „Prüfe Alarme …“ an derselben Stelle, und nichts verrutscht. Was schon
 	 * bekannt ist, bleibt stehen.
 	 */
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Kontextmenue from '#lib/components/Kontextmenue.svelte';
+	import Kurz from '#lib/components/Kurz.svelte';
 	import { langer_druck } from '#lib/druck';
 	import { DAUERN } from '#lib/stumm';
 	import Wischzeile from '#lib/components/Wischzeile.svelte';
 	import { aktion } from '#lib/aktion';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { ALLES_RUHIG, ruhe_ansagen, zweifel_ansagen } from '#lib/lage_ansage.svelte';
 	import { gewissheit, von_vorhin } from '#lib/live.svelte';
 	import { nachladen, nachsehen } from '#lib/nachladen';
+	import { neues_ansagen } from '#lib/neues.svelte';
 	import { alle, laufende_zeit } from '#lib/uhr.svelte';
 	import { fest } from '#lib/umbruch';
 	import Kringel from '#lib/components/Kringel.svelte';
@@ -40,7 +44,8 @@
 	import Ungewiss from '#lib/components/Ungewiss.svelte';
 	import { zeile_aktiv } from '#lib/aktiv';
 	import { ueberschrift, zeile } from '#lib/alarm';
-	import { dauer, dauer_vorlesen, gruss, tage_seit, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
+	import { EIN_SATZ } from '#lib/vorlesen';
+	import { dauer, gruss, tage_seit, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
 	import { SCHWERE, schwere } from '#lib/schwere';
 
 	let { data } = $props();
@@ -73,10 +78,14 @@
 	const laut = $derived(gruppen.filter((g) => !g.stumm));
 	/** Antwortet Alertmanager nicht, kennt auch der Server nur den Stand von vorhin. Das Band oben sagt es, und „Alles ruhig“ weiß dann niemand. */
 	const am_schweigt = $derived(data.abgleich?.ok === false);
+	/** Eben neu gestartet, kennt er vielleicht noch nicht alles: Die Quellen melden ihm ihre Alarme erst nach und nach wieder. */
+	const am_neu = $derived(data.abgleich?.anlauf === true);
+	/** Dann hilft auch keine neue Frage: Er weiß es selbst nicht. Warum, sagt das Band oben. */
+	const am_ratlos = $derived((am_schweigt || am_neu) && laut.length === 0);
 	/** Gleich nach einem Neustart hat Vink ihn noch gar nicht gefragt. */
 	const am_noch_offen = $derived(data.alertmanager && !data.abgleich);
 	const gewiss = $derived.by(() => {
-		if (am_schweigt && laut.length === 0) return 'unbekannt';
+		if (am_ratlos) return 'unbekannt';
 		const g = gewissheit(data.frische);
 		return g === 'sicher' && am_noch_offen ? 'prueft' : g;
 	});
@@ -89,6 +98,17 @@
 	 * während Vink noch nachfragt.
 	 */
 	const satz_offen = $derived(laut.length === 0 ? gewiss !== 'sicher' : gewiss === 'unbekannt' || von_vorhin(data.frische));
+
+	/* Was sich oben ändert, während man liest, ist auch zu hören. Zuerst das Band, es sagt, warum. */
+	neues_ansagen(() => (am_schweigt ? 'Alertmanager antwortet nicht.' : am_neu && 'Alertmanager ist erst seit Kurzem da.'));
+	const ruhig_da = $derived(data.eingerichtet && !satz && gewiss === 'sicher');
+	zweifel_ansagen({
+		gewiss: () => (satz && !satz_offen) || !data.eingerichtet ? 'sicher' : gewiss === 'sicher' && satz ? 'prueft' : gewiss,
+		frische: () => data.frische,
+		was: 'Alarme',
+		satz: () => (satz ? satz.map((t) => t.text).join('') : ruhig_da ? ALLES_RUHIG : '')
+	});
+	ruhe_ansagen({ frische: () => data.frische, alarme: () => data.alarme, ruhig: () => ruhig_da });
 
 	/** „Ruhig seit“: seit der letzten Entwarnung, sonst seit Beginn der Aufzeichnung. */
 	const ruhig_seit = $derived(data.ruhe.ruhig_seit ?? data.ruhe.aufzeichnung_seit);
@@ -114,8 +134,13 @@
 	let aufgeklappt = $state(new Set<string>());
 	const sichtbar = (g: Gruppe) =>
 		g.alarme.length > ZEIGEN + 1 && !aufgeklappt.has(`${g.stumm}|${g.name}`) ? g.alarme.slice(0, ZEIGEN) : g.alarme;
-	function aufklappen(g: Gruppe) {
+	async function aufklappen(e: MouseEvent, g: Gruppe) {
+		const knopf = e.currentTarget as HTMLElement;
+		const liste = document.activeElement === knopf && knopf.closest('ul');
 		aufgeklappt = new Set([...aufgeklappt, `${g.stumm}|${g.name}`]);
+		await tick();
+		// Mit dem Knopf ginge der Fokus. VoiceOver liest dort weiter, wo die neuen beginnen.
+		if (liste) liste.querySelectorAll<HTMLElement>('a.zeile')[ZEIGEN]?.focus({ preventScroll: true });
 	}
 
 	/* Neu seit dem letzten Stand: kurz hervorheben. Der erste Stand zählt nicht. */
@@ -161,9 +186,11 @@
 	}
 
 	async function stumm_machen(a: Alarm, ids: number[], titel: string, dauer_wert: string, umfang: 'dieser' | 'alle') {
-		const was = umfang === 'alle' ? `Alle „${titel}“` : `„${titel}“`;
+		// Über der Gruppe steht die Überschrift des ersten. Gemeint ist vielleicht ein anderer.
+		const was = umfang === 'alle' ? `Alle „${titel}“` : `„${ueberschrift(a)}“`;
 		const r = await aktion<{ stumm_id: string | null; bis: string }>('/aktiv?/stumm', {
 			id: String(a.id),
+			mal: String(a.mal),
 			dauer: dauer_wert,
 			umfang
 		});
@@ -204,8 +231,8 @@
 		menue = { a, g, anker };
 	}
 
-	async function kopieren(a: Alarm, g: Gruppe) {
-		const text = `${g.titel}: ${zeile(a)} (seit ${zeitpunkt(a.beginn, new Date())})`;
+	async function kopieren(a: Alarm) {
+		const text = `${ueberschrift(a)}: ${zeile(a)} (seit ${zeitpunkt(a.beginn, new Date())})`;
 		try {
 			await navigator.clipboard.writeText(text);
 			hinweis_zeigen({ text: 'Text kopiert' });
@@ -231,7 +258,7 @@
 		return [
 			...dauern,
 			{ text: 'Details', tun: () => (zu(), void goto(`/alarm/${a.id}`)) },
-			{ text: 'Text kopieren', tun: () => (zu(), void kopieren(a, g)) }
+			{ text: 'Text kopieren', tun: () => (zu(), void kopieren(a)) }
 		];
 	});
 </script>
@@ -242,20 +269,26 @@
 	{#snippet rechts()}<EinstellungenKnopf />{/snippet}
 
 	{#if data.abgleich && !data.abgleich.ok}
-		<div class="band warnung" role="status">
-			<SchwereSymbol schwere="warning" groesse="1.3em" />
-			<p>
-				Alertmanager antwortet nicht. Die Liste zeigt {data.abgleich.stand ? `den Stand von ${zeitpunkt(data.abgleich.stand, new Date(jetzt))}` : 'den letzten Stand'};
+		<div class="band warnung">
+			<SchwereSymbol schwere="warning" groesse="1.3em" ohne_wort />
+			<p {...EIN_SATZ}>
+				Alertmanager antwortet nicht. Die Liste zeigt <Kurz text={data.abgleich.stand ? `den Stand von ${zeitpunkt(data.abgleich.stand, new Date(jetzt))}` : 'den letzten Stand'} />;
 				neue Alarme kommen trotzdem an, sobald er sie schickt.
 			</p>
+		</div>
+	{:else if am_neu}
+		<div class="band">
+			<SchwereSymbol schwere="info" groesse="1.3em" ohne_wort />
+			<p>Alertmanager ist erst seit Kurzem da und kennt vielleicht noch nicht alle Alarme.</p>
 		</div>
 	{/if}
 
 	{#if data.wartung}
 		<a class="band wartung-band" href="/stumm">
 			<Symbol name="stumm" gefuellt groesse="1.3em" />
-			<p>
-				<strong>Wartung bis {zeitpunkt(data.wartung.bis, new Date(jetzt))}.</strong> Nur Kritisches meldet sich.
+			<p {...EIN_SATZ}>
+				<strong><Kurz text="Wartung bis {zeitpunkt(data.wartung.bis, new Date(jetzt))}." /></strong>
+				{data.wartung.stumm ? `Stumm: ${data.wartung.stumm}.` : 'Nur Kritisches meldet sich.'}
 			</p>
 			<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
 		</a>
@@ -264,8 +297,8 @@
 	{#if data.geplant_laeuft}
 		<a class="band wartung-band" href="/stumm">
 			<Symbol name="stumm" gefuellt groesse="1.3em" />
-			<p>
-				<strong>{data.geplant_laeuft.anlass}: Wartung bis {zeitpunkt(data.geplant_laeuft.bis, new Date(jetzt))}.</strong>
+			<p {...EIN_SATZ}>
+				<strong><Kurz text="{data.geplant_laeuft.anlass}: Wartung bis {zeitpunkt(data.geplant_laeuft.bis, new Date(jetzt))}." /></strong>
 				Stumm: {data.geplant_laeuft.umfang}.
 			</p>
 			<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
@@ -273,16 +306,15 @@
 	{:else if data.geplant_bald}
 		<a class="band wartung-band" href="/stumm">
 			<Symbol name="kalender" groesse="1.3em" />
-			<p>
-				<strong>{data.geplant_bald.anlass}: Wartung ab {zeitpunkt(data.geplant_bald.ab, new Date(jetzt))}</strong>
-				bis {zeitpunkt(data.geplant_bald.bis, new Date(data.geplant_bald.ab))}. Stumm: {data.geplant_bald.umfang}.
+			<p {...EIN_SATZ}>
+				<strong><Kurz text="{data.geplant_bald.anlass}: Wartung ab {zeitpunkt(data.geplant_bald.ab, new Date(jetzt))}" /></strong><Kurz text=" bis {zeitpunkt(data.geplant_bald.bis, new Date(data.geplant_bald.ab))}. Stumm: {data.geplant_bald.umfang}." />
 			</p>
 			<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
 		</a>
 	{/if}
 
 	{#if data.push_bereit && data.geraete === 0 && data.eingerichtet}
-		<div class="band" role="status">
+		<div class="band">
 			<Symbol name="aktiv" groesse="1.3em" />
 			<p>
 				Noch bekommt kein Gerät Mitteilungen.
@@ -349,36 +381,36 @@
 					{gruss(new Date(jetzt))}{vorname ? `, ${vorname}` : ''}. {data.alarme.length > 0 ? 'Nur Stummgeschaltetes ist aktiv.' : 'Kein Alarm aktiv.'}
 				</p>
 			</div>
-			{#if gewiss !== 'sicher'}<div class="statt"><Ungewiss {gewiss} gross ohne_knopf={am_schweigt} /></div>{/if}
+			{#if gewiss !== 'sicher'}<div class="statt"><Ungewiss {gewiss} gross ohne_knopf={am_ratlos} /></div>{/if}
 		</div>
 
 		{#if ruhig_seit || ohne_kritisch}
-			<div class="kacheln" class:offen={gewiss !== 'sicher'}>
+			<div class="kacheln" class:offen={gewiss !== 'sicher'} aria-hidden={gewiss !== 'sicher' ? 'true' : undefined}>
 				{#if ruhig_seit}
-					<div class="kachel">
+					<div class="kachel" {...EIN_SATZ}>
 						<span class="kachel-titel">Ruhig seit</span>
-						<span class="kachel-wert">{belegt(dauer(jetzt - new Date(ruhig_seit).getTime()))}</span>
+						<span class="kachel-wert"><Kurz text={belegt(dauer(jetzt - new Date(ruhig_seit).getTime()))} /></span>
 						<span class="kachel-neben">{data.ruhe.ruhig_seit ? `letzte Entwarnung ${uhrzeit(ruhig_seit)}` : 'seit Beginn der Aufzeichnung'}</span>
 					</div>
 				{/if}
 				{#if ohne_kritisch}
-					<div class="kachel">
+					<div class="kachel" {...EIN_SATZ}>
 						<span class="kachel-titel">Ohne kritischen Alarm</span>
 						<span class="kachel-wert" class:serie={gewiss === 'sicher' && !ohne_kritisch.heute}>{belegt(ohne_kritisch.wert)}</span>
 						<span class="kachel-neben">
-							{ohne_kritisch.zusatz ?? (data.ruhe.letzter_kritisch ? `zuletzt ${zeitpunkt(data.ruhe.letzter_kritisch, new Date(jetzt))}` : '')}
+							<Kurz text={ohne_kritisch.zusatz ?? (data.ruhe.letzter_kritisch ? `zuletzt ${zeitpunkt(data.ruhe.letzter_kritisch, new Date(jetzt))}` : '')} />
 						</span>
 					</div>
 				{/if}
 			</div>
 		{/if}
 		{#if data.abgleich?.ok}
-			<p class="abgeglichen" class:offen={gewiss !== 'sicher'}>Mit Alertmanager abgeglichen {vor(data.abgleich.am, new Date(jetzt)).replace(/\.$/, "")}.</p>
+			<p class="abgeglichen" class:offen={gewiss !== 'sicher'}><Kurz text="Mit Alertmanager abgeglichen {vor(data.abgleich.am, new Date(jetzt)).replace(/\.$/, '')}." /></p>
 		{/if}
 	{:else if satz_offen}
-		<div class="zusammenfassung"><Ungewiss {gewiss} ohne_knopf={am_schweigt && laut.length === 0} /></div>
+		<div class="zusammenfassung"><Ungewiss {gewiss} ohne_knopf={am_ratlos} /></div>
 	{:else}
-		<p class="zusammenfassung" role="status">
+		<p class="zusammenfassung">
 			{#each satz as t}{#if t.rot}<strong>{t.text}</strong>{:else}{t.text}{/if}{/each}
 		</p>
 	{/if}
@@ -435,11 +467,12 @@
 />
 
 {#snippet gruppe(g: Gruppe)}
-	<section class="gruppe" aria-label="{SCHWERE[schwere(g.schwere)].wort}: {g.titel}">
-		<h2 class="kopf">
-			<span class="schwere"><SchwereSymbol schwere={g.schwere} leise={g.stumm} groesse="1.25em" /></span>
-			<span class="regel">{g.titel}</span>
-			{#if g.alarme.length > 1}<span class="anzahl">{g.alarme.length}</span>{/if}
+	<section class="gruppe">
+		<!-- iOS gibt die Teile einer Überschrift einzeln frei. Trägt sie selbst einen Namen und sind die Teile still, ist sie ein Satz. -->
+		<h2 class="kopf" aria-label="{SCHWERE[schwere(g.schwere)].wort}: {g.titel}{g.alarme.length > 1 ? `, ${g.alarme.length} Alarme` : ''}">
+			<span class="schwere" aria-hidden="true"><SchwereSymbol schwere={g.schwere} leise={g.stumm} groesse="1.25em" /></span>
+			<span class="regel" aria-hidden="true">{g.titel}</span>
+			{#if g.alarme.length > 1}<span class="anzahl" aria-hidden="true">{g.alarme.length}</span>{/if}
 		</h2>
 		<ul class="liste">
 			{#each sichtbar(g) as a (a.id)}
@@ -464,8 +497,7 @@
 						<div class="inhalt">
 							<div class="haupt">{fest(zeile(a))}</div>
 							<div class="neben">
-								<span aria-hidden="true">seit {dauer(ms)}</span>
-								<span class="nur-vorlesen">seit {dauer_vorlesen(ms)}</span>{#if a.zusatz}&nbsp;· {a.zusatz}{/if}
+								<Kurz text="seit {dauer(ms)}" />{#if a.zusatz}&nbsp;· {a.zusatz}{/if}
 							</div>
 						</div>
 						<span class="winkel">
@@ -481,7 +513,7 @@
 			{/each}
 			{#if sichtbar(g).length < g.alarme.length}
 				<li transition:slide={gleiten}>
-					<button class="zeile knopf mehr" type="button" onclick={() => aufklappen(g)}>
+					<button class="zeile knopf mehr" type="button" onclick={(e) => void aufklappen(e, g)}>
 						{g.alarme.length - ZEIGEN}&nbsp;weitere anzeigen
 					</button>
 				</li>

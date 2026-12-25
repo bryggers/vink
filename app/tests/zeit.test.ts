@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dauer_vorlesen, gruss, in_ruhe, tage_seit } from '../src/lib/zeit';
+import { ausgeschrieben, dauer, gruss, in_ruhe, tage_seit, vor, zeitpunkt } from '../src/lib/zeit';
 
 describe('gruss', () => {
 	it('richtet sich nach der Uhrzeit der eingestellten Zone', () => {
@@ -20,11 +20,33 @@ describe('tage_seit', () => {
 	});
 });
 
-describe('dauer_vorlesen', () => {
-	it('sagt „1 Stunde“ statt „1 Stunden“', () => {
-		expect(dauer_vorlesen(65 * 60_000)).toBe('1 Stunde 5 Minuten');
-		expect(dauer_vorlesen(26 * 3600_000)).toBe('1 Tag 2 Stunden');
-		expect(dauer_vorlesen(60_000)).toBe('1 Minute');
+describe('ausgeschrieben', () => {
+	const STUNDE = 3600_000;
+	it.each([
+		[45_000, '45 Sekunden'],
+		[60_000, '1 Minute'],
+		[65 * 60_000, '1 Stunde 5 Minuten'],
+		[26 * STUNDE, '1 Tag 2 Stunden'],
+		[76 * STUNDE, '3 Tage 4 Stunden']
+	])('%i ms', (ms, worte) => expect(ausgeschrieben(dauer(ms))).toBe(worte));
+
+	it('beugt, was hinter „seit“, „vor“ und „in“ steht', () => {
+		expect(ausgeschrieben(`Seit ${dauer(76 * STUNDE)}, noch ${dauer(48 * STUNDE)}`)).toBe('Seit 3 Tagen 4 Stunden, noch 2 Tage');
+		expect(ausgeschrieben(vor('2026-12-14T12:00:00Z', new Date('2026-12-18T12:00:00Z')))).toBe('vor 4 Tagen');
+	});
+
+	it('nennt Wochentag und Monat beim Namen', () => {
+		const um = (tag: string) => ausgeschrieben(`Stumm bis ${zeitpunkt(`${tag}T13:32:00Z`, new Date('2027-07-01T12:00:00Z'))}`);
+		expect(um('2026-12-15')).toBe('Stumm bis Dienstag, 15. Dezember, 14:32');
+		// So schreibt es Safari.
+		expect(ausgeschrieben('Stumm bis Fr. 1. Jan., 15:42')).toBe('Stumm bis Freitag, 1. Januar, 15:42');
+		// Kein Tag im Jahr behält eine Abkürzung.
+		const ganz = /^Stumm bis (Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag), \d+\. (Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember), 1[45]:32$/;
+		for (let t = 0; t < 365; t++) expect(um(new Date(Date.UTC(2026, 0, 1 + t)).toISOString().slice(0, 10))).toMatch(ganz);
+	});
+
+	it('lässt alles andere, wie es ist', () => {
+		for (const t of ['/daten auf nas ist zu 91 % voll.', 'Do it. 5 Min', 'Samstag', 'in 30 Tagen: 9-mal', 'nextcloud antwortet seit neun Minuten nicht.']) expect(ausgeschrieben(t)).toBe(t);
 	});
 });
 

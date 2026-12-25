@@ -178,6 +178,10 @@ export function nachlader({
 			if (!stand || !bisher || !enthaelt(bisher, stand)) bescheid({ geschont: da().filter(sicher), latte: { ...lage.latte, gemeldet: { stand, ab: ++nr } } });
 			if (!reicht()) los(sofort);
 		},
+		/** Auf diesem Gerät kam eine Mitteilung an, und da stand Vink bei dieser Nummer. Was sie noch nicht enthält, entwarnt nicht mehr, auch nicht für einen Moment. */
+		gepusht(stand: Stand | null) {
+			if (wach && !(stand && da().every((f) => enthaelt(f, stand)))) ungewiss();
+		},
 		/** Steht die Leitung? Solange nicht, sagt niemand, wenn etwas geschieht. */
 		leitung(steht: boolean) {
 			if (steht === leitung_steht) return;
@@ -195,7 +199,9 @@ export function nachlader({
 		angekommen(f: Frische, ab = 0) {
 			if (f.gefragt < ab || !belegt(f, lage.latte)) ungewiss();
 		},
-		/** Löst sich ein, sobald die Seite zeigt, was Vink zuletzt gemeldet hat, spätestens mit der Geduld. */
+		/** Zeigt die Seite, was Vink zuletzt gemeldet hat und wonach jemand gefragt hat? */
+		reicht,
+		/** Löst sich ein, sobald sie es tut, spätestens mit der Geduld. */
 		fertig: () => (!wach || lage.ratlos || reicht() ? Promise.resolve() : new Promise<void>((f) => wartende.push(f))),
 		/** Im Hintergrund: nichts mehr holen, und schon jetzt nicht mehr entwarnen. Beim Aufwachen ist es das Erste, was man sieht. */
 		ruhen() {
@@ -236,13 +242,21 @@ export async function nachladen(): Promise<void> {
 }
 /** Für Uhren: ab und zu fragen, auch wenn nichts gemeldet ist. */
 export const nachsehen = () => dieser?.auffrischen();
-/** Herunterziehen: fertig, wenn alles neu dasteht, spätestens mit der Geduld. Ohne Netz bleibt die Seite stehen. */
-export async function aktualisieren(): Promise<void> {
+/** Herunterziehen: fertig, wenn alles neu dasteht (`true`), spätestens mit der Geduld. Ohne Netz bleibt die Seite stehen. */
+export async function aktualisieren(): Promise<boolean> {
 	dieser?.gezogen();
 	await dieser?.fertig();
+	return !!dieser?.reicht();
 }
+let getan_um = -Infinity;
 /** Eine Aktion ist durch. `null`: Vielleicht ist sie es. */
-export const getan = (stand: Stand | null) => dieser?.gemeldet(stand, true);
+export function getan(stand: Stand | null) {
+	getan_um = performance.now();
+	dieser?.gemeldet(stand, true);
+}
+/** So lange nach dem eigenen Tipp kommt, was sich ändert, vermutlich von ihm. */
+const EBEN_MS = 3000;
+export const eben_getan = () => performance.now() - getan_um < EBEN_MS;
 
 /** Von hier an gilt nur, was ab jetzt angefragt wird. Gibt die Zahl dafür zurück. */
 export const weiterzaehlen = () => ++nr;
@@ -274,7 +288,8 @@ export function abrufe_begleiten(): typeof fetch {
 		if (!url.pathname.endsWith('/__data.json')) return holen(was, wie);
 		const kopf = wie?.headers as Record<string, string> | undefined;
 		// In die Angaben hinein statt in eine Kopie: An ihnen erkennt SvelteKit beim Entwickeln seine eigenen Abrufe. Die Zahl gilt je Versuch.
-		const mit = (signal: AbortSignal) => holen(was, Object.assign(wie ?? {}, { signal, headers: { ...kopf, [GEFRAGT_KOPF]: String(nr), ...(zweifel ? { [ZWEIFEL_KOPF]: '1' } : {}) } }));
+		// `no-store`: Sonst wartet in Chrome jede Frage an dieselbe Adresse, bis die davor Antwort hat. Hängt die in einer toten Leitung, hülfe auch Nachfragen nicht.
+		const mit = (signal: AbortSignal) => holen(was, Object.assign(wie ?? {}, { signal, cache: 'no-store', headers: { ...kopf, [GEFRAGT_KOPF]: String(nr), ...(zweifel ? { [ZWEIFEL_KOPF]: '1' } : {}) } }));
 		if (url.pathname !== stiller?.pfad) return seite_holen(url, mit);
 		const dieser_abruf = stiller;
 		stiller = null;

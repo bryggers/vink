@@ -48,10 +48,24 @@ export function gewissheit(f: Frische | undefined, l: Lage): Gewissheit {
 	return geschont || belegt(da, l.latte) ? 'sicher' : l.ratlos ? 'unbekannt' : 'prueft';
 }
 
+/**
+ * Hat schon jemand gesagt, dass dieser Stand noch gilt? Das HTML, mit dem die App
+ * aufgeht, war vielleicht lange unterwegs, und eine Mitteilung hat es überholt. Erst
+ * wenn die Leitung keine höhere Nummer nennt oder die Seite selbst gefragt hat
+ * (`gefragt` ist im HTML 0), nimmt es die Zahl am Symbol weg.
+ */
+export function bestaetigt(f: Frische | undefined, l: Lage): boolean {
+	const da = mit_zahlen(f, l);
+	const m = l.latte.gemeldet?.stand;
+	return da.gefragt > 0 || (!!m && enthaelt(da, m));
+}
+
 /** Kopfzeilen: hin die Zahl des Browsers, und ob er gerade zweifelt. Zurück nach einer Aktion der Stand des Servers. */
 export const GEFRAGT_KOPF = 'x-vink-gefragt';
 export const ZWEIFEL_KOPF = 'x-vink-zweifel';
 export const STAND_KOPF = 'x-vink-stand';
+/** Hin mit jedem Tipp: seine Kennung (lib/server/auftraege.ts). */
+export const AUFTRAG_KOPF = 'x-vink-auftrag';
 
 export function gefragt_lesen(roh: string | null): number {
 	const n = Number(roh);

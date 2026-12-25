@@ -51,11 +51,10 @@ async function liste_holen<T>(pfad: string, hoechstens?: number): Promise<T[]> {
 /** Alle Alarme, die Alertmanager gerade kennt, auch stummgeschaltete. */
 export const aktive_alarme = () => liste_holen<AmAktiv>('/alerts?active=true&silenced=true&inhibited=true&unprocessed=true');
 
-/** Wann er gestartet ist; `null`, wenn er es nicht sagt. */
-export async function am_gestartet(): Promise<Date | null> {
-	const s = await holen<{ uptime?: unknown } | null | undefined>('/status').catch(() => null);
-	const d = new Date(typeof s?.uptime === 'string' ? s.uptime : NaN);
-	return Number.isNaN(d.getTime()) ? null : d;
+/** Wann er gestartet ist, so wie er es sagt; leer, wenn er es nicht sagt. */
+export async function am_gestartet(): Promise<string> {
+	const s = await holen<{ uptime?: unknown } | null | undefined>('/status', undefined, 3000).catch(() => null);
+	return typeof s?.uptime === 'string' ? s.uptime : '';
 }
 
 /** Ablage für Stummschaltungen, solange Alertmanager verbunden ist (stummschaltungen.ts). */

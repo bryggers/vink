@@ -10,11 +10,15 @@
 	 * Die Vorschau rechnet im Browser mit denselben Abgleichern, die der
 	 * Server anlegt.
 	 */
-	import { abgleicher_fuer, passt, pruefen, type Umfeld } from '#lib/wartung';
+	import { ansagen } from '#lib/ansage';
+	import { neues_ansagen } from '#lib/neues.svelte';
+	import { schlicht } from '#lib/umbruch';
+	import { abgleicher_fuer, passt, pruefen, trifft_text, type Umfeld } from '#lib/wartung';
 	import { an_der_wand, kalendertag } from '#lib/kalender';
 	import { dauer, tag_schluessel, uhrzeit } from '#lib/zeit';
 	import { spuerbar } from '#lib/haptik';
 	import Formblatt from './Formblatt.svelte';
+	import Kurz from './Kurz.svelte';
 	import Aktionsblatt from './Aktionsblatt.svelte';
 	import Schalter from './Schalter.svelte';
 
@@ -22,7 +26,7 @@
 
 	let {
 		offen = $bindable(false),
-		umfeld,
+		umfeld: jetziges,
 		feuernd,
 		onplanen
 	}: {
@@ -31,8 +35,11 @@
 		umfeld: Umfeld;
 		feuernd: { titel: string; labels: Record<string, string> }[];
 		/** Liefert eine Fehlermeldung oder `null`, wenn es geklappt hat. */
-		onplanen: (p: { anlass: string; ab: string; bis: string; alle: boolean; bereiche: string[]; kritisch: boolean }) => Promise<string | null>;
+		onplanen: (p: { anlass: string; ab: string; bis: string; alle: boolean; bereiche: string[]; kritisch: boolean; trifft: string }) => Promise<string | null>;
 	} = $props();
+
+	/** Bleibt, wie es beim Öffnen war: Ein gewählter Bereich soll nicht unter der Hand etwas anderes heißen. */
+	let umfeld = $state.raw<Umfeld>({ bereiche: [], gruppen_label: false, regeln: [] });
 
 	let anlass = $state('');
 	let ab_tag = $state('');
@@ -52,6 +59,7 @@
 	let vorgabe = $state.raw('');
 	let letzter_ab: Date | null = null;
 	function zuruecksetzen() {
+		umfeld = untrack(() => jetziges);
 		anlass = '';
 		ab_tag = bis_tag = kalendertag(new Date(), 1);
 		ab_zeit = '10:00';
@@ -68,6 +76,10 @@
 	$effect.pre(() => {
 		if (offen && !war_offen) zuruecksetzen();
 		war_offen = offen;
+	});
+	// Steht ein Fehler da, gilt das jetzige: Vielleicht liegt es daran.
+	$effect.pre(() => {
+		if (fehler) umfeld = jetziges;
 	});
 
 	const ab = $derived(an_der_wand(ab_tag, ab_zeit));
@@ -88,7 +100,7 @@
 		bis_zeit = uhrzeit(ende);
 	});
 
-	const umfang = $derived({ alle, bereiche: gewaehlt, kritisch });
+	const umfang = $derived({ alle, bereiche: gewaehlt.filter((s) => umfeld.bereiche.some((b) => b.schluessel === s)), kritisch });
 	const saetze = $derived(abgleicher_fuer(umfang, umfeld));
 	const regeln = $derived(umfeld.regeln);
 	const problem = $derived(pruefen({ anlass, ab, bis, umfang }));
@@ -108,6 +120,15 @@
 	});
 	const laenge = $derived(bis.getTime() - ab.getTime());
 
+	/* Was eine Änderung bewirkt, steht darunter. Zu hören ist davon das Kurze: was nicht geht, und wie viele Regeln es trifft. */
+	neues_ansagen(() => offen && problem_zeit);
+	const trifft = $derived(offen ? (problem_umfang ?? (regeln.length ? schlicht(`Trifft ${vorschau.getroffen} von ${regeln.length} Regeln.`) : '')) : '');
+	let traf = '';
+	$effect(() => {
+		if (traf && trifft && trifft !== traf) ansagen(trifft);
+		traf = trifft;
+	});
+
 	function umschalten(schluessel: string) {
 		gewaehlt = gewaehlt.includes(schluessel) ? gewaehlt.filter((s) => s !== schluessel) : [...gewaehlt, schluessel];
 	}
@@ -122,7 +143,7 @@
 		e.preventDefault();
 		if (problem || sendet) return;
 		sendet = true;
-		fehler = await onplanen({ anlass: anlass.trim(), ab: ab.toISOString(), bis: bis.toISOString(), alle, bereiche: gewaehlt, kritisch });
+		fehler = await onplanen({ anlass: anlass.trim(), ab: ab.toISOString(), bis: bis.toISOString(), ...umfang, trifft: trifft_text(saetze) });
 		sendet = false;
 		if (!fehler) offen = false;
 	}
@@ -135,7 +156,7 @@
 		<button type="button" class="kopfknopf" onclick={schliessen}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
-		<button type="submit" form="wartung-planen" class="kopfknopf fett" disabled={!!problem || sendet}>
+		<button type="submit" form="wartung-planen" class="kopfknopf fett" disabled={!!problem} aria-disabled={sendet}>
 			{sendet ? 'Plant …' : 'Planen'}
 		</button>
 	{/snippet}
@@ -159,22 +180,22 @@
 
 		<div class="blatt-karte">
 			<div class="blatt-zeile">
-				<span id="ab-text">Beginn</span>
+				<span aria-hidden="true">Beginn</span>
 				<span class="wann">
-					<input type="date" bind:value={ab_tag} min={heute} aria-labelledby="ab-text" />
-					<input type="time" bind:value={ab_zeit} step="300" aria-label="Uhrzeit Beginn" />
+					<input type="date" bind:value={ab_tag} min={heute} aria-label="Beginn, Tag" />
+					<input type="time" bind:value={ab_zeit} step="300" aria-label="Beginn, Uhrzeit" />
 				</span>
 			</div>
 			<div class="blatt-zeile">
-				<span id="bis-text">Ende</span>
+				<span aria-hidden="true">Ende</span>
 				<span class="wann">
-					<input type="date" bind:value={bis_tag} min={ab_tag || heute} aria-labelledby="bis-text" />
-					<input type="time" bind:value={bis_zeit} step="300" aria-label="Uhrzeit Ende" />
+					<input type="date" bind:value={bis_tag} min={ab_tag || heute} aria-label="Ende, Tag" />
+					<input type="time" bind:value={bis_zeit} step="300" aria-label="Ende, Uhrzeit" />
 				</span>
 			</div>
 		</div>
 		<p class="blatt-fussnote" class:blatt-fehler={!!problem_zeit}>
-			{#if problem_zeit}{problem_zeit}{:else if laenge > 0}Dauer: {dauer(laenge)}{/if}
+			{#if problem_zeit}{problem_zeit}{:else if laenge > 0}<Kurz text="Dauer: {dauer(laenge)}" />{/if}
 		</p>
 
 		<h3 class="blatt-kopf" id="umfang-text">Was stumm ist</h3>
@@ -197,20 +218,20 @@
 			</div>
 			<Schalter text="Auch Kritisches" bind:checked={kritisch} />
 		</div>
-		<p class="blatt-fussnote" class:blatt-fehler={!!fehler || !!problem_umfang} aria-live="polite">
-			{#if fehler}
-				{fehler}
-			{:else if problem_umfang}
-				{problem_umfang}
-			{:else}
+		{#if fehler}
+			<p class="blatt-fussnote blatt-fehler" role="alert">{fehler}</p>
+		{:else if problem_umfang}
+			<p class="blatt-fussnote blatt-fehler">{problem_umfang}</p>
+		{:else}
+			<p class="blatt-fussnote">
 				{#if regeln.length}Trifft {vorschau.getroffen} von {regeln.length}&nbsp;Regeln{#if !kritisch}, Kritisches meldet sich weiter{/if}.{:else if !kritisch}Kritisches
 					meldet sich weiter.{/if}
 				{#if vorschau.jetzt_stumm.length}
 					Davon gerade aktiv: {vorschau.jetzt_stumm.map((a) => a.titel).slice(0, 3).join(', ')}{vorschau.jetzt_stumm.length > 3 ? ` und ${vorschau.jetzt_stumm.length - 3}\u00a0weitere` : ''}.
 				{/if}
 				Alarme über Vink selbst bleiben laut.
-			{/if}
-		</p>
+			</p>
+		{/if}
 	</form>
 </Formblatt>
 

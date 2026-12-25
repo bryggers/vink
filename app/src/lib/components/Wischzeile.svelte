@@ -68,13 +68,16 @@
 		children,
 		links = null,
 		rechts = null,
-		rechts_davor = null
+		rechts_davor = null,
+		doppelt = false
 	}: {
 		children: Snippet;
 		links?: Wischaktion | null;
 		rechts?: Wischaktion | null;
 		/** Zweiter Knopf links neben `rechts`; Durchwischen löst weiter `rechts` aus. */
 		rechts_davor?: Wischaktion | null;
+		/** Dasselbe tut schon ein Knopf, der in der Zeile steht, für beide Seiten oder nur für diese. Dann ist der hier nur für den Finger: VoiceOver und Tab fänden sonst jeden zweimal. */
+		doppelt?: boolean | 'links' | 'rechts';
 	} = $props();
 
 	/**
@@ -163,6 +166,25 @@
 	/** Durchgewischt und unterwegs: Bis die Zeile geht oder die Antwort da ist, gilt hier kein Finger. */
 	let gesperrt = false;
 
+	const nur_finger = (seite: 'links' | 'rechts') => doppelt === true || doppelt === seite;
+
+	/** Der Fokus liegt noch auf dem Knopf, der eben etwas auslöste. */
+	let ausgeloest = false;
+	/**
+	 * Wer hineintabbt oder mit VoiceOver darauf kommt, sieht die Zeile aufgeschoben. Gibt ihn
+	 * dagegen das Blatt zurück, das der Knopf geöffnet hat, klappte sie wieder auf: Dann
+	 * bekommt ihn die Zeile selbst.
+	 */
+	function fokus_am_knopf(seite: 'links' | 'rechts') {
+		if (!ausgeloest) return oeffnen(seite);
+		ausgeloest = false;
+		inhalt.querySelector<HTMLElement>('a[href], button, [tabindex]')?.focus({ preventScroll: true });
+	}
+	function fokus_weg() {
+		if (offen) schliessen();
+		if (!document.querySelector('dialog[open]')) ausgeloest = false;
+	}
+
 	/** Getippt: Die Zeile schließt sich. Durchgewischt: Sie bleibt gedeckt, bis sie verschwindet, und schließt sich erst, wenn sie stehen bleibt. */
 	async function ausloesen(aktion: Wischaktion, gedeckt = false) {
 		const davor = document.activeElement as HTMLElement | null;
@@ -174,11 +196,12 @@
 		}
 		// Auch wenn sie scheitert, darf die Zeile nicht gesperrt bleiben.
 		const lang = (async () => aktion.ausfuehren())().catch((e) => console.error(e));
-		// Sonst gibt ein Blatt beim Schließen den Fokus an den Knopf zurück,
-		// und die Zeile klappt wieder auf. Und stand er im Eingabefeld,
-		// verdeckte die Tastatur das „Rückgängig“. Hat die Aktion ihn selbst
-		// weitergereicht, etwa an die nächste Zeile, bleibt er dort.
-		if (document.activeElement === davor) davor?.blur();
+		// Liegt der Fokus auf dem Knopf hier, bleibt er: Geht die Zeile, rückt
+		// die nächste nach (lib/fokus.ts), bleibt sie stehen, drückt man noch
+		// einmal. Stand er im Eingabefeld, verdeckte die Tastatur das
+		// „Rückgängig“. Hat die Aktion ihn selbst weitergereicht, bleibt er dort.
+		if (davor && huelle?.contains(davor)) ausgeloest = true;
+		else if (document.activeElement === davor) davor?.blur();
 		if (!gedeckt) return;
 		const warte = (ms: number) => new Promise((r) => setTimeout(r, ms));
 		await Promise.all([warte(GEDECKT_MS), Promise.race([lang, warte(LAENGSTENS_MS)])]);
@@ -319,27 +342,18 @@
 		class:eigen={Boolean(a.farbe)}
 		style:--aktion-farbe={a.farbe}
 		aria-label={a.vorlesen ?? a.beschriftung}
+		tabindex={nur_finger(seite) ? -1 : undefined}
 		use:spuerbar
+		onmousedown={(e) => nur_finger(seite) && e.preventDefault()}
 		onclick={() => gesperrt || void ausloesen(a)}
-		onfocus={() => oeffnen(seite)}
-		onblur={() => offen && schliessen()}
+		onfocus={() => fokus_am_knopf(seite)}
+		onblur={fokus_weg}
 	>
 		<span>{a.beschriftung}</span>
 	</button>
 {/snippet}
 
 <div class="huelle" bind:this={huelle}>
-	{#if links}
-		<div class="flaeche links" bind:this={flaeche_links}>{@render knopf(links, 'links')}</div>
-	{/if}
-
-	{#if rechts}
-		<div class="flaeche rechts" class:zwei={Boolean(rechts_davor)} bind:this={flaeche_rechts}>
-			{#if rechts_davor}{@render knopf(rechts_davor, 'rechts')}{/if}
-			{@render knopf(rechts, 'rechts')}
-		</div>
-	{/if}
-
 	<!--
 		Die Prüfung verlangt bei Klicks eine ARIA-Rolle. Hier ist keine
 		richtig: Dieses Feld ist nichts, was man bedient, es trägt nur die
@@ -350,6 +364,18 @@
 	<div class="inhalt" bind:this={inhalt} onclickcapture={tipp_abfangen}>
 		{@render children()}
 	</div>
+
+	<!-- Nach dem Inhalt: So hört man erst, worum es geht, und dann, was sich damit tun lässt. Was oben liegt, regelt `z-index`. -->
+	{#if links}
+		<div class="flaeche links" aria-hidden={nur_finger('links') ? 'true' : undefined} bind:this={flaeche_links}>{@render knopf(links, 'links')}</div>
+	{/if}
+
+	{#if rechts}
+		<div class="flaeche rechts" class:zwei={Boolean(rechts_davor)} aria-hidden={nur_finger('rechts') ? 'true' : undefined} bind:this={flaeche_rechts}>
+			{#if rechts_davor}{@render knopf(rechts_davor, 'rechts')}{/if}
+			{@render knopf(rechts, 'rechts')}
+		</div>
+	{/if}
 </div>
 
 <style>

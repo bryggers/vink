@@ -11,7 +11,9 @@
 	import type { EinstellungenDaten } from '#lib/einstellungen';
 	import { onDestroy, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { neues_ansagen } from '#lib/neues.svelte';
 	import { keine_verbindung } from '#lib/netz';
+	import Kurz from './Kurz.svelte';
 	import Plakette from './Plakette.svelte';
 	import Symbol from './Symbol.svelte';
 	import Schalter from './Schalter.svelte';
@@ -26,6 +28,7 @@
 		zustand_lesen,
 		zustand_vermutet
 	} from '#lib/push';
+	import { EIN_SATZ } from '#lib/vorlesen';
 	import { vor, zeitpunkt } from '#lib/zeit';
 
 	let { data, neu_laden }: { data: EinstellungenDaten; neu_laden: () => Promise<unknown> } = $props();
@@ -38,6 +41,7 @@
 	let steht_fest = $state(false);
 	const installiert = typeof window === 'undefined' || als_app_installiert();
 	let meldung = $state<string | null>(null);
+	neues_ansagen(() => meldung);
 	let beschaeftigt = $state(false);
 
 	const dieses = $derived(data.geraete.find((g) => g.endpunkt === endpunkt) ?? null);
@@ -109,6 +113,7 @@
 	}
 
 	async function probe() {
+		if (beschaeftigt) return;
 		beschaeftigt = true;
 		meldung = null;
 		try {
@@ -175,7 +180,8 @@
 				<Schalter
 					text="Mitteilungen"
 					checked={zustand === 'an'}
-					disabled={beschaeftigt || zustand === 'verweigert'}
+					disabled={zustand === 'verweigert'}
+					ruht={beschaeftigt}
 					onchange={umschalten}
 				/>
 			</li>
@@ -200,23 +206,23 @@
 				{#if ruhe_an}
 					<li>
 						<label class="zeile stunde">
-							<span class="haupt">Von</span>
-							<select bind:value={ruhe_von} onchange={ruhe_speichern}>
+							<span class="haupt" aria-hidden="true">Von</span>
+							<select aria-label="Nachtruhe von" bind:value={ruhe_von} onchange={ruhe_speichern}>
 								{#each STUNDEN as h (h)}<option value={h}>{h} Uhr</option>{/each}
 							</select>
 						</label>
 					</li>
 					<li>
 						<label class="zeile stunde">
-							<span class="haupt">Bis</span>
-							<select bind:value={ruhe_bis} onchange={ruhe_speichern}>
+							<span class="haupt" aria-hidden="true">Bis</span>
+							<select aria-label="Nachtruhe bis" bind:value={ruhe_bis} onchange={ruhe_speichern}>
 								{#each STUNDEN as h (h)}<option value={h}>{h} Uhr</option>{/each}
 							</select>
 						</label>
 					</li>
 				{/if}
 				<li>
-					<button class="zeile knopf" type="button" disabled={beschaeftigt} onclick={probe}>
+					<button class="zeile knopf" type="button" aria-disabled={beschaeftigt} onclick={probe}>
 						Probe senden
 					</button>
 				</li>
@@ -233,7 +239,7 @@
 			{/if}
 		</p>
 	{/if}
-	{#if meldung}<p class="fuss meldung" role="status">{meldung}</p>{/if}
+	{#if meldung}<p class="fuss meldung">{meldung}</p>{/if}
 </section>
 
 {#if data.geraete.length > 0}
@@ -246,7 +252,7 @@
 						<span class="geraet-symbol">
 							<Symbol name={g.name === 'Mac' || g.name === 'Windows' ? 'rechner' : 'geraet'} groesse="1.5em" />
 						</span>
-						<div class="inhalt">
+						<div class="inhalt" {...EIN_SATZ}>
 							<div class="haupt">
 								{g.name}{#if g.endpunkt === endpunkt}&nbsp;<span class="dieses">· dieses Gerät</span>{/if}
 							</div>
@@ -254,7 +260,7 @@
 								{g.umfang === 'kritisch' ? 'Nur kritische' : 'Alle Alarme'}{g.entwarnungen ? ', mit Entwarnung' : ''}{g.ruhe
 									? `, Ruhe ${g.ruhe.von}–${g.ruhe.bis}\u00a0Uhr`
 									: ''}&nbsp;·
-								{g.zuletzt ? `zuletzt ${vor(g.zuletzt)}` : `seit ${zeitpunkt(g.angelegt)}`}
+								<Kurz text={g.zuletzt ? `zuletzt ${vor(g.zuletzt)}` : `seit ${zeitpunkt(g.angelegt)}`} />
 							</div>
 							{#if g.fehler}<div class="neben fehler">Letzter Fehler: {g.fehler}</div>{/if}
 						</div>

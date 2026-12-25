@@ -16,9 +16,12 @@
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import { aktion } from '#lib/aktion';
+	import { ansagen } from '#lib/ansage';
 	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { EIN_SATZ } from '#lib/vorlesen';
 	import { tag_name, zeitpunkt } from '#lib/zeit';
+	import Kurz from '#lib/components/Kurz.svelte';
 
 	let { data } = $props();
 
@@ -43,6 +46,11 @@
 		return r.daten;
 	}
 
+	/** Zu sehen ist es an der Liste, deshalb ist es nur zu hören. */
+	async function aendern(was: 'zurueckholen' | 'entfernen' | 'widerrufen', id: string, satz: string) {
+		if (await senden(was, { id })) ansagen(satz);
+	}
+
 	async function einladen() {
 		const r = await senden<{ einladung: { adresse: string; bis: string } }>('einladen');
 		if (r) zeigen({ ...r.einladung, fuer: null });
@@ -56,6 +64,7 @@
 	function zeigen(l: Link) {
 		link = l;
 		window.scrollTo({ top: 0 });
+		ansagen(`${l.fuer ? `Der Link für ${l.fuer}` : 'Der Link zur Einladung'} steht oben, nur jetzt.`);
 	}
 
 	const kann_teilen = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -100,9 +109,8 @@
 				<li><p class="zeile mono">{link.adresse}</p></li>
 				<li><button class="zeile knopf" type="button" onclick={() => void weitergeben(link!)}>{kann_teilen ? 'Teilen …' : 'Link kopieren'}</button></li>
 			</ul>
-			<p class="fuss">
-				Gilt einmal und bis {zeitpunkt(link.bis)}.
-				{#if link.fuer}
+			<p class="fuss" {...EIN_SATZ}>
+				<Kurz text="Gilt einmal und bis {zeitpunkt(link.bis)}. " />{#if link.fuer}
 					Wer ihn öffnet, setzt ein neues Passwort für {link.fuer}; danach ist {link.fuer} auf allen Geräten abgemeldet.
 				{:else}
 					Wer ihn öffnet, legt damit ein Konto an und bekommt dieselben Alarme wie du.
@@ -124,9 +132,9 @@
 				{/snippet}
 				<li>
 					{#if p.id === data.ich}
-						<div class="zeile">{@render inhalt()}</div>
+						<div class="zeile" {...EIN_SATZ}>{@render inhalt()}</div>
 					{:else}
-						<button type="button" class="zeile" aria-haspopup="dialog" onclick={() => (gewaehlt = p)}>
+						<button type="button" class="zeile" onclick={() => (gewaehlt = p)}>
 							{@render inhalt()}
 							<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
 						</button>
@@ -145,8 +153,8 @@
 				{#each data.einladungen as e (e.id)}
 					<li>
 						<div class="zeile">
-							<div class="inhalt">
-								<div class="haupt">Gilt bis {zeitpunkt(e.bis)}</div>
+							<div class="inhalt" {...EIN_SATZ}>
+								<div class="haupt"><Kurz text="Gilt bis {zeitpunkt(e.bis)}" /></div>
 								{#if e.von}<div class="neben">von {e.von}</div>{/if}
 							</div>
 							<button type="button" class="text-knopf rot" onclick={() => (zurueckziehen = e)}>Zurückziehen</button>
@@ -165,11 +173,11 @@
 					<li>
 						<div class="zeile">
 							<Plakette anzeigename={p.anzeigename} bildUrl={p.bildUrl} groesse={32} />
-							<div class="inhalt">
+							<div class="inhalt" {...EIN_SATZ}>
 								<div class="haupt leise">{p.anzeigename}</div>
-								<div class="neben">seit {tag_name(p.seit).toLowerCase() === 'heute' ? 'heute' : tag_name(p.seit)}</div>
+								<div class="neben"><Kurz text="seit {tag_name(p.seit).toLowerCase() === 'heute' ? 'heute' : tag_name(p.seit)}" /></div>
 							</div>
-							<button type="button" class="text-knopf" onclick={() => void senden('zurueckholen', { id: p.id })}>Zurückholen</button>
+							<button type="button" class="text-knopf" aria-label="Zurückholen: {p.anzeigename}" onclick={() => void aendern('zurueckholen', p.id, `${p.anzeigename} ist wieder dabei.`)}>Zurückholen</button>
 						</div>
 					</li>
 				{/each}
@@ -192,7 +200,7 @@
 					tun: () => {
 						const p = entfernen!;
 						entfernen = null;
-						void senden('entfernen', { id: p.id });
+						void aendern('entfernen', p.id, `${p.anzeigename} entfernt.`);
 					}
 				}
 			]
@@ -210,7 +218,7 @@
 			tun: () => {
 				const e = zurueckziehen!;
 				zurueckziehen = null;
-				void senden('widerrufen', { id: e.id });
+				void aendern('widerrufen', e.id, 'Einladung zurückgezogen.');
 			}
 		}
 	]}

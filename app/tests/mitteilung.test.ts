@@ -6,15 +6,16 @@
  */
 import { createECDH, randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { asc, eq } from 'drizzle-orm';
-import { aktive, beenden, zahl_aktiv } from '#lib/server/alarme';
+import { asc, eq, sql } from 'drizzle-orm';
+import { abgleichen, aktive, beenden, zahl_aktiv } from '#lib/server/alarme';
 import { db } from '#lib/server/db';
 import { alarm, benutzer, meldung, pushAnmeldung, stummschaltung } from '#lib/server/db/schema';
-import { fehlschlaege_vergessen, stand_lesen, stand_uebernehmen, takt, webhook_annehmen } from '#lib/server/eingang';
-import { anmelden as mithoeren } from '#lib/server/live';
+import { alles_hinaus, fehlschlaege_vergessen, stand_lesen, stand_uebernehmen, takt, webhook_annehmen } from '#lib/server/eingang';
+import { anmelden as mithoeren, stand as vink_stand } from '#lib/server/live';
 import { geraet_will, nachtruhe_pruefen, nutzlast, type Mitteilung } from '#lib/server/push';
-import { alarm_stummschalten } from '#lib/server/stummschaltungen';
+import { alarm_stummschalten } from '#lib/server/alarm_stumm';
 import { starten, stoppen } from '#lib/server/takt';
+import { nachziehen } from '#lib/server/wartung';
 import type { AmEingang } from '#lib/server/text';
 import { POST as eingang_weg } from '../src/routes/eingang/+server';
 import { gegenstelle, leeren, verbinden } from './hilfe';
@@ -32,7 +33,7 @@ vi.mock('$app/env/private', async (echt) => ({ ...(await echt<object>()), ...VAP
 vi.mock('$app/env/public', async (echt) => ({ ...(await echt<object>()), ...VAPID }));
 const { WebPushError } = (await import('web-push')) as unknown as { WebPushError: new (m: string, status: number) => Error };
 
-type Post = Mitteilung & { an: string };
+type Post = Mitteilung & { an: string; folge: number; stand: string };
 /** Was angekommen ist. */
 let post: Post[] = [];
 /** Was der Push-Dienst je Gerät antwortet, der Reihe nach; danach nimmt er an. */
@@ -91,13 +92,14 @@ const eingang = (status: 'firing' | 'resolved' = 'firing', schwere = 'warning'):
 });
 const webhook = (e = eingang()) => webhook_annehmen(e, JSON.stringify(e), 'schluessel:x');
 
-/** Spult vor, bis `lauf` fertig ist, und sagt, wie lange es gedauert hätte. */
+/** Spult vor, bis `lauf` fertig ist, und sagt, wie lange es gedauert hätte. Danach läuft die Zeit weiter, bis auch das letzte Gerät geantwortet hat. */
 async function vorspulen<T>(lauf: () => Promise<T>, um = Date.now()): Promise<{ wert: T; sekunden: number }> {
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: um });
-	let fertig = false;
-	const p = lauf().finally(() => (fertig = true));
-	p.catch(() => undefined);
 	let ms = 0;
+	let sekunden = -1;
+	let fertig = false;
+	const p = lauf().finally(() => (sekunden = Math.round(ms / 1000)));
+	void p.catch(() => undefined).then(alles_hinaus).then(() => (fertig = true));
 	while (!fertig) {
 		await new Promise((f) => setImmediate(f));
 		if (ms > 120_000) throw new Error('hängt');
@@ -107,7 +109,7 @@ async function vorspulen<T>(lauf: () => Promise<T>, um = Date.now()): Promise<{ 
 		ms += 100;
 	}
 	vi.useRealTimers();
-	return { wert: await p, sekunden: Math.round(ms / 1000) };
+	return { wert: await p, sekunden };
 }
 /** Der Takt läuft zur Minute `m` nach dem Start. */
 async function minute(start: number, m: number) {
@@ -123,7 +125,8 @@ describe('Der Push-Dienst stört', () => {
 		expect(wert).toMatchObject({ zugestellt: 0, gescheitert: true });
 		expect(sekunden).toBeLessThan(10);
 		expect(await stand({ name: 'Rauch' })).toMatchObject({ neu: 1 });
-		expect(post.map((p) => p.titel)).toEqual(['Rauch']);
+		// Der nächste Alarm ist zugleich der nächste Versuch für den ersten.
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Rauch']);
 	});
 
 	it.each([
@@ -404,14 +407,18 @@ describe('Niemand ist zu erreichen', () => {
 		expect(ersatz.anfragen).toHaveLength(2);
 	});
 
-	it('endet der Alarm vorher, kommt weder er noch eine Entwarnung', async () => {
+	it('endet der Alarm vorher, kommt er trotzdem noch, und danach die Entwarnung', async () => {
 		await geraet('iphone');
-		stoerung(1);
+		stoerung(3);
 		vi.useFakeTimers({ toFake: ['Date'], now: START });
-		await stand({});
+		await stand({ schwere: 'critical' });
 		await stand();
-		for (let m = 1; m <= 5; m++) await minute(START, m);
-		expect(post).toEqual([]);
+		for (let m = 1; m <= 10; m++) await minute(START, m);
+		expect(post).toMatchObject([
+			{ titel: 'Platte', text: 'nas ist voll', schwere: 'critical', pfad: '/alarm/1', aktiv: 0 },
+			{ titel: 'Behoben: Platte', schwere: 'behoben', pfad: '/alarm/1', aktiv: 0 }
+		]);
+		expect(await verlauf()).toEqual(['Platte: 1 Gerät(e)', 'Behoben: Platte: 1 Gerät(e)']);
 	});
 
 	it('auch eine Entwarnung kommt nach, außer es feuert schon wieder', async () => {
@@ -425,14 +432,15 @@ describe('Niemand ist zu erreichen', () => {
 		expect(post.map((p) => p.titel)).toEqual(['A', 'B', 'B', 'Behoben: A']);
 	});
 
-	it('nach zwölf Stunden hilft eine Entwarnung niemandem mehr', async () => {
+	it.each([['eine Entwarnung', 0], ['ein Alarm, den noch niemand kennt', 1]])('auch nach Tagen kommt noch %s: Sonst stünde auf dem Handy, was längst vorbei ist, oder nie etwas', async (_, vor_dem_alarm) => {
 		await geraet('iphone');
 		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		if (vor_dem_alarm) stoerung(1);
 		await stand({});
-		stoerung(1);
+		if (!vor_dem_alarm) stoerung(1);
 		await stand();
-		await minute(START, 13 * 60);
-		expect(post.map((p) => p.titel)).toEqual(['Platte']);
+		await minute(START, 3 * 24 * 60);
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Behoben: Platte']);
 	});
 
 	const schicken = (e: AmEingang) =>
@@ -490,7 +498,7 @@ describe('Niemand ist zu erreichen', () => {
 		expect(await aktive()).toEqual([]);
 		stoerung(0);
 		for (let m = 2; m <= 15; m++) await minute(START, m);
-		expect(post).toEqual([]);
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Behoben: Platte']);
 	});
 
 	it('endet er während der Störung und beginnt wieder, bleibt der Absender auf dem Laufenden: Nach einer Ablehnung hielte er ihn für schon gemeldet', async () => {
@@ -540,7 +548,7 @@ describe('Niemand ist zu erreichen', () => {
 		await am.zu();
 	});
 
-	it('gemeldet, vorbei, feuert ungemeldet wieder, vorbei: Am Ende steht „Behoben“ auf dem Handy', async () => {
+	it('gemeldet, vorbei, feuert ungemeldet wieder, vorbei: Auch das zweite Mal kommt noch, und am Ende steht „Behoben“ auf dem Handy', async () => {
 		await geraet('iphone');
 		vi.useFakeTimers({ toFake: ['Date'], now: START });
 		await stand({ name: 'A' });
@@ -552,7 +560,7 @@ describe('Niemand ist zu erreichen', () => {
 		await stand();
 		stoerung(0);
 		for (let m = 3; m <= 20; m++) await minute(START, m);
-		expect(post.map((p) => p.titel)).toEqual(['A', 'Behoben: A']);
+		expect(post.map((p) => p.titel)).toEqual(['A', 'A', 'Behoben: A']);
 	});
 
 	it('wird das zweite Mal noch gemeldet, kommt für das erste keine Entwarnung mehr', async () => {
@@ -621,31 +629,40 @@ describe('Eine Flut von Alarmen, und niemand ist zu erreichen', () => {
 		expect((await vorspulen(() => webhook(), start + 90_000)).wert).toMatchObject({ zugestellt: 1 });
 	});
 
-	it('ein Alarm, den der Ersatzweg nicht mag, hält die anderen höchstens eine Minute auf', async () => {
+	it('zwei Alarme, die der Ersatzweg nicht mag, halten die anderen nicht auf', async () => {
 		await ersatz.zu();
 		ersatz = await gegenstelle((a) => (a.koerper.includes('Giftig') ? { status: 500 } : { json: {} }));
 		await mit_ersatz();
 		const start = Date.parse('2026-12-20T12:00:00Z');
 		vi.useFakeTimers({ toFake: ['Date'], now: start });
-		await stand({ name: 'Giftig', schwere: 'critical' }, { name: 'A' }, { name: 'B' });
-		await minute(start, 1);
-		await minute(start, 2);
-		expect((await verlauf()).sort()).toEqual(['A: Ersatzweg', 'B: Ersatzweg', 'Giftig: niemand']);
+		await stand({ name: 'Giftig1', schwere: 'critical' }, { name: 'Giftig2', schwere: 'critical' }, { name: 'A' }, { name: 'B' });
+		expect((await verlauf()).sort()).toEqual(['A: Ersatzweg', 'B: Ersatzweg', 'Giftig1: niemand', 'Giftig2: niemand']);
 	});
 
-	it('hat der Absender inzwischen aufgelegt, meldet Vink nicht trotzdem noch: Er versucht es ja wieder', async () => {
+	it.each([['er versucht es wieder', true], ['er versucht es nicht wieder, weil es vorbei ist', false]])('hat Alertmanager inzwischen aufgelegt, meldet Vink es trotzdem, genau einmal, und danach „Behoben“: %s', async (_, wieder) => {
+		const am = await gegenstelle((a) => ({ json: a.pfad.endsWith('/status') ? { uptime: '2026-12-01T00:00:00Z' } : [] }));
+		await verbinden('alertmanager', am.url);
 		await geraet('iphone');
-		antworten.iphone = ['nie'];
-		const auflegen = new AbortController();
-		await vorspulen(async () => {
-			const erster = webhook();
-			const e = { ...eingang(), groupKey: 'zweiter' };
-			const zweiter = webhook_annehmen(e, JSON.stringify(e), 'schluessel:x', auflegen.signal);
-			auflegen.abort();
-			await erster;
-			await expect(zweiter).rejects.toThrow(/aufgelegt/);
-		});
-		expect(versuche).toHaveLength(1);
+		const e = { ...eingang(), alerts: eingang().alerts.map((a) => ({ ...a, startsAt: new Date(Date.now() - 1000).toISOString() })) };
+		expect(await webhook_annehmen(e, JSON.stringify(e), 'schluessel:x', AbortSignal.abort())).toMatchObject({ zugestellt: 1 });
+		// Solange er feuert, ist es Sache von Alertmanager.
+		await takt({ nachholen: true });
+		if (wieder) expect(await webhook(e)).toMatchObject({ zugestellt: 1 });
+		expect(post.map((p) => p.titel)).toEqual(['Platte']);
+		if (wieder) await webhook({ ...eingang('resolved'), alerts: e.alerts.map((a) => ({ ...a, status: 'resolved', endsAt: new Date().toISOString() })) });
+		await abgleichen();
+		for (let i = 0; i < 3; i++) await takt({ nachholen: true });
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Behoben: Platte']);
+		await am.zu();
+	});
+
+	it('gleicht Vink ihn nicht ab, meldet es gleich, und der zweite Versuch kommt nicht doppelt', async () => {
+		await geraet('iphone');
+		const e = eingang();
+		expect(await webhook_annehmen(e, JSON.stringify(e), 'schluessel:x', AbortSignal.abort())).toMatchObject({ zugestellt: 1 });
+		await takt({ nachholen: true });
+		expect(await webhook()).toMatchObject({ zugestellt: 1 });
+		expect(post).toHaveLength(1);
 	});
 
 	it('wer sonst aufgelegt hat, versucht es womöglich nicht wieder: Das meldet Vink trotzdem', async () => {
@@ -684,6 +701,221 @@ it('beim Beenden schreibt Vink noch auf, was der Takt gerade verschickt', async 
 	// Und danach rührt sich nichts mehr.
 	await vi.advanceTimersByTimeAsync(300_000);
 	expect(sendNotification).toHaveBeenCalledTimes(1);
+});
+
+describe('Hängt der Push-Dienst', () => {
+	/** Die nächste Mitteilung bleibt beim Push-Dienst liegen, bis `los()`. */
+	async function haengt() {
+		let los = () => {};
+		const unterwegs = new Promise<void>((da) =>
+			sendNotification.mockImplementationOnce(async (_, inhalt: string) => {
+				da();
+				await new Promise<void>((f) => (los = f));
+				post.push({ an: 'iphone', ...JSON.parse(inhalt) });
+			})
+		);
+		return { unterwegs, los: () => los() };
+	}
+	const namen = async () => (await aktive()).map((a) => a.name).sort();
+	/** Bis es in der Datenbank steht. */
+	const bis = async (gilt: () => Promise<boolean>) => {
+		for (let i = 0; i < 400; i++) {
+			if (await gilt()) return;
+			await new Promise((f) => setTimeout(f, 5));
+		}
+		throw new Error('kam nie an');
+	};
+
+	it('steht der nächste Brand trotzdem gleich da, auf jedem Weg, und danach geht alles der Reihe nach hinaus', async () => {
+		await geraet('iphone');
+		const push = await haengt();
+		const erster = webhook();
+		await push.unterwegs;
+		const vorher = vink_stand().nummer;
+		const e = { ...eingang(), version: '1', groupLabels: { alertname: 'Rauch' }, commonAnnotations: { summary: 'Rauch' }, alerts: eingang().alerts.map((a) => ({ ...a, fingerprint: 'r', labels: { alertname: 'Rauch' } })) };
+		const zweiter = webhook_annehmen(e, JSON.stringify(e), 'schluessel:x');
+		const dritter = stand({ name: 'Wasser' });
+		await bis(async () => (await aktive()).length === 3);
+		expect(await namen()).toEqual(['Platte', 'Rauch', 'Wasser']);
+		expect(vink_stand().nummer).toBeGreaterThan(vorher);
+		expect(post).toEqual([]);
+		push.los();
+		expect(await Promise.all([erster, zweiter, dritter])).toMatchObject([{ zugestellt: 1 }, { zugestellt: 1 }, { neu: 1 }]);
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Rauch', 'Wasser']);
+		expect(post.map((p) => p.aktiv)).toEqual([1, 3, 3]);
+	});
+
+	it('ist ein Alarm vorbei, bevor er an die Reihe kam, geht er trotzdem noch hinaus, und danach „Behoben“', async () => {
+		await geraet('iphone');
+		const push = await haengt();
+		const erster = webhook();
+		await push.unterwegs;
+		const an = stand({ name: 'Rauch' });
+		const aus = stand();
+		await bis(async () => (await db.select().from(alarm).where(eq(alarm.name, 'Rauch')))[0]?.zustand === 'behoben');
+		push.los();
+		await Promise.all([erster, an, aus]);
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Rauch', 'Behoben: Rauch']);
+		await takt({ nachholen: true });
+		expect(post).toHaveLength(3);
+	});
+
+	it.each([['ein voller Stand', false], ['ein Webhook', true]])('endet ein Alarm, während seine Mitteilung noch unterwegs ist, kommt die Entwarnung danach: %s', async (_, ueber_webhook) => {
+		await geraet('iphone');
+		const senden = (status: 'firing' | 'resolved') => {
+			const e = { ...eingang(status), version: '1', alerts: eingang(status).alerts.map((a) => ({ ...a, endsAt: status === 'resolved' ? new Date().toISOString() : '' })) };
+			return ueber_webhook ? webhook_annehmen(e, JSON.stringify(e), 'schluessel:x') : stand(...(status === 'firing' ? [{}] : []));
+		};
+		const push = await haengt();
+		const an = senden('firing');
+		await push.unterwegs;
+		const aus = senden('resolved');
+		await bis(async () => (await aktive()).length === 0);
+		push.los();
+		await Promise.all([an, aus]);
+		await takt({ nachholen: true });
+		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Behoben: Platte']);
+		expect(await verlauf()).toEqual(['Platte: 1 Gerät(e)', 'Behoben: Platte: 1 Gerät(e)']);
+	});
+
+	it('kommt ein Webhook erst dran, wenn sein Alarm schon vorbei ist, heißt er im Verlauf nicht stummgeschaltet', async () => {
+		await geraet('iphone');
+		const push = await haengt();
+		const erster = stand({ name: 'Rauch' });
+		await push.unterwegs;
+		const senden = (status: 'firing' | 'resolved') => {
+			const e = { ...eingang(status), version: '1', alerts: eingang(status).alerts.map((a) => ({ ...a, endsAt: status === 'resolved' ? new Date().toISOString() : '' })) };
+			return webhook_annehmen(e, JSON.stringify(e), 'schluessel:x');
+		};
+		const alle = [senden('firing'), senden('resolved')];
+		await bis(async () => (await db.select().from(alarm).where(eq(alarm.name, 'Platte')))[0]?.zustand === 'behoben');
+		push.los();
+		await Promise.all([erster, ...alle]);
+		expect(await verlauf()).toEqual(['Rauch: 1 Gerät(e)', 'Platte: 1 Gerät(e)', 'Behoben: Platte: 1 Gerät(e)']);
+	});
+
+	it('wartet niemand darauf, der gerade etwas getippt hat', async () => {
+		await geraet('iphone');
+		await stand_uebernehmen('schluessel:app', []);
+		await db.insert(alarm).values({ fingerabdruck: 'schluessel:app:f', name: 'Rauch', zustand: 'feuert', beginn: new Date(), labels: { alertname: 'Rauch' }, annotationen: { summary: 'Rauch' }, absender: 'schluessel:app' });
+		const push = await haengt();
+		await nachziehen();
+		await push.unterwegs;
+		expect(post).toEqual([]);
+		push.los();
+		await takt();
+		expect(post.map((p) => p.titel)).toEqual(['Rauch']);
+	});
+
+	it('wartet Vink beim Beenden noch, bis hinaus ist, was eine Aktion angestoßen hat', async () => {
+		await geraet('iphone');
+		await db.insert(alarm).values({ fingerabdruck: 'schluessel:app:f', name: 'Rauch', zustand: 'feuert', beginn: new Date(), labels: { alertname: 'Rauch' }, annotationen: { summary: 'Rauch' }, absender: 'schluessel:app' });
+		const push = await haengt();
+		await nachziehen();
+		await push.unterwegs;
+		let zu_ende = false;
+		const ende = stoppen().then(() => (zu_ende = true));
+		await new Promise((f) => setTimeout(f, 20));
+		expect(zu_ende).toBe(false);
+		push.los();
+		await ende;
+		expect((await aktive())[0].gemeldetAm).not.toBeNull();
+	});
+
+	it('geht Vink aus, bevor eine Entwarnung hinaus ist, holt der Takt sie nach dem Neustart nach', async () => {
+		await geraet('iphone');
+		await stand({ name: 'Rauch' });
+		// So steht es in der Datenbank, wenn der Prozess zwischen Eintragen und Verschicken endet.
+		await db.update(alarm).set({ zustand: 'behoben', ende: new Date(), entwarnungOffen: true });
+		for (let i = 0; i < 3; i++) await takt({ nachholen: true });
+		expect(post.map((p) => p.titel)).toEqual(['Rauch', 'Behoben: Rauch']);
+	});
+});
+
+it('nennt keine Zahl fürs Symbol, solange Vink nicht weiß, was Alertmanager noch kennt', async () => {
+	let geht = true;
+	const am = await gegenstelle((a) => (a.pfad.startsWith('/api/v2/alerts') && !geht ? { status: 503 } : { json: a.pfad.endsWith('/status') ? { uptime: '2026-12-01T00:00:00Z' } : [] }));
+	await verbinden('alertmanager', am.url);
+	await geraet('iphone');
+	await abgleichen();
+	await stand({});
+	geht = false;
+	await abgleichen();
+	await stand();
+	geht = true;
+	await abgleichen();
+	await stand({});
+	expect(post.map((p) => [p.titel, p.aktiv])).toEqual([['Platte', 1], ['Behoben: Platte', undefined], ['Platte', 1]]);
+	await am.zu();
+});
+
+describe('Die Folge', () => {
+	it('wächst mit jeder Mitteilung, auch wenn jemand eine alte Sicherung der Datenbank einspielt', async () => {
+		await geraet('iphone');
+		await stand({ name: 'A' });
+		await stand({ name: 'A' }, { name: 'B' });
+		await db.execute(sql`select setval('push_folge', 1, false)`);
+		await stand({ name: 'B' });
+		await nachtruhe_pruefen();
+		await stand();
+		const folgen = post.map((p) => p.folge);
+		expect(folgen).toHaveLength(4);
+		expect(folgen).toEqual([...folgen].sort((a, b) => a - b));
+		expect(new Set(folgen).size).toBe(4);
+		// Keine steht unter der Uhrzeit in Millisekunden: So weit kam vorher keine, auch nicht in einer Flut.
+		expect(folgen[0]).toBeGreaterThan(Date.now() - 60_000);
+	});
+
+	it('auch nach einer Flut: Startet Vink danach mit einer alten Sicherung, gilt die nächste trotzdem als neu', async () => {
+		await geraet('iphone');
+		/** Ein neuer Prozess auf einer alten Sicherung: Er weiß nicht, was der vorige vergab. */
+		const neu_starten = async () => {
+			vi.resetModules();
+			await db.execute(sql`select setval('push_folge', 1, false)`);
+			return (await import('#lib/server/push')).an_benutzer;
+		};
+		const vorher = await neu_starten();
+		await Promise.all(Array.from({ length: 60 }, () => vorher(person, { titel: 'Flut' })));
+		await new Promise((f) => setTimeout(f, 300));
+		const nachher = await neu_starten();
+		await nachher(person, { titel: 'Danach' });
+		expect(post).toHaveLength(61);
+		expect(post.at(-1)!.folge).toBeGreaterThan(Math.max(...post.slice(0, -1).map((p) => p.folge)));
+	});
+
+	it('zählt weiter, wenn sich die Datenbank gerade verschluckt, und fehlt nur gleich nach dem Start. Der Alarm kommt immer', async () => {
+		await geraet('iphone');
+		const echt = db.select.bind(db);
+		const verschluckt = () =>
+			vi.spyOn(db, 'select').mockImplementation(((was?: Record<string, unknown>) => {
+				if (was && Object.keys(was).join() === 'n') throw new Error('Connection terminated');
+				return echt(was as never);
+			}) as typeof db.select);
+		await stand({ name: 'A' });
+		const s = verschluckt();
+		await stand({ name: 'A' }, { name: 'B' });
+		s.mockRestore();
+		await stand({ name: 'A' }, { name: 'B' }, { name: 'C' });
+		expect(post.map((p) => p.titel)).toEqual(['A', 'B', 'C']);
+		expect(post[1].folge).toBeGreaterThan(post[0].folge);
+		expect(post[2].folge).toBeGreaterThan(post[1].folge);
+		// Ein neuer Prozess weiß nicht, was der vorige vergab. Eine zu kleine wäre schlimmer als keine.
+		vi.resetModules();
+		const nochmal = verschluckt();
+		await (await import('#lib/server/push')).an_benutzer(person, { titel: 'Danach' });
+		nochmal.mockRestore();
+		expect(post.at(-1)!.titel).toBe('Danach');
+		expect(post.at(-1)!.folge).toBeUndefined();
+	});
+
+	it('und jede nennt, bei welcher Nummer Vink stand: Eine Seite, die das schon zeigt, fragt nicht noch einmal', async () => {
+		await geraet('iphone');
+		await stand({ name: 'A' });
+		const [lauf, nummer] = post[0].stand.split(' ');
+		expect(lauf).toBe(vink_stand().lauf);
+		expect(Number(nummer)).toBeGreaterThan(0);
+		expect(Number(nummer)).toBeLessThanOrEqual(vink_stand().nummer);
+	});
 });
 
 describe('Jede Mitteilung genau einmal', () => {
@@ -743,7 +975,7 @@ describe('Jede Mitteilung genau einmal', () => {
 		expect(post).toHaveLength(2);
 	});
 
-	it('stolpert die Datenbank beim Nachholen, fehlt danach keine Entwarnung', async () => {
+	it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])('stolpert die Datenbank beim Nachholen, fehlt danach keine Entwarnung und keine kommt doppelt (Abfrage %i)', async (abfrage) => {
 		await geraet('iphone');
 		await stand({ name: 'A' }, { name: 'B' });
 		antworten.iphone = [403];
@@ -751,10 +983,10 @@ describe('Jede Mitteilung genau einmal', () => {
 		const echt = db.select.bind(db);
 		let mal = 0;
 		const s = vi.spyOn(db, 'select').mockImplementation(((...a: []) => {
-			if (++mal === 4) throw new Error('Connection terminated');
+			if (++mal === abfrage) throw new Error('Connection terminated');
 			return echt(...a);
 		}) as typeof db.select);
-		await expect(takt({ nachholen: true })).rejects.toThrow();
+		await takt({ nachholen: true }).catch(() => undefined);
 		s.mockRestore();
 		for (let m = 0; m < 3; m++) await takt({ nachholen: true });
 		expect(post.map((p) => p.titel).sort()).toEqual(['A', 'B', 'Behoben: A', 'Behoben: B']);
@@ -781,7 +1013,7 @@ describe('Jede Mitteilung genau einmal', () => {
 		expect(post).toHaveLength(100);
 	});
 
-	it('wird ein Alarm von Hand beendet, während er dran wäre, gibt es keine Entwarnung für nichts', async () => {
+	it('wird ein Alarm von Hand beendet, während er dran wäre, erfahren ihn die anderen trotzdem, und es gibt keine Entwarnung für nichts', async () => {
 		await geraet('iphone');
 		await alarm_stummschalten({ name: 'Platte', labels: {} }, 'alle', new Date(Date.now() + 3600_000), 'anna');
 		await stand({});
@@ -789,11 +1021,15 @@ describe('Jede Mitteilung genau einmal', () => {
 		const [a] = await aktive();
 		for (let i = 0; i < 12; i++) {
 			await db.update(alarm).set({ zustand: 'feuert', ende: null, gemeldetAm: null, unterdrueckt: false });
+			post = [];
 			const lauf = takt();
 			for (let j = 0; j < i; j++) await db.select().from(stummschaltung);
 			await beenden(eq(alarm.id, a.id));
 			await lauf;
+			await takt();
+			const titel = post.map((p) => p.titel);
+			// Ging er schon hinaus, weiß es, wer ihn beendet hat. Sonst kommt beides.
+			expect([['Platte'], ['Platte', 'Behoben: Platte']]).toContainEqual(titel);
 		}
-		expect(post.filter((p) => p.titel.startsWith('Behoben'))).toEqual([]);
 	});
 });

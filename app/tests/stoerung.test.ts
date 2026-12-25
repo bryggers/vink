@@ -10,24 +10,29 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asc, eq } from 'drizzle-orm';
+import { alarm_stummschalten } from '#lib/server/alarm_stumm';
 import { abgleich_stand, abgleichen, aktive, ruhe, zahl_aktiv, zahl_gilt } from '#lib/server/alarme';
 import { absender_kennung, schluessel_anlegen, schluessel_widerrufen } from '#lib/server/api_schluessel';
 import { bereich_sichern, eigene_bereiche } from '#lib/server/bereiche';
 import { db } from '#lib/server/db';
-import { alarm, stummschaltung, verbindung } from '#lib/server/db/schema';
+import { alarm, meldung, stummschaltung, verbindung, type Alarm } from '#lib/server/db/schema';
 import { stand_lesen, stand_uebernehmen, takt, webhook_annehmen } from '#lib/server/eingang';
 import { am_alarm_erledigen } from '#lib/server/erledigen';
 import { batterie_zusaetze, batterien, batterien_bereithalten } from '#lib/server/pleje';
-import { alarm_stummschalten, aufheben, stummschaltungen, verlaengern } from '#lib/server/stummschaltungen';
+import { aufheben, nachsehen, passt, stummschalten, stummschaltungen, verlaengern } from '#lib/server/stummschaltungen';
 import { stand } from '#lib/server/live';
 import { eingang_lesen, type AmEingang } from '#lib/server/text';
 import { starten, stoppen } from '#lib/server/takt';
 import { trennen, verbindungen_vergessen } from '#lib/server/verbindungen';
-import { wartung_beginnen, zuruecknehmen } from '#lib/server/wartung';
+import { nachziehen, umfeld_holen, wartung_beginnen, zuruecknehmen } from '#lib/server/wartung';
 import { pleje_verbinden } from '#lib/server/verbund';
 import { load as rahmen_laden } from '../src/routes/+layout.server';
+import { GET as api_alarme } from '../src/routes/api/v1/alarme/+server';
 import { actions as aktiv_aktionen, load as aktiv_laden } from '../src/routes/aktiv/+page.server';
+import { actions as alarm_aktionen } from '../src/routes/alarm/[id]/+page.server';
+import { actions as stumm_aktionen, load as stumm_laden } from '../src/routes/stumm/+page.server';
 import { falsches_pleje, MELDER, SCHLUESSEL } from './falsches_pleje';
+import { abgleicher_fuer, trifft_text } from '#lib/wartung';
 import { gegenstelle, leeren, verbinden } from './hilfe';
 
 type Gegenstelle = Awaited<ReturnType<typeof gegenstelle>>;
@@ -97,14 +102,25 @@ async function alertmanager() {
 		/** Einmal: führt es aus, und die Verbindung reißt vor der Antwort. `danach_aus`: Danach ist er ganz weg. */
 		reisst: null as 'POST' | 'DELETE' | null,
 		danach_aus: false,
+		/** Beim nächsten Aufheben reißt die Verbindung nicht nur, es geschieht auch nichts. */
+		vergisst: false,
 		/** Einmal: Die Verbindung reißt, bevor er etwas tut. */
 		verpasst: null as 'POST' | 'DELETE' | null,
 		/** Einmal: Er lehnt ab. */
 		nein: false,
+		/** Einmal: Er legt sie an, aber ein Proxy davor hat die Geduld verloren. */
+		zu_lange: false,
+		/** Einmal: Die Verbindung reißt, und die Schaltung legt er erst mit `ankommen` an. */
+		haengt: false,
+		ankommen: () => {},
 		/** Einmal: Er legt sie an und antwortet mit nichts. */
 		ohne_antwort: false,
 		/** Läuft, während er die Schaltungen aufzählt. */
-		beim_zaehlen: null as (() => Promise<unknown>) | null
+		beim_zaehlen: null as (() => Promise<unknown>) | null,
+		/** Läuft, wenn seine Aufzählung feststeht, aber noch nicht angekommen ist. */
+		nach_dem_zaehlen: null as (() => Promise<unknown>) | null,
+		/** Läuft, bevor er eine aufhebt. */
+		vor_dem_aufheben: null as (() => Promise<unknown>) | null
 	};
 	const server = createServer(async (q, s) => {
 		if (am.aus) return void q.socket.destroy();
@@ -133,11 +149,16 @@ async function alertmanager() {
 		if (q.url === '/api/v2/silences' && q.method === 'POST') {
 			if (am.nein) return (am.nein = false), void s.writeHead(400, { 'content-type': 'application/json' }).end('"bad silence"');
 			const id = randomUUID();
-			// Wie das Original: Ändern beendet die alte und legt eine neue an.
-			const neu = JSON.parse(koerper);
-			const alte = am.stumm.find((x) => x.id === neu.id);
-			if (alte) alte.endsAt = new Date().toISOString();
-			am.stumm.push({ ...neu, id });
+			const anlegen = () => {
+				// Wie das Original: Ändern beendet die alte und legt eine neue an.
+				const neu = JSON.parse(koerper);
+				const alte = am.stumm.find((x) => x.id === neu.id);
+				if (alte) alte.endsAt = new Date().toISOString();
+				am.stumm.push({ ...neu, id });
+			};
+			if (am.haengt) return (am.haengt = false), (am.ankommen = anlegen), void q.socket.destroy();
+			anlegen();
+			if (am.zu_lange) return (am.zu_lange = false), void s.writeHead(408, { 'content-type': 'application/json' }).end('{"message":"request timeout"}');
 			if (am.ohne_antwort) return (am.ohne_antwort = false), void s.writeHead(200, { 'content-type': 'application/json' }).end();
 			return json({ silenceID: id });
 		}
@@ -147,8 +168,12 @@ async function alertmanager() {
 		const jetzt = new Date().toISOString();
 		const mit = (x: Record<string, unknown>) => ({ ...x, status: { state: (x.endsAt as string) <= jetzt ? 'expired' : 'active' } });
 		const eine = am.stumm.find((x) => q.url!.endsWith(`/silence/${x.id}`));
-		if (eine && q.method === 'DELETE') return (eine.endsAt = jetzt), json({});
-		return json(eine ? mit(eine) : am.stumm.map(mit));
+		if (eine && q.method === 'DELETE') return await am.vor_dem_aufheben?.(), am.vergisst || (eine.endsAt = jetzt), (am.vergisst = false), json({});
+		const liste = am.stumm.map(mit);
+		const g = eine ? null : am.nach_dem_zaehlen;
+		if (g) am.nach_dem_zaehlen = null;
+		await g?.();
+		return json(eine ? mit(eine) : liste);
 	});
 	await new Promise<void>((f) => server.listen(0, '127.0.0.1', f));
 	zu.push(() => new Promise<void>((f) => (server.closeAllConnections(), server.close(() => f()))));
@@ -202,6 +227,52 @@ describe('Alertmanager startet neu', () => {
 		expect(await abgleichen()).toEqual({ aktiv: 0, behoben: 1 });
 	});
 
+	const gilt = async () => [abgleich_stand()?.ok, abgleich_stand()?.anlauf, await zahl_gilt()];
+
+	it('und Vink kennt selbst noch keinen Alarm: Auch dann entwarnt eine leere Liste nicht', async () => {
+		const am = await alertmanager();
+		am.seit = new Date(Date.now() - 10_000).toISOString();
+		await abgleichen();
+		expect(await gilt()).toEqual([true, true, false]);
+		// Sobald er alles wissen muss, erfahren es offene Seiten.
+		const vorher = stand().nummer;
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10 * 60_000 });
+		await abgleichen();
+		expect(await gilt()).toEqual([true, false, true]);
+		expect(stand().nummer).toBeGreaterThan(vorher);
+	});
+
+	it('während seine Liste unterwegs ist: Sie kam noch von davor, oder schon von danach', async () => {
+		const am = await alertmanager();
+		am.unterwegs = async () => (am.seit = new Date().toISOString());
+		await abgleichen();
+		expect(await gilt()).toEqual([true, true, false]);
+	});
+
+	it.each([['das Nulljahr', '0001-01-01T00:00:00Z'], ['eine Zeit in der Zukunft', '2027-06-01T00:00:00Z'], ['Unsinn', 'gestern'], ['nichts', null]])('und nennt als Beginn %s: Dann zählt, wie lange Vink ihn ohne Lücke sieht', async (_, seit) => {
+		const am = await alertmanager();
+		const um = (m: number) => vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-20T10:00:00Z') + m * 60_000 });
+		am.seit = seit;
+		am.alarme = [aktiv({ seit: '2026-12-20T09:00:00Z' })];
+		um(0);
+		await abgleichen();
+		am.alarme = [];
+		um(9);
+		expect(await abgleichen()).toEqual({ aktiv: 0, behoben: 0 });
+		expect(await gilt()).toEqual([true, true, false]);
+		// War er zwischendurch weg, beginnt es von vorn.
+		am.aus = true;
+		await abgleichen();
+		am.aus = false;
+		um(12);
+		expect(await abgleichen()).toEqual({ aktiv: 0, behoben: 0 });
+		um(21);
+		expect(await abgleichen()).toEqual({ aktiv: 0, behoben: 0 });
+		um(22);
+		expect(await abgleichen()).toEqual({ aktiv: 0, behoben: 1 });
+		expect(await gilt()).toEqual([true, false, true]);
+	});
+
 	it('und kennt noch keinen Alarm: Das heißt nicht, dass alles vorbei ist', async () => {
 		const am = await alertmanager();
 		am.alarme = [aktiv({ host: 'a' }), aktiv({ host: 'b' })];
@@ -217,9 +288,73 @@ describe('Alertmanager startet neu', () => {
 		await alarmmanager(roh({ host: 'b', status: 'resolved' }));
 		expect(await zustaende()).toEqual(['a feuert', 'b behoben']);
 		// Nach zehn Minuten ist, was fehlt, wirklich vorbei.
-		am.seit = new Date(Date.now() - 11 * 60_000).toISOString();
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11 * 60_000 });
 		am.alarme = [];
 		expect(await abgleichen()).toEqual({ aktiv: 0, behoben: 1 });
+	});
+
+	describe('Vink zählt nach seiner eigenen Uhr', () => {
+		const START = Date.parse('2026-12-20T10:00:00Z');
+		const minute = (m: number) => vi.useFakeTimers({ toFake: ['Date'], now: START + m * 60_000 });
+		const uptime = (m: number) => new Date(START + m * 60_000).toISOString();
+		const entwarnt = async () => (await abgleichen()).behoben > 0;
+
+		it.each([
+			['elf Minuten nach', -11, 10],
+			['um Jahre nach', -3 * 365 * 24 * 60, 10],
+			['richtig', 0, 10],
+			// Was er selbst sagt, kann den Anlauf nur verlängern.
+			['vier Minuten vor', 4, 14],
+			['um Tage vor', 3 * 24 * 60, 10]
+		])('und die von Alertmanager geht %s', async (_, daneben, bis) => {
+			const am = await alertmanager();
+			am.alarme = [aktiv({ seit: '2026-12-20T09:00:00Z' })];
+			minute(-5);
+			await abgleichen();
+			// Er startet neu und kennt noch nichts.
+			am.alarme = [];
+			am.seit = uptime(daneben);
+			for (const m of [0, 1, 5, bis - 0.1]) {
+				minute(m);
+				expect(await entwarnt(), `nach ${m} Minuten`).toBe(false);
+				expect(await gilt()).toEqual([true, true, false]);
+			}
+			minute(bis);
+			expect(await entwarnt()).toBe(true);
+			expect(await gilt()).toEqual([true, false, true]);
+		});
+
+		it('sagt er danach einmal nichts, geht der Anlauf trotzdem weiter', async () => {
+			const am = await alertmanager();
+			am.alarme = [aktiv({ seit: '2026-12-20T09:00:00Z' })];
+			minute(-60);
+			await abgleichen();
+			am.alarme = [];
+			am.seit = uptime(0);
+			minute(0);
+			await abgleichen();
+			am.seit = null;
+			minute(1);
+			expect(await entwarnt()).toBe(false);
+		});
+
+		it('startet Vink selbst neu, glaubt es ihm beim ersten Mal: Sonst hieße es nach jedem Update zehn Minuten lang „Stand unbekannt“', async () => {
+			const am = await alertmanager();
+			minute(0);
+			am.seit = uptime(-11);
+			await abgleichen();
+			expect(await gilt()).toEqual([true, false, true]);
+		});
+
+		it('stehen zwei hinter einer Adresse, antworten sie abwechselnd, und das ist kein Neustart', async () => {
+			const am = await alertmanager();
+			for (let m = 0; m < 30; m++) {
+				minute(m);
+				am.seit = m % 2 ? uptime(-7000) : uptime(-9000);
+				await abgleichen();
+			}
+			expect(await gilt()).toEqual([true, false, true]);
+		});
 	});
 });
 
@@ -288,6 +423,22 @@ describe('Alertmanager antwortet nicht richtig', () => {
 		expect(stand().nummer).toBe(nummer + 2);
 	});
 
+	it('sagt es auch Programmen: Ihre Zahlen gelten dann nicht, und seit wann, steht dabei', async () => {
+		const zahlen = async () => ((await (await api_alarme({ url: new URL('https://vink.test/api/v1/alarme'), locals: {} } as never)).json()) as { zahlen: { alle: number; gilt: boolean; stand_um: string | null } }).zahlen;
+		const am = await alertmanager();
+		expect(await zahlen()).toMatchObject({ gilt: false, stand_um: null });
+		await abgleichen();
+		const gut = await zahlen();
+		expect(gut).toMatchObject({ gilt: true, stand_um: expect.any(String) });
+		am.aus = true;
+		await abgleichen();
+		expect(await zahlen()).toMatchObject({ gilt: false, stand_um: gut.stand_um });
+		am.aus = false;
+		am.seit = new Date().toISOString();
+		await abgleichen();
+		expect(await zahlen()).toMatchObject({ gilt: false, stand_um: gut.stand_um });
+	});
+
 	it('hat er seit dem Start noch nie geantwortet, gilt die Zahl nicht, und die erste Antwort erfahren offene Seiten auch, wenn sie nichts ändert', async () => {
 		const am = await alertmanager();
 		expect([abgleich_stand(), await zahl_gilt()]).toEqual([null, false]);
@@ -301,19 +452,37 @@ describe('Alertmanager antwortet nicht richtig', () => {
 		expect([await zahl_gilt(), stand().nummer]).toEqual([true, nummer + 1]);
 	});
 
+	const bis = async (da: () => boolean) => {
+		for (let i = 0; i < 5000 && !da(); i++) await new Promise((f) => setImmediate(f));
+		return da();
+	};
+
 	it('nach dem Start fragt Vink sofort, und bald noch einmal, wenn Alertmanager gerade erst mitstartet', async () => {
 		const am = await alertmanager();
 		am.aus = true;
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-		const bis = async (da: () => boolean) => {
-			for (let i = 0; i < 5000 && !da(); i++) await new Promise((f) => setImmediate(f));
-			return da();
-		};
 		starten();
 		await vi.advanceTimersByTimeAsync(200);
 		expect(await bis(() => abgleich_stand()?.ok === false)).toBe(true);
 		am.aus = false;
 		await vi.advanceTimersByTimeAsync(3000);
+		expect(await bis(() => abgleich_stand()?.ok === true)).toBe(true);
+		await stoppen();
+	});
+
+	it('scheitert der erste Versuch erst nach langem Warten, kommt der zweite trotzdem bald danach', async () => {
+		const am = await alertmanager();
+		let scheitern: (() => void) | null = null;
+		am.antwort = (_, s) => void (scheitern = () => ((am.antwort = null), s.writeHead(503).end()));
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+		starten();
+		await vi.advanceTimersByTimeAsync(8000);
+		expect(await bis(() => scheitern !== null)).toBe(true);
+		scheitern!();
+		expect(await bis(() => abgleich_stand()?.ok === false)).toBe(true);
+		await vi.advanceTimersByTimeAsync(2900);
+		expect(abgleich_stand()?.ok).toBe(false);
+		await vi.advanceTimersByTimeAsync(100);
 		expect(await bis(() => abgleich_stand()?.ok === true)).toBe(true);
 		await stoppen();
 	});
@@ -440,6 +609,44 @@ describe('Derselbe Alarm mit anderem Beginn', () => {
 		// Und eine verspätete Meldung des vorigen Mals lässt es nicht doppelt feuern.
 		await grafana(roh({ seit: frueher.seit }));
 		expect(await aktive()).toHaveLength(1);
+	});
+
+	it.each([
+		['fehlt', undefined],
+		['ist das Jahr 1', '0001-01-01T00:00:00Z']
+	])('auch nicht, wenn ihr Beginn %s: Es zählt, wann sie ihn enden lässt', async (_, seit) => {
+		const um = (t: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`2026-12-20T${t}Z`) });
+		const ohne = (teil: Teil) => ({ ...roh(teil), startsAt: seit });
+		const ende = ohne({ status: 'resolved', bis: '2026-12-20T10:05:00Z' });
+		um('10:00:00');
+		await grafana(ohne({}));
+		um('10:05:01');
+		await grafana(ende);
+		um('10:06:00');
+		await grafana(roh({ seit: '2026-12-20T10:05:30Z' }));
+		ersatz.anfragen.length = 0;
+		const verlauf = async () => (await db.select().from(meldung)).length;
+		const vorher = await verlauf();
+		await grafana(ende);
+		expect([await zustaende(), gemeldet(), await verlauf()]).toEqual([['nas behoben', 'nas feuert'], [], vorher]);
+		// Das eigene Ende findet ihn.
+		await grafana(ohne({ status: 'resolved', bis: '2026-12-20T10:05:50Z' }));
+		expect(await zustaende()).toEqual(['nas behoben', 'nas behoben']);
+	});
+
+	it('und „Behoben“ geht nicht hinaus, solange derselbe schon wieder feuert, auch wenn Alertmanager es schickt', async () => {
+		await alertmanager();
+		const frueher = { seit: '2026-12-20T10:00:00Z', bis: '2026-12-20T10:05:00Z' };
+		await alarmmanager(roh({ seit: frueher.seit }), roh({ host: 'web', seit: frueher.seit }));
+		await alarmmanager(roh({ seit: '2026-12-20T10:06:00Z' }), roh({ host: 'web', seit: frueher.seit }));
+		ersatz.anfragen.length = 0;
+		const verlauf = async () => (await db.select().from(meldung)).length;
+		const vorher = await verlauf();
+		await alarmmanager(roh({ status: 'resolved', ...frueher }));
+		expect([gemeldet(), await zustaende(), await verlauf()]).toEqual([[], ['nas behoben', 'web feuert', 'nas feuert'], vorher]);
+		// Was wirklich vorbei ist, sagt es weiter.
+		await alarmmanager(roh({ status: 'resolved', ...frueher }), roh({ host: 'web', status: 'resolved', ...frueher }));
+		expect(gemeldet()).toEqual(['resolved PlatteFastVoll: r:web']);
 	});
 
 	it('ein späterer Beginn ist ein neues Mal, auch wenn das Ende davor nie ankam', async () => {
@@ -569,6 +776,32 @@ describe('Stumm', () => {
 		expect(gemeldet()).toEqual(['firing A: f:nas']);
 	});
 
+	it.each([['mit', true], ['ohne', false]])('auch nicht, wenn eine Liste von davor erst danach ankommt, %s Ausfall', async (_, ausfall) => {
+		const am = await alertmanager();
+		const { id } = await alarm_stummschalten({ name: 'A', labels: {} }, 'alle', new Date(Date.now() + 3600_000), 'anna');
+		am.nach_dem_zaehlen = () => aufheben(id);
+		expect((await stummschaltungen()).filter((s) => s.status.state === 'active')).toEqual([]);
+		am.aus = ausfall;
+		await stand_uebernehmen('schluessel:app', stand());
+		expect(gemeldet()).toEqual(['firing A: f:nas']);
+	});
+
+	it('auch keine, nach der jemand fragte, während das Aufheben noch lief', async () => {
+		const am = await alertmanager();
+		const { id } = await alarm_stummschalten({ name: 'A', labels: {} }, 'alle', new Date(Date.now() + 3600_000), 'anna');
+		let aufgehoben = () => {};
+		const danach = new Promise<void>((f) => (aufgehoben = f));
+		let alte: ReturnType<typeof stummschaltungen>;
+		am.vor_dem_aufheben = () =>
+			new Promise<void>((steht_fest) => {
+				am.nach_dem_zaehlen = () => (steht_fest(), danach);
+				alte = stummschaltungen();
+			});
+		await aufheben(id);
+		aufgehoben();
+		expect((await alte!).filter((s) => s.status.state === 'active')).toEqual([]);
+	});
+
 	it('und was Vink vor Stunden zuletzt gelesen hat, auch nicht: lieber einmal zu viel', async () => {
 		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00Z') });
 		const am = await alertmanager();
@@ -597,6 +830,8 @@ describe('Stumm', () => {
 
 	it.each(['CRITICAL', 'Page', ' critical '])('eine Wartung „außer Kritischem“ lässt auch „%s“ laut, obwohl das bis dahin niemand schrieb', async (severity) => {
 		await wartung_beginnen({ bis: new Date(Date.now() + 3600_000), von: 'anna' });
+		// Alertmanager entscheidet nur nach den Abgleichern.
+		expect((await stummschaltungen()).map((s) => passt(s.matchers, { alertname: 'A', severity }))).toEqual([false]);
 		await stand_uebernehmen('schluessel:app', stand('leise'));
 		await stand_uebernehmen('schluessel:andere', stand('laut', severity));
 		expect(gemeldet()).toEqual(['firing A: f:laut']);
@@ -729,6 +964,73 @@ describe('Zweimal getippt, oder zwei zugleich', () => {
 		expect([await laufen(), await zahl_aktiv()]).toEqual([[], { alle: 1, laut: 1, kritisch: 0 }]);
 	});
 
+	describe('trifft der Tipp nur das Mal, das jemand vor sich hatte', () => {
+		const dieser = (z: Alarm) => alarm_stummschalten(z, 'dieser', in_1h(), 'anna');
+
+		it('feuert es in Alertmanager schon ein neues Mal, weiß es Vink aber noch nicht', async () => {
+			const am = await alertmanager();
+			am.alarme = [aktiv()];
+			await abgleichen();
+			const [voriger] = await aktive();
+			am.alarme = [aktiv({ seit: '2026-12-20T10:05:05Z' })];
+			expect(await grund(dieser(voriger))).toBe('Dieser Alarm ist schon behoben.');
+			expect(am.stumm).toEqual([]);
+			// Und die Seite erfährt gleich, was jetzt gilt.
+			await vi.waitFor(async () => expect(await zustaende()).toEqual(['nas behoben', 'nas feuert']));
+			expect((await dieser((await aktive())[0])).neu).toBe(true);
+		});
+
+		it('nennt eine zweite Quelle einen früheren Beginn, ist es dasselbe', async () => {
+			const am = await alertmanager();
+			am.alarme = [aktiv()];
+			await abgleichen();
+			am.alarme = [aktiv({ seit: '2026-12-20T09:59:00Z' })];
+			expect((await dieser((await aktive())[0])).neu).toBe(true);
+		});
+
+		it('ist unklar, ob er noch feuert, geschieht nichts', async () => {
+			const am = await alertmanager();
+			am.alarme = [aktiv()];
+			await abgleichen();
+			const [a] = await aktive();
+			am.antwort = (_, s) => s.writeHead(503).end();
+			expect(await grund(dieser(a))).toMatch(/503/);
+			am.antwort = null;
+			// Eben neu gestartet, kennt er ihn noch nicht wieder.
+			am.alarme = [];
+			am.seit = new Date().toISOString();
+			await abgleichen();
+			expect(await grund(dieser(a))).toBe('Alertmanager ist erst seit Kurzem da und kennt diesen Alarm noch nicht.');
+			expect([am.stumm, await zustaende()]).toEqual([[], ['nas feuert']]);
+		});
+
+		it('meldet ein Absender ihn mit demselben Beginn wieder, ist es dieselbe Zeile, aber ein anderes Mal', async () => {
+			const an = () => stand_uebernehmen('schluessel:app', stand_lesen({ alarme: [{ labels: { alertname: 'A', host: 'nas' }, startsAt: '2026-12-20T10:00:00Z' }] }));
+			await an();
+			const [voriger] = await aktive();
+			await stand_uebernehmen('schluessel:app', []);
+			await an();
+			const [jetzt] = await aktive();
+			expect([jetzt.id, voriger.mal, jetzt.mal]).toEqual([voriger.id, 1, 2]);
+			expect(await grund(dieser(voriger))).toBe('Dieser Alarm ist schon behoben.');
+
+			const formular = (mehr: Record<string, string>) => {
+				const body = new FormData();
+				for (const [k, v] of Object.entries({ id: String(jetzt.id), dauer: '1h', ...mehr })) body.set(k, v);
+				return { params: { id: String(jetzt.id) }, request: new Request('https://vink.test/', { method: 'POST', body }), locals: {} } as never;
+			};
+			// Eine Seite von vor dem Update nennt kein Mal, dann ist das erste gemeint.
+			for (const mehr of [{}, { mal: '1' }] as Record<string, string>[]) {
+				expect(await aktiv_aktionen.stumm(formular(mehr))).toMatchObject({ status: 409 });
+				expect(await alarm_aktionen.stummschalten(formular(mehr))).toMatchObject({ status: 409 });
+				expect(await alarm_aktionen.beenden(formular(mehr))).toMatchObject({ status: 404 });
+			}
+			expect([await laufen(), await zahl_aktiv()]).toEqual([[], { alle: 1, laut: 1, kritisch: 0 }]);
+			expect(await aktiv_aktionen.stumm(formular({ mal: '2' }))).toMatchObject({ stumm_id: expect.any(String) });
+			expect(await alarm_aktionen.beenden(formular({ mal: '2' }))).toMatchObject({ erledigt: 'beendet' });
+		});
+	});
+
 	describe('Reißt die Verbindung zu Alertmanager', () => {
 		const UNKLAR = 'Alertmanager antwortet nicht. Ob es geklappt hat, ist unklar.';
 
@@ -766,6 +1068,122 @@ describe('Zweimal getippt, oder zwei zugleich', () => {
 			expect(await grund(alarm_stummschalten({ ...a, name: 'B' }, 'alle', in_1h(), 'anna'))).toBe(UNKLAR);
 		});
 
+		it('verliert ein Proxy dazwischen die Geduld, ist das kein Nein', async () => {
+			const am = await alertmanager();
+			am.zu_lange = true;
+			const { id } = await alarm_stummschalten(a, 'dieser', in_1h(), 'anna');
+			expect((await laufen()).map((s) => s.id)).toEqual([id]);
+		});
+
+		describe('und die Schaltung taucht erst später auf', () => {
+			/** Ein Brand, den Anna wegwischt, ohne dass Alertmanager antwortet. `in_s` geht so viele Sekunden weiter und tut, was der Takt täte. */
+			async function unklar() {
+				vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T12:00:00Z') });
+				const am = await alertmanager();
+				am.alarme = [aktiv()];
+				await abgleichen();
+				const [brand] = await aktive();
+				const wischen = (dauer_h = 1) => alarm_stummschalten(brand, 'dieser', new Date(Date.now() + dauer_h * 3600_000), 'anna');
+				am.haengt = true;
+				expect(await grund(wischen())).toBe(UNKLAR);
+				const in_s = async (s: number) => {
+					vi.setSystemTime(Date.now() + s * 1000);
+					// Alertmanager sagt an jedem Alarm, ob er stumm ist.
+					am.alarme = [aktiv({}, (await laufen()).length ? 'suppressed' : 'active')];
+					const dran = await nachsehen();
+					if (dran) await nachziehen();
+					return dran;
+				};
+				return { am, wischen, in_s };
+			}
+
+			it('antwortet Alertmanager auch beim Nachsehen nicht, geht es beim nächsten Mal weiter', async () => {
+				const { am, wischen, in_s } = await unklar();
+				vi.setSystemTime(Date.now() + 12_000);
+				const zweite = await wischen();
+				am.ankommen();
+				am.aus = true;
+				vi.setSystemTime(Date.now() + 1000);
+				expect(await nachsehen()).toBe(true);
+				am.aus = false;
+				await in_s(1);
+				expect((await laufen()).map((s) => s.id)).toEqual([zweite.id]);
+			});
+
+			it('sieht Vink nach etwa 1, 3, 10 und 30 Sekunden nach, dann nicht mehr', async () => {
+				const { in_s } = await unklar();
+				const dran = [];
+				for (let s = 1; s <= 60; s++) if (await in_s(1)) dran.push(s);
+				expect(dran).toEqual([1, 3, 10, 30]);
+			});
+
+			it('steht der Alarm dann stumm da, und die offenen Seiten erfahren es', async () => {
+				const { am, in_s } = await unklar();
+				await in_s(1);
+				expect(await zahl_aktiv()).toMatchObject({ laut: 1 });
+				const vorher = stand().nummer;
+				am.ankommen();
+				await in_s(2);
+				expect([await zahl_aktiv(), stand().nummer > vorher]).toEqual([{ alle: 1, laut: 0, kritisch: 0 }, true]);
+				expect(await laufen()).toHaveLength(1);
+			});
+
+			it.each([['vor', true, 12], ['gleich vor', true, 4], ['nach', false, 12]])('wischt Anna noch einmal, bleibt eine übrig, auch wenn die erste %s dem zweiten Wisch auftaucht, und „Rückgängig“ nimmt alles zurück', async (_, davor, nach_s) => {
+				const { am, wischen, in_s } = await unklar();
+				await in_s(1);
+				if (davor) am.ankommen();
+				vi.setSystemTime(Date.now() + nach_s * 1000);
+				const zweite = await wischen(davor ? 1 : 4);
+				expect(zweite.neu).toBe(true);
+				// Sofort, nicht erst beim nächsten Nachsehen: „Rückgängig“ steht schon da.
+				expect(await laufen()).toHaveLength(1);
+				if (!davor) am.ankommen();
+				await in_s(1);
+				expect((await laufen()).map((s) => [s.id, s.endsAt])).toEqual([[zweite.id, zweite.bis.toISOString()]]);
+				expect(await aufheben(zweite.id, zweite.bis)).toBe(true);
+				await in_s(20);
+				expect([await laufen(), await zahl_aktiv()]).toEqual([[], { alle: 1, laut: 1, kritisch: 0 }]);
+			});
+
+			it('und das geschieht von selbst', async () => {
+				const { am, in_s } = await unklar();
+				await in_s(1);
+				am.ankommen();
+				am.alarme = [aktiv({}, 'suppressed')];
+				vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], now: Date.now() + 1000 });
+				starten();
+				const laut = async () => (await zahl_aktiv()).laut;
+				// Der erste Abgleich nach dem Start zählt nicht, um den geht es nicht.
+				await vi.advanceTimersByTimeAsync(100);
+				for (let i = 0; i < 300 && (await laut()); i++) await new Promise((f) => setImmediate(f));
+				await db.update(alarm).set({ unterdrueckt: false });
+				await vi.advanceTimersByTimeAsync(1000);
+				for (let i = 0; i < 300 && (await laut()); i++) await new Promise((f) => setImmediate(f));
+				expect(await laut()).toBe(0);
+				await stoppen();
+			});
+
+			it('und ist eine Planung daran gescheitert, bleibt davon kein halber Rest', async () => {
+				vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T12:00:00Z') });
+				const am = await alertmanager();
+				await bereich_sichern(null, { name: 'Keller', gruppen: [], label: { name: 'raum', wert: 'keller' } });
+				await bereich_sichern(null, { name: 'Dach', gruppen: [], label: { name: 'raum', wert: 'dach' } });
+				const bereiche = (await umfeld_holen()).bereiche.map((b) => b.schluessel);
+				const body = new FormData();
+				const felder = { anlass: 'Umbau', ab: new Date(Date.now() + 1000).toISOString(), bis: new Date(Date.now() + 7200_000).toISOString(), bereiche: bereiche.join(','), kritisch: '1' };
+				for (const [k, v] of Object.entries(felder)) body.set(k, v);
+				// Der erste Teil gelingt, der zweite bleibt unklar.
+				am.beim_zaehlen = async () => void (am.beim_zaehlen = async () => void (am.haengt = true));
+				expect(await stumm_aktionen.planen({ request: new Request('https://vink.test/', { method: 'POST', body }), locals: {} } as never)).toMatchObject({ status: 503, data: { fehler: UNKLAR } });
+				expect(am.stumm).toHaveLength(1);
+				am.ankommen();
+				expect(am.stumm).toHaveLength(2);
+				vi.setSystemTime(Date.now() + 1000);
+				await nachsehen();
+				expect(await laufen()).toEqual([]);
+			});
+		});
+
 		it('nimmt er gar keine an, wurde auch nichts geschickt, und lehnt er ab, ist es ein Nein', async () => {
 			const am = await alertmanager();
 			const { id } = await alarm_stummschalten(a, 'dieser', in_1h(), 'anna');
@@ -779,6 +1197,105 @@ describe('Zweimal getippt, oder zwei zugleich', () => {
 				verbindungen_vergessen('alertmanager');
 			};
 			expect(await grund(aufheben(id))).toMatch(/ECONNREFUSED/);
+		});
+	});
+
+	describe('Auf der Seite „Stumm“', () => {
+		const schicken = async (was: keyof typeof stumm_aktionen, felder: Record<string, string>) => {
+			const body = new FormData();
+			for (const [k, v] of Object.entries(felder)) body.set(k, v);
+			return (await stumm_aktionen[was]({ request: new Request('https://vink.test/', { method: 'POST', body }), locals: {} } as never)) as { ids: string; bis: string; noch_stumm?: boolean; status?: number; data?: { fehler: string } };
+		};
+		const seite = async () => ((await stumm_laden({ depends: () => {}, locals: {} } as never)) as { schaltungen: { ids: string[]; titel: string; bis: string; beginn: string; bleibt_stumm: boolean }[] }).schaltungen;
+		const in_h = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+		const raeume = async (n: number) => {
+			for (let i = 1; i <= n; i++) await bereich_sichern(null, { name: `Haus ${i}`, gruppen: [], label: { name: 'raum', wert: `h${i}` } });
+			return (await umfeld_holen()).bereiche.map((b) => b.schluessel).join(',');
+		};
+		const offene = async () => (await stummschaltungen()).filter((s) => s.status.state !== 'expired');
+
+		it.each([['ohne', false], ['mit', true]])('ist eine geplante Wartung aus zehn Teilen ganz abgesagt, ganz wieder da und ganz verlängert, auch wenn die Seite nur einen Teil kennt, %s Alertmanager', async (_, mit) => {
+			if (mit) await alertmanager();
+			const plan = { anlass: 'Stromausfall', ab: in_h(1), bis: in_h(2), bereiche: await raeume(10), kritisch: '1' };
+			await schicken('planen', plan);
+			const [zeile] = await seite();
+			expect([zeile.ids.length, (await offene()).length]).toEqual([10, 10]);
+			const { ids } = await schicken('aufheben', { id: zeile.ids[3] });
+			expect([ids.split(',').length, await offene()]).toEqual([10, []]);
+			await schicken('wiederherstellen', { id: ids, bis: zeile.bis, ab: zeile.beginn });
+			const [wieder] = await seite();
+			expect([wieder.titel, wieder.ids.length, wieder.beginn]).toEqual(['Stromausfall', 10, zeile.beginn]);
+			await schicken('verlaengern', { id: wieder.ids[9], bis: in_h(5) });
+			expect(new Set((await offene()).map((s) => Math.round((Date.parse(s.endsAt) - Date.now()) / 60_000)))).toEqual(new Set([300]));
+		});
+
+		it('scheitert beim Absagen ein Teil, sind die anderen trotzdem weg, und die Absage gilt nicht als gelungen', async () => {
+			const am = await alertmanager();
+			await schicken('planen', { anlass: 'Umbau', ab: in_h(1), bis: in_h(2), bereiche: await raeume(3), kritisch: '1' });
+			const [zeile] = await seite();
+			let mal = 0;
+			am.vor_dem_aufheben = async () => void (++mal === 2 && (am.reisst = 'DELETE'), (am.vergisst = mal === 2));
+			expect(await schicken('aufheben', { id: zeile.ids.join(',') })).toMatchObject({ status: 503 });
+			expect(await offene()).toHaveLength(1);
+			// Die Zeile steht noch da, und noch einmal geht.
+			expect((await schicken('aufheben', { id: (await seite())[0].ids.join(',') })).ids).toMatch(/^[0-9a-f-]{36}$/);
+		});
+
+		it('gilt für eine Planung nur der Umfang, der im Blatt stand', async () => {
+			const [garage] = (await raeume(1), await eigene_bereiche());
+			const umfeld = await umfeld_holen();
+			const umfang = { alle: false, bereiche: umfeld.bereiche.map((b) => b.schluessel), kritisch: true };
+			const plan = { anlass: 'Kabel', ab: in_h(1), bis: in_h(2), bereiche: umfang.bereiche.join(','), kritisch: '1', trifft: trifft_text(abgleicher_fuer(umfang, umfeld)) };
+			await bereich_sichern(Number(garage.schluessel), { name: 'Wohnhaus', gruppen: [], label: { name: 'raum', wert: 'wohnhaus' } });
+			expect(await schicken('planen', plan)).toMatchObject({ status: 409, data: { fehler: 'Die Bereiche haben sich inzwischen geändert. Bitte noch einmal ansehen.' } });
+			expect(await offene()).toEqual([]);
+			// Mit dem, was jetzt gilt, geht es, und eine ältere Seite nennt keinen Umfang.
+			expect((await schicken('planen', { ...plan, trifft: trifft_text(abgleicher_fuer(umfang, await umfeld_holen())) })).ids).toBeTruthy();
+			expect((await schicken('planen', { ...plan, trifft: '' })).status).toBe(409);
+			const { trifft: _, ...aeltere } = plan;
+			expect((await schicken('planen', aeltere)).ids).toBeTruthy();
+		});
+
+		describe('heißt es nur dann „meldet sich wieder“, wenn nichts anderes mehr greift', () => {
+			const brand = { alertname: 'Brand', raum: 'keller' };
+			const an = (labels: Record<string, string>, von: string, h: number, kommentar = 'Vink: Brand') =>
+				stummschalten({ abgleicher: Object.entries(labels).map(([name, value]) => ({ name, value, isRegex: false })), bis: new Date(in_h(h)), von, kommentar });
+			const feuern = (...l: Record<string, string>[]) => stand_uebernehmen('schluessel:app', stand_lesen({ alarme: l.map((labels) => ({ labels })) }));
+			const heben = async (id: string) => {
+				const vorher = (await seite()).find((s) => s.ids.includes(id))!.bleibt_stumm;
+				return [vorher, (await schicken('aufheben', { id })).noch_stumm];
+			};
+
+			it.each([['feuert er', true], ['feuert gerade nichts', false]])('hat Ben ihn auch stummgeschaltet, erst nach dessen Schaltung: %s', async (_, feuert) => {
+				if (feuert) await feuern(brand);
+				const anna = await an(brand, 'anna', 1);
+				const ben = await an({ alertname: 'Brand' }, 'ben', 24, 'Vink: alle Brand');
+				expect(await heben(anna.id)).toEqual([true, true]);
+				expect(await heben(ben.id)).toEqual([false, false]);
+			});
+
+			it('nach einer Wartung, solange etwas davon noch eigens stumm ist', async () => {
+				await feuern(brand, { alertname: 'Pumpe' });
+				await an(brand, 'ben', 24);
+				const { id } = await wartung_beginnen({ bis: new Date(in_h(1)), von: 'anna', dazu: true });
+				expect(await heben(id)).toEqual([true, true]);
+			});
+
+			it('zählt keine, die ihn nicht trifft oder noch nicht begonnen hat', async () => {
+				await feuern(brand, { alertname: 'Pumpe' });
+				const anna = await an(brand, 'anna', 1);
+				await an({ alertname: 'Pumpe' }, 'ben', 24, 'Vink: Pumpe');
+				await schicken('planen', { anlass: 'Morgen', ab: in_h(20), bis: in_h(22), alle: '1', kritisch: '1' });
+				expect(await heben(anna.id)).toEqual([false, false]);
+			});
+
+			it('hält Alertmanager ihn aus einem anderen Grund zurück, auch nicht', async () => {
+				const am = await alertmanager();
+				am.alarme = [aktiv({}, 'suppressed')];
+				await abgleichen();
+				const anna = await an({ alertname: 'PlatteFastVoll' }, 'anna', 1);
+				expect((await heben(anna.id))[1]).toBe(true);
+			});
 		});
 	});
 

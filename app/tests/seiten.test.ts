@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '#lib/server/db';
 import { alarm, benutzer, stummschaltung } from '#lib/server/db/schema';
-import { load as alarm_laden } from '../src/routes/alarm/[id]/+page.server';
+import type { Kritischer } from '#lib/lage_ansage.svelte';
+import { wartung_beginnen } from '#lib/server/wartung';
+import { load as rahmen_laden } from '../src/routes/+layout.server';
+import { load as aktiv_laden } from '../src/routes/aktiv/+page.server';
+import { actions as alarm_aktionen, load as alarm_laden } from '../src/routes/alarm/[id]/+page.server';
 import { load as regeln_laden } from '../src/routes/regeln/+page.server';
 import { load as regel_laden } from '../src/routes/regeln/regel/[gruppe]/[name]/+page.server';
 import { load as stumm_laden } from '../src/routes/stumm/+page.server';
@@ -26,6 +30,64 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe('Der Rahmen', () => {
+	const kritische = async (angemeldet = true) => {
+		const locals = { benutzer: angemeldet ? { id: '00000000-0000-4000-8000-000000000001', anzeigename: 'Anna', benutzername: 'anna' } : null };
+		return ((await rahmen_laden({ depends: () => {}, cookies: { get: () => undefined }, locals } as never)) as unknown as { kritische: Kritischer[] }).kritische;
+	};
+	const brennt = (name: string, werte: Partial<typeof alarm.$inferInsert> = {}) =>
+		db.insert(alarm).values({ fingerabdruck: `k${++nr}`, name, schwere: 'critical', absender: 'probe', labels: { alertname: name }, annotationen: {}, beginn: in_h(-nr / 60), zustand: 'feuert', ...werte });
+
+	it('nennt auf jeder Seite, was kritisch ist, damit es zu hören ist, wenn etwas dazukommt oder wieder laut wird', async () => {
+		await brennt('InternetWeg', { mal: 3, annotationen: { summary: 'Internet weg', description: 'Kein Ziel antwortet.\nSeit 3 Minuten.' } });
+		await brennt('Rauch');
+		await brennt('Stumm', { unterdrueckt: true });
+		await brennt('Vorbei', { zustand: 'behoben', ende: in_h(0) });
+		await feuern('NurEineWarnung');
+		expect(await kritische()).toEqual([
+			{ id: 1, mal: 3, stumm: false, titel: 'Internet weg', text: 'Kein Ziel antwortet.' },
+			{ id: 2, mal: 1, stumm: false, titel: 'Rauch', text: '' },
+			{ id: 3, mal: 1, stumm: true, titel: 'Stumm', text: '' }
+		]);
+		expect(await kritische(false)).toEqual([]);
+	});
+
+	it('kürzt, was niemand vorgelesen haben will', async () => {
+		await brennt('Roman', { annotationen: { description: `${'Wort '.repeat(39)}Ende😀 und so weiter`.padEnd(5000, '.') } });
+		const [{ text }] = await kritische();
+		expect(text.length).toBeLessThanOrEqual(200);
+		expect(text.isWellFormed()).toBe(true);
+	});
+});
+
+describe('Läuft eine Wartung', () => {
+	const aktiv = async () => ((await aktiv_laden(ereignis())) as unknown as { wartung: { bis: string; stumm: string | null } | null }).wartung;
+	const stumm = async () => ((await stumm_laden(ereignis())) as unknown as { schaltungen: { umfang: string | null; auch_kritisches: boolean }[] }).schaltungen;
+
+	it('heißt es „Nur Kritisches meldet sich“, solange das stimmt', async () => {
+		expect(await aktiv()).toBeNull();
+		await wartung_beginnen({ bis: in_h(2), von: 'anna' });
+		expect(await aktiv()).toMatchObject({ stumm: null });
+		expect(await stumm()).toMatchObject([{ umfang: null, auch_kritisches: false }]);
+	});
+
+	it('schweigt darin auch Kritisches, steht das da, auch wenn daneben eine gewöhnliche läuft', async () => {
+		const bis = in_h(1);
+		await wartung_beginnen({ bis, von: 'haus', kritisch: true });
+		expect(await aktiv()).toEqual({ bis: bis.toISOString(), stumm: 'Alle Bereiche\u00a0· auch Kritisches' });
+		await wartung_beginnen({ bis: in_h(3), von: 'anna', dazu: true });
+		expect(await aktiv()).toEqual({ bis: bis.toISOString(), stumm: 'Alle Bereiche\u00a0· auch Kritisches' });
+		expect(await stumm()).toMatchObject([{ umfang: 'Alle Bereiche\u00a0· auch Kritisches', auch_kritisches: true }, { umfang: null, auch_kritisches: false }]);
+	});
+
+	it('und auch, wenn es eine geplante ist, in der es schweigt', async () => {
+		await wartung_beginnen({ bis: in_h(1), von: 'haus', kritisch: true, anlass: 'Stromausfall' });
+		await wartung_beginnen({ bis: in_h(3), von: 'anna', dazu: true });
+		expect(await aktiv()).toMatchObject({ stumm: 'Alle Bereiche\u00a0· außer Kritischem' });
+		expect(await stumm()).toMatchObject([{ auch_kritisches: true }, { auch_kritisches: false }]);
+	});
+});
+
 describe('Die Alarmseite', () => {
 	const laden = (id: number | string) => fangen(() => alarm_laden(ereignis({ id: String(id) })) as Promise<{ stumm: { kommentar: string }[] | null }>);
 
@@ -38,6 +100,16 @@ describe('Die Alarmseite', () => {
 			{ abgleicher, beginn: in_h(-9), ende: in_h(-8), von: 'anna', kommentar: 'vorbei' }
 		]);
 		expect((await laden(id)).wert?.stumm?.map((s) => s.kommentar)).toEqual(['jetzt']);
+	});
+
+	it('sagt nach dem Stummschalten, bis wann es gilt: Zu sehen ist es an der Zeile, zu hören nur so', async () => {
+		const id = await feuern('PlatteVoll', { host: 'nas' });
+		const formular = new FormData();
+		formular.set('dauer', '1h');
+		const r = (await alarm_aktionen.stummschalten({ params: { id: String(id) }, request: { formData: async () => formular }, locals: {} } as never)) as unknown as { bis: string };
+		const { wert } = await laden(id);
+		expect(r.bis).toBe((wert!.stumm as unknown as { bis: string }[])[0].bis);
+		expect(Math.abs(Date.parse(r.bis) - in_h(1).getTime())).toBeLessThan(5000);
 	});
 
 	it('sagt gleich, ob es eine Kurve geben kann: Nur dann hält die Seite ihr den Platz frei', async () => {

@@ -26,6 +26,8 @@ export const wo_war = (bereich: string, jetzt = Date.now()) => gilt(zuletzt.get(
 let gesucht: string | null = null;
 /** „‹ …“ kann im Verlauf nicht zurück und ist ein gewöhnlicher Verweis: Die Liste soll trotzdem stehen, wo sie war. */
 export const zurueck_zur_liste = (href: string) => void (gesucht = pfad_von(href));
+/** Geht es gerade an eine gemerkte Stelle? Dann muss eine Liste, die beim Rollen nachkam, gleich so lang sein wie vorher (lib/nachschub.svelte.ts). */
+export const kehrt_zurueck = () => gesucht !== null;
 
 /** Nach jedem Wechsel. Wohin gerollt werden soll, `null`: nirgends hin. */
 export function wieder_da(href: string, jetzt = Date.now()): number | null {

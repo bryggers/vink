@@ -9,6 +9,8 @@
  *   `meldung` ist jede Mitteilung, so wie sie aufs Handy ging.
  * - Einrichtung: `verbindung` (Alertmanager, Regeln, Messwerte, Ersatzweg),
  *   `verbund` (Pleje, Home Assistant), `api_schluessel`, `bereich`, `instanz`.
+ * - `auftrag` merkt sich, was schon getan ist, wenn derselbe Tipp zweimal
+ *   ankommt.
  * - `stummschaltung` benutzt Vink nur, wenn kein Alertmanager verbunden
  *   ist; sonst liegen Stummschaltungen dort.
  */
@@ -19,6 +21,7 @@ import {
 	index,
 	integer,
 	jsonb,
+	pgSequence,
 	pgTable,
 	serial,
 	smallint,
@@ -186,6 +189,12 @@ export const alarm = pgTable(
 		unterdrueckt: boolean('unterdrueckt').notNull().default(false),
 		beginn: zeit('beginn').notNull(),
 		ende: zeit('ende'),
+		/**
+		 * Das wievielte Mal mit diesem Beginn. Meldet ein Absender einen behobenen
+		 * mit demselben Beginn wieder, geht dieselbe Zeile auf: Ein alter Tipp
+		 * meinte das Mal davor.
+		 */
+		mal: integer('mal').notNull().default(1),
 		labels: jsonb('labels').$type<Record<string, string>>().notNull(),
 		annotationen: jsonb('annotationen').$type<Record<string, string>>().notNull(),
 		/** `generatorURL`: wo der Alarm entstand. */
@@ -196,8 +205,10 @@ export const alarm = pgTable(
 		 * anderen entscheidet der Absender, wann sie vorbei sind.
 		 */
 		absender: text('absender').notNull().default('alertmanager'),
-		/** Wann Vink ihn zuletzt gemeldet hat. Leer = noch nie, etwa weil er stumm war. */
+		/** Wann Vink ihn zuletzt gemeldet hat. Leer = noch nie, etwa weil er stumm war. Bei einem von der Liste aus Alertmanager, wann Vink ihn zuerst sah (`meldungen` 0). */
 		gemeldetAm: zeit('gemeldet_am'),
+		/** Er ist vorbei, und das muss Vink noch sagen. Ist `gemeldet_am` leer, dann zuerst ihn selbst (eingang.ts). */
+		entwarnungOffen: boolean('entwarnung_offen').notNull().default(false),
 		zuletztGesehenAm: zeit('zuletzt_gesehen_am').notNull().defaultNow(),
 		/** Wie oft er gemeldet wurde (Erinnerungen von Alertmanager zählen mit). */
 		meldungen: integer('meldungen').notNull().default(0)
@@ -236,6 +247,9 @@ export const meldung = pgTable(
 );
 export type Meldung = typeof meldung.$inferSelect;
 
+/** Zählt jede Mitteilung ans Handy, auch über Neustarts hinweg. Daran erkennt ein Gerät eine, die zu spät ankommt (push.ts). */
+export const pushFolge = pgSequence('push_folge');
+
 /** Abgleicher einer Stummschaltung, wie Alertmanager sie schreibt. */
 export type AbgleicherZeile = { name: string; value: string; isRegex: boolean; isEqual?: boolean };
 
@@ -247,6 +261,16 @@ export const stummschaltung = pgTable('stummschaltung', {
 	von: text('von').notNull(),
 	kommentar: text('kommentar').notNull(),
 	geaendertAm: zeit('geaendert_am').notNull().defaultNow()
+});
+
+/** Was jemand getippt hat, und was Vink darauf geantwortet hat (auftraege.ts). Bleibt einen Tag. */
+export const auftrag = pgTable('auftrag', {
+	/** Vergibt der Browser, je Tipp eine. */
+	id: uuid('id').primaryKey(),
+	angelegtAm: zeit('angelegt_am').notNull().defaultNow(),
+	/** Beide leer: Er läuft noch, oder Vink ging dabei aus. */
+	status: smallint('status'),
+	antwort: text('antwort')
 });
 
 /* ------------------------------------------------------------------ */

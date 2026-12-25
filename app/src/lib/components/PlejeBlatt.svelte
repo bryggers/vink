@@ -9,7 +9,9 @@
 	import Schalter from './Schalter.svelte';
 	import { aktion } from '#lib/aktion';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { EIN_SATZ } from '#lib/vorlesen';
 	import { nach_safari } from '#lib/nach_safari';
+	import { gelesen, nachfragen } from '#lib/tippen';
 	import { adresse_glatt } from '#lib/verbund';
 
 	let {
@@ -66,9 +68,12 @@
 		void senden('verbinden', { url: adresse, schluessel, melden: melden ? '1' : '' });
 	}
 
+	/** Jeder Schritt ist ein Halt, sonst wäre es auch jede Nummer. Bricht die Zeile vor dem fetten Wort um, läse Safari „aufVerbinden“, deshalb steht der Satz noch einmal als Name da. */
+	const schritt = (li: HTMLElement) => li.setAttribute('aria-label', li.textContent!.replace(/\s+/g, ' ').trim());
+
 	function trennen() {
-		if (!sicher) sicher = true;
-		else void senden('trennen', { app: 'pleje' });
+		if (!sicher) sicher = nachfragen();
+		else if (gelesen()) void senden('trennen', { app: 'pleje' });
 	}
 </script>
 
@@ -77,7 +82,7 @@
 		<button type="button" class="kopfknopf" onclick={weg}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
-		<button type="submit" form="pleje-verbinden" class="kopfknopf fett" disabled={sendet || !adresse.trim()}>{sendet ? 'Prüft …' : 'Verbinden'}</button>
+		<button type="submit" form="pleje-verbinden" class="kopfknopf fett" disabled={!adresse.trim()} aria-disabled={sendet}>{sendet ? 'Prüft …' : 'Verbinden'}</button>
 	{/snippet}
 
 	<form id="pleje-verbinden" onsubmit={verbinden} oninput={() => (fehler = null)} novalidate>
@@ -101,9 +106,11 @@
 				<input class="blatt-feld" type="password" bind:value={schluessel} placeholder={url ? 'unverändert' : 'pleje_…'} autocomplete="off" />
 			</label>
 		</div>
-		<p class="blatt-fussnote" class:blatt-fehler={!!fehler} aria-live="polite">
-			{fehler ?? '„Verbinden“ prüft beides und sichert erst, wenn es passt.'}
-		</p>
+		{#if fehler}
+			<p class="blatt-fussnote blatt-fehler" role="alert">{fehler}</p>
+		{:else}
+			<p class="blatt-fussnote">„Verbinden“ prüft beides und sichert erst, wenn es passt.</p>
+		{/if}
 
 		<div class="blatt-karte">
 			<Schalter text="Überfälliges als Alarm" bind:checked={melden} />
@@ -116,20 +123,20 @@
 		<h3 class="blatt-kopf">So geht’s</h3>
 		<div class="blatt-karte">
 			<ol class="anleitung">
-				<li>Oben die Adresse eintragen, unter der du Pleje öffnest.</li>
-				<li>In Pleje auf dein Profilbild tippen, dann auf <strong>Schlüssel</strong>.</li>
-				<li>Einen Schlüssel „Vink“ anlegen, der <strong>alles</strong> darf, und kopieren. Pleje zeigt ihn nur dieses eine Mal.</li>
-				<li>Oben einsetzen und auf <strong>Verbinden</strong> tippen.</li>
+				<li {...EIN_SATZ} use:schritt>Oben die Adresse eintragen, unter der du Pleje öffnest.</li>
+				<li {...EIN_SATZ} use:schritt>In Pleje auf dein Profilbild tippen, dann auf <strong>Schlüssel</strong>.</li>
+				<li {...EIN_SATZ} use:schritt>Einen Schlüssel „Vink“ anlegen, der <strong>alles</strong> darf, und kopieren. Pleje zeigt ihn nur dieses eine Mal.</li>
+				<li {...EIN_SATZ} use:schritt>Oben einsetzen und auf <strong>Verbinden</strong> tippen.</li>
 			</ol>
 			{#if ziel}
-				<a class="blatt-zeile" href={ziel} target="_blank" rel="noopener noreferrer external" onclick={nach_safari}><span>Einstellungen von Pleje</span><span class="auf">Öffnen ↗</span></a>
+				<a class="blatt-zeile" href={ziel} target="_blank" rel="noopener noreferrer external" onclick={nach_safari}><span>Einstellungen von Pleje</span><span class="auf">Öffnen <span aria-hidden="true">↗</span></span></a>
 			{/if}
 		</div>
 		<p class="blatt-fussnote">Einmal genügt: Vink meldet sich dabei auch bei Pleje an, dort musst du nichts eintragen.</p>
 
 		{#if url}
 			<div class="blatt-karte">
-				<button type="button" class="blatt-zeile blatt-knopfzeile blatt-rot" disabled={sendet} onclick={trennen}>
+				<button type="button" class="blatt-zeile blatt-knopfzeile blatt-rot" aria-live={sendet ? 'off' : 'polite'} aria-disabled={sendet} onclick={trennen}>
 					{sicher ? 'Wirklich trennen?' : 'Verbindung trennen'}
 				</button>
 			</div>

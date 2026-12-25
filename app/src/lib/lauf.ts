@@ -14,6 +14,9 @@ export type Teil = { knoten: HTMLElement | null | undefined; bild: (lage: number
 /** „Bewegung reduzieren“. Bei jeder Bewegung neu gefragt, die App läuft tagelang. */
 export const ruhig = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** So viele Bilder steht etwas Neues noch, bis die Feder anzieht. */
+const VORLAUF = 2;
+
 export class Lauf {
 	/** Wo es steht. Fährt es gerade, erst nach `halt()` richtig. */
 	lage: number;
@@ -49,10 +52,18 @@ export class Lauf {
 	/**
 	 * Fährt zu `ziel`, von da, wo es gerade ist, und mit dem Tempo, das es gerade hat (oder `tempo`, das des Fingers).
 	 * Wahr, wenn es ankam. Falsch, wenn jemand hineingriff oder es woanders hinschickte.
+	 *
+	 * `neu`: Es kommt eben erst auf die Seite. Bis es zum ersten Mal gezeichnet ist, vergehen zwei Bilder. Liefe die
+	 * Feder schon, wäre es im ersten, das man sieht, über hundert Pixel weit.
+	 *
+	 * Bis es steht, trägt es `kommt`, und darin rollt nichts: Was rollt, hat in WebKit eine eigene Ebene, und die malt
+	 * es nicht, solange sie neben dem Schirm liegt. Ein Blatt, dessen Inhalt nicht ganz hineinpasst, kam nach dem Start
+	 * der App manchmal leer herein und füllte sich erst, als es stand.
 	 */
-	fahren(ziel: number, { feder, tempo, ende }: { feder: Feder; tempo?: number; ende?: number }): Promise<boolean> {
+	fahren(ziel: number, { feder, tempo, ende, neu }: { feder: Feder; tempo?: number; ende?: number; neu?: boolean }): Promise<boolean> {
 		const jetzt = this.halt();
 		const werte = bahn(feder, jetzt.lage, ziel, tempo ?? jetzt.tempo, ende);
+		if (neu) werte.unshift(...Array<number>(VORLAUF).fill(jetzt.lage));
 		const dauer = (werte.length - 1) * TAKT;
 		const letzte = werte[werte.length - 1];
 		const laeufe: Animation[] = [];
@@ -62,7 +73,7 @@ export class Lauf {
 				if (!t.knoten?.animate || bilder.every((b) => JSON.stringify(b) === JSON.stringify(bilder[0]))) continue;
 				const a = t.knoten.animate(bilder, { duration: dauer, easing: 'linear', fill: 'both' });
 				// Das erste Bild ist schon das nächste: Sonst stünde es nach dem Loslassen eines lang still.
-				a.currentTime = Math.min(TAKT, dauer);
+				if (!neu) a.currentTime = Math.min(TAKT, dauer);
 				laeufe.push(a);
 			}
 		}
@@ -72,6 +83,7 @@ export class Lauf {
 		}
 		this.#bahn = werte;
 		this.#laeufe = laeufe;
+		if (neu) this.#kommt(true);
 		return new Promise((melden) => {
 			this.#melden = melden;
 			const da = () => {
@@ -83,6 +95,10 @@ export class Lauf {
 			// In einem verdeckten Tab stehen Animationen.
 			this.#uhr = setTimeout(da, dauer + 300);
 		});
+	}
+
+	#kommt(ja: boolean) {
+		for (const t of this.#teile()) t.knoten?.classList.toggle('kommt', ja);
 	}
 
 	#malen(lage: number) {
@@ -101,6 +117,7 @@ export class Lauf {
 			a.onfinish = null;
 			a.cancel();
 		}
+		if (this.#bahn) this.#kommt(false);
 		this.#laeufe = [];
 		this.#bahn = null;
 		this.#melden = null;

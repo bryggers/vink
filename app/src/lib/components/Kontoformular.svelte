@@ -24,7 +24,8 @@
 <form
 	method="POST"
 	use:eingabe
-	use:enhance={() => {
+	use:enhance={({ cancel }) => {
+		if (sendet) return cancel();
 		sendet = true;
 		return async ({ result, update }) => {
 			if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Konto', 'ist noch nicht angelegt');
@@ -68,5 +69,5 @@
 	{#if form?.fehler && !form.feld}
 		<p class="meldung" role="alert">{form.fehler}</p>
 	{/if}
-	<button type="submit" class="haupt" disabled={sendet}>{aktion}</button>
+	<button type="submit" class="haupt" aria-disabled={sendet}>{aktion}</button>
 </form>

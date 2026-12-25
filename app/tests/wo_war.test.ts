@@ -25,7 +25,9 @@ describe('Jeder Bereich merkt sich, wo man war', () => {
 		m.verlasse(undefined, '/einstellungen', 90, 0);
 		expect(m.wieder_da('/a', 1000)).toBeNull();
 		m.zurueck_zur_liste('/a');
+		expect(m.kehrt_zurueck()).toBe(true);
 		expect(m.wieder_da('/a', 1000)).toBe(340);
+		expect(m.kehrt_zurueck()).toBe(false);
 		// Kommt es nach dem Tipp anders, gilt er nicht mehr.
 		m.zurueck_zur_liste('/a');
 		expect(m.wieder_da('/einstellungen', 1000)).toBeNull();

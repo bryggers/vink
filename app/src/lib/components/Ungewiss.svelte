@@ -2,10 +2,12 @@
 	/**
 	 * Steht dort, wo sonst „Alles ruhig“ oder die Zahl der Alarme steht, solange
 	 * Vink sie nicht belegen kann (`gewissheit` in lib/live.svelte.ts): nach dem
-	 * Aufwachen, bis die erste Antwort da ist, und wenn keine kommt.
+	 * Aufwachen, bis die erste Antwort da ist, und wenn keine kommt. Dass es
+	 * dasteht, sagt die Seite an (`zweifel_ansagen` in lib/lage_ansage.svelte.ts).
 	 */
 	import type { Gewissheit } from '#lib/frische';
 	import { erneut } from '#lib/live.svelte';
+	import { EIN_SATZ } from '#lib/vorlesen';
 	import Kringel from './Kringel.svelte';
 	import Symbol from './Symbol.svelte';
 
@@ -25,15 +27,15 @@
 	} = $props();
 </script>
 
-<div class="ungewiss" class:gross role="status">
-	{#if gewiss === 'unbekannt'}
-		{#if gross}<span class="zeichen"><Symbol name="ohne-netz" groesse="48px" /></span>{/if}
-		<p>Stand unbekannt</p>
-		{#if !ohne_knopf}<button type="button" onclick={erneut}>Erneut versuchen</button>{/if}
-	{:else}
-		{#if gross}<span class="zeichen prueft"><Kringel groesse="32px" /></span>{/if}
-		<p>Prüfe {was} …</p>
+<div class="ungewiss" class:gross>
+	{#if gross && gewiss === 'unbekannt'}
+		<span class="zeichen"><Symbol name="ohne-netz" groesse="48px" /></span>
+	{:else if gross}
+		<span class="zeichen prueft"><Kringel groesse="32px" /></span>
 	{/if}
+	<!-- Bleibt stehen, wenn der Knopf nach dem Tipp geht: Dann liegt der Fokus hier (lib/fokus.ts). -->
+	<p {...EIN_SATZ}>{gewiss === 'unbekannt' ? 'Stand unbekannt' : `Prüfe ${was} …`}</p>
+	{#if gewiss === 'unbekannt' && !ohne_knopf}<button type="button" onclick={erneut}>Erneut versuchen</button>{/if}
 </div>
 
 <style>

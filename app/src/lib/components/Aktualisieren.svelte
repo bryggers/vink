@@ -6,10 +6,14 @@
 	 * dann geladen wird, steht in lib/aktualisieren.ts.
 	 *
 	 * Nie, solange ein Dialog offen ist oder ein Feld den Fokus hat.
+	 *
+	 * Mit VoiceOver lässt sich nicht ziehen: Dafür steht am Ende der Seite ein
+	 * Knopf, den nur VoiceOver findet.
 	 */
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick as gezeichnet, untrack } from 'svelte';
 	import { navigating, page } from '$app/state';
 	import { erlaubt, laden } from '#lib/aktualisieren';
+	import { ansagen } from '#lib/ansage';
 	import { gummiband, gummiband_tempo, gummiband_weg, type Feder } from '#lib/feder';
 	import { tick } from '#lib/haptik';
 	import { Lauf } from '#lib/lauf';
@@ -65,12 +69,22 @@
 		const n = ++nr;
 		laedt = true;
 		striche = 12;
+		ansagen('Wird aktualisiert.');
 		void lauf.fahren(AB, { feder: FEDER, tempo });
 		// Mindestens kurz sichtbar, sonst wirkt es, als passierte nichts.
-		await Promise.all([Promise.race([laden().catch(() => undefined), warten(HOECHSTENS_MS)]), warten(450)]);
+		const [frisch] = await Promise.all([Promise.race([laden().catch(() => undefined), warten(HOECHSTENS_MS)]), warten(450)]);
 		if (n !== nr) return;
 		laedt = false;
+		// Ohne Verbindung sagt es schon der Hinweis unten.
+		if (frisch === true) ansagen('Aktualisiert.');
 		void zurueck();
+	}
+
+	async function ohne_geste() {
+		if (laedt) return;
+		da = true;
+		await gezeichnet();
+		void neu_laden(0);
 	}
 
 	/* Ein anderer Bereich lädt selbst, und er steht gleich an seinem Platz. Beim Nachladen ist die Adresse ein neues Objekt, der Weg darin bleibt derselbe. */
@@ -132,9 +146,13 @@
 	});
 </script>
 
+{#if erlaubt(ort)}
+	<button type="button" class="nur-vorlesen" tabindex="-1" onclick={() => void ohne_geste()}>Aktualisieren</button>
+{/if}
+
 {#if da || wartet}
-	<div class="aktualisieren" class:laedt={laedt || wartet} class:wartet={wartet && !da} bind:this={kringel} role="status" aria-live="polite">
-		<svg viewBox="0 0 28 28" aria-hidden="true">
+	<div class="aktualisieren" class:laedt={laedt || wartet} class:wartet={wartet && !da} bind:this={kringel} aria-hidden="true">
+		<svg viewBox="0 0 28 28">
 			{#each { length: 12 } as _, i (i)}
 				<rect
 					x="12.75"
@@ -147,11 +165,17 @@
 				/>
 			{/each}
 		</svg>
-		<span class="nur-vorlesen">{laedt ? 'Wird aktualisiert' : ''}</span>
 	</div>
 {/if}
 
 <style>
+	/* Ein Punkt am unteren Ende, der die Seite nicht länger macht. */
+	button {
+		margin: -1px 0 0;
+		padding: 0;
+		border: 0;
+	}
+
 	.aktualisieren {
 		position: fixed;
 		top: calc(env(safe-area-inset-top) + 8px);

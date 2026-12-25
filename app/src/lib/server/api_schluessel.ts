@@ -95,7 +95,7 @@ const weg = async (welche: SQL | undefined, tx: Tx) => (await tx.delete(apiSchlu
 export async function verstummen(ids: string[]) {
 	for (const id of ids) {
 		stroeme_schliessen(absender_kennung(id));
-		await beenden(eq(alarm.absender, absender_kennung(id)));
+		await beenden(eq(alarm.absender, absender_kennung(id)), { still: true });
 	}
 }
 

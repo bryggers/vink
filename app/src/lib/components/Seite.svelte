@@ -200,6 +200,11 @@
 		transition-delay: 0s;
 	}
 
+	/* Geht es aus den Einstellungen auf eine andere Seite, wartet niemand: „‹ …“ fehlte sonst im Bild und spränge am Ende hinein. */
+	:global(html[data-richtung]:not(.einstellungen-offen)) .leiste {
+		transition: none;
+	}
+
 	/* Immer, auch während die Leiste noch wartet: Sonst fehlte das Bild so lange, und der Fokus fände nicht zurück. */
 	.leiste :global([data-avatar]) {
 		visibility: visible;
@@ -228,12 +233,14 @@
 		justify-content: flex-end;
 	}
 
-	.leiste .leisten-grund {
+	.leisten-grund::before,
+	.leisten-grund::after {
 		opacity: 0;
 		transition: opacity 0.15s ease-out;
 	}
 
-	.leiste.gescrollt .leisten-grund {
+	.leiste.gescrollt .leisten-grund::before,
+	.leiste.gescrollt .leisten-grund::after {
 		opacity: 1;
 	}
 
@@ -274,12 +281,20 @@
 	}
 
 	/* Kommt man auf eine gerollte Liste zurück, steht beides schon da und blendet nicht erst ein. */
-	:global(html[data-richtung]) :is(.leisten-grund, .klein) {
+	:global(html[data-richtung]) .leisten-grund::before,
+	:global(html[data-richtung]) .leisten-grund::after,
+	:global(html[data-richtung]) .klein {
 		transition: none;
 	}
 
+	/* Im Bild der Bewegung fehlt die Unschärfe. Sie wartet deshalb und blendet danach ein, sonst spränge der Text unter dem Titel von scharf auf weich. */
+	:global(html[data-steht]) .leiste.gescrollt .leisten-grund::before {
+		opacity: 0;
+	}
+
 	@media (prefers-reduced-motion: reduce) {
-		.leiste .leisten-grund,
+		.leisten-grund::before,
+		.leisten-grund::after,
 		.klein {
 			transition: none;
 		}

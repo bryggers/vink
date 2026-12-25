@@ -6,18 +6,21 @@
  * Kommt keine Antwort von Vink selbst, heißt das Ergebnis `unklar`:
  * Losgeschickt ist losgeschickt, vielleicht ist es trotzdem geschehen. Dann
  * lädt die Seite nach und zeigt, was gilt. Ein zweites Mal schickt hier nichts
- * von selbst.
+ * von selbst. Tut es unterwegs jemand anderes, erkennt Vink den Tipp an seiner
+ * Kennung wieder. Dafür merkt es sich die Antwort einen Tag lang: Ein Passwort
+ * oder ein Schlüssel gehört nicht hinein.
  */
 import { deserialize } from '$app/forms';
-import { STAND_KOPF, stand_lesen } from './frische';
+import { AUFTRAG_KOPF, STAND_KOPF, stand_lesen } from './frische';
 import { getan } from './nachladen';
+import { neue_uuid } from './uuid';
 
 /** Etwas länger, als Vink selbst auf Alertmanager oder Pleje wartet (8 s): Dessen Fehlermeldung sagt mehr. */
 const FRIST_MS = 9000;
 
 export type Ergebnis<T> = { ok: true; daten: T } | { ok: false; fehler: string; unklar?: true };
 
-/** `null`: Das kam nicht von Vink. Ein Proxy davor antwortet auch mit JSON. */
+/** `null`: Daraus geht nicht hervor, was geschehen ist. */
 function lesen<T>(text: string): Ergebnis<T> | null {
 	const r = deserialize(text);
 	if (r.type === 'success') return { ok: true, daten: (r.data ?? {}) as T };
@@ -33,9 +36,11 @@ export async function aktion<T = Record<string, unknown>>(ziel: string, felder: 
 	let r: Ergebnis<T> | null = null;
 	let stand = null;
 	try {
-		const antwort = await fetch(ziel, { method: 'POST', body: form, headers: { 'x-sveltekit-action': 'true' }, signal: halt.signal });
-		r = lesen<T>(await antwort.text());
+		const antwort = await fetch(ziel, { method: 'POST', body: form, headers: { 'x-sveltekit-action': 'true', [AUFTRAG_KOPF]: neue_uuid() }, signal: halt.signal });
+		const text = await antwort.text();
 		stand = stand_lesen(antwort.headers.get(STAND_KOPF));
+		// Ohne diesen Kopf kam es nicht von Vink. Ein Proxy davor antwortet auch mit JSON, und von Vink weiß er nichts.
+		if (stand) r = lesen<T>(text);
 	} catch {
 		// unklar
 	}

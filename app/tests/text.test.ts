@@ -53,6 +53,20 @@ describe('text_bauen', () => {
 	});
 });
 
+describe('In einer großen Gruppe', () => {
+	const alarm = (host: string, severity: string, status: 'firing' | 'resolved' = 'firing') => ({ status, labels: { alertname: 'Sensor', host, severity }, annotations: { description: `${host} meldet sich` }, startsAt: '', endsAt: '', fingerprint: host });
+	const gruppe = (alerts: ReturnType<typeof alarm>[]): AmEingang => ({ groupKey: 'g', status: 'firing', groupLabels: { alertname: 'Sensor' }, commonLabels: {}, commonAnnotations: {}, alerts });
+
+	it.each(['firing', 'resolved'] as const)('steht das Schlimmste zuerst im Text, gleich Schlimmes, wie es kam: %s', (status) => {
+		const alle = [...Array.from({ length: 200 }, (_, i) => alarm(`w${i}`, 'warning', status)), alarm('i', 'info', status), alarm('keller', ' CRITICAL ', status), alarm('dach', 'page', status)];
+		expect(text_bauen(gruppe(alle)).text).toBe('keller meldet sich\ndach meldet sich\nw0 meldet sich\nund 200 weitere');
+	});
+
+	it('bleibt der Zusatz bei seinem Alarm', () => {
+		expect(text_bauen(gruppe([alarm('a', 'warning'), alarm('b', 'critical')]), ['2 × AA', '1 × CR2032']).text).toBe('b meldet sich · 1 × CR2032\na meldet sich · 2 × AA');
+	});
+});
+
 describe('zeilen_kuerzen', () => {
 	it('höchstens vier Zeilen', () => {
 		expect(zeilen_kuerzen(['1', '2', '3', '4', '5', '6'])).toBe('1\n2\n3\nund 3 weitere');

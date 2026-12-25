@@ -159,7 +159,7 @@ export class Auftritt {
 		const art = this.#art();
 		const weit = this.aus();
 		if (zu && art !== 'blende') this.lauf.setzen(art === 'unten' ? weit : 34);
-		void this.lauf.fahren(0, { feder: BLATT, tempo: zu ? 0 : tempo });
+		void this.lauf.fahren(0, { feder: BLATT, tempo: zu ? 0 : tempo, neu: zu });
 		if (art !== 'unten') void blenden([this.blatt, this.grund], true, 220);
 	}
 

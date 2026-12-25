@@ -6,6 +6,7 @@
 	import { untrack } from 'svelte';
 	import { Auftritt, schliessbar } from '#lib/dialog';
 	import { zuletzt } from '#lib/zuletzt.svelte';
+	import { gelesen, nachfragen } from '#lib/tippen';
 
 	/**
 	 * Aktionsblatt zum Bestätigen, unten am iPhone, mittig am iPad.
@@ -35,6 +36,7 @@
 	let grund: HTMLDivElement | undefined = $state();
 	let stapel: HTMLDivElement | undefined = $state();
 	let abbrechen_knopf: HTMLButtonElement | undefined = $state();
+	let frage: HTMLParagraphElement | undefined = $state();
 
 	/* Beim Hinausfahren steht noch da, was gefragt wurde. */
 	const gezeigt = zuletzt(() => (offen ? { nachricht, aktionen, abbrechen_text } : null));
@@ -51,8 +53,12 @@
 	function herein() {
 		const neu = !dialog!.open || auftritt().geht;
 		auftritt().herein();
-		// Der Fokus liegt auf dem sicheren Weg, nicht auf "Löschen".
-		if (neu) abbrechen_knopf?.focus({ preventScroll: true });
+		if (!neu) return;
+		nachfragen();
+		// Am iPhone beginnt VoiceOver dort, wo der Fokus liegt: bei der Frage, sonst hörte man nur „Abbrechen“.
+		// Mit Tastatur liegt er auf dem sicheren Weg, nicht auf "Löschen".
+		const finger = matchMedia('(pointer: coarse)').matches;
+		((finger && frage) || abbrechen_knopf)?.focus({ preventScroll: true });
 	}
 
 	/** Schon auf dem Weg hinaus: Escape bricht nicht noch einmal ab. */
@@ -74,9 +80,10 @@
 	<div class="grund" bind:this={grund} aria-hidden="true"></div>
 	<div class="stapel" bind:this={stapel}>
 		<div class="gruppe-knoepfe">
-			{#if gezeigt.wert?.nachricht}<p class="nachricht">{gezeigt.wert.nachricht}</p>{/if}
+			{#if gezeigt.wert?.nachricht}<p class="nachricht" tabindex="-1" bind:this={frage}>{gezeigt.wert.nachricht}</p>{/if}
 			{#each gezeigt.wert?.aktionen ?? [] as a (a.text)}
-				<button type="button" class:zerstoerend={a.zerstoerend} onclick={a.tun}>{a.text}</button>
+				<!-- Rot gilt erst, wenn die Frage zu lesen war: Lag der Knopf, der sie stellte, an derselben Stelle, nähme sonst schon ein Doppeltipp etwas weg. -->
+				<button type="button" class:zerstoerend={a.zerstoerend} onclick={() => (!a.zerstoerend || gelesen()) && a.tun()}>{a.text}</button>
 			{/each}
 		</div>
 		<div class="gruppe-knoepfe">
@@ -144,7 +151,14 @@
 		touch-action: pan-y pinch-zoom;
 	}
 
+	/* Unterwegs rollt nichts, sonst käme es manchmal leer herein (lib/lauf.ts). */
+	.stapel:global(.kommt) > .gruppe-knoepfe {
+		overflow-y: hidden;
+	}
+
 	.nachricht {
+		/* Der Fokus hier gilt nur der Vorlesestimme, zu bedienen gibt es nichts. */
+		outline: none;
 		color: var(--text-zweit);
 		font-size: var(--fussnote);
 		overflow-wrap: anywhere;

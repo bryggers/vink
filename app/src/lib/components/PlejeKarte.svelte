@@ -15,17 +15,19 @@
 	import type { Karte } from '#lib/pleje';
 	import type { Erledigt, Was } from '#lib/server/erledigen';
 	import { fest } from '#lib/umbruch';
+	import { EIN_SATZ } from '#lib/vorlesen';
 	import { tag_mit_jahr } from '#lib/zeit';
+	import Kurz from './Kurz.svelte';
 
-	let { karte: k, alarm_id }: { karte: Karte; alarm_id: number } = $props();
+	let { karte: k, alarm }: { karte: Karte; alarm: { id: number; mal: number } } = $props();
 
 	let sendet = $state<Was | null>(null);
 
 	async function erledigen(was: Was) {
 		if (sendet) return;
 		sendet = was;
-		const seite = `/alarm/${alarm_id}`;
-		const r = await aktion<Erledigt>(`${seite}?/pleje`, { was });
+		const seite = `/alarm/${alarm.id}`;
+		const r = await aktion<Erledigt>(`${seite}?/pleje`, { was, mal: String(alarm.mal) });
 		if (r.ok) {
 			const { text, zurueck, stumm } = r.daten;
 			hinweis_zeigen({
@@ -46,16 +48,16 @@
 
 {#snippet angabe(name: string, wert: string, fehlt = false)}
 	<li>
-		<div class="zeile">
+		<div class="zeile" {...EIN_SATZ}>
 			<span class="haupt">{name}</span>
-			<span class="wert" class:fehlt>{fest(wert)}</span>
+			<span class="wert" class:fehlt><Kurz text={fest(wert)} /></span>
 		</div>
 	</li>
 {/snippet}
 
 {#snippet knopf(was: Was, text: string)}
 	<li>
-		<button class="zeile knopf" type="button" use:spuerbar disabled={sendet !== null} onclick={() => erledigen(was)}>{sendet === was ? 'Einen Moment …' : text}</button>
+		<button class="zeile knopf" type="button" use:spuerbar aria-disabled={sendet !== null} onclick={() => erledigen(was)}>{sendet === was ? 'Einen Moment …' : text}</button>
 	</li>
 {/snippet}
 
@@ -82,7 +84,7 @@
 			{#if !k.frisch}
 				{#each k.schritte as s, i (i)}
 					<li>
-						<div class="zeile schritt"><span class="nummer">{i + 1}</span><span class="haupt">{s}</span></div>
+						<div class="zeile schritt" {...EIN_SATZ}><span class="nummer"><span aria-hidden="true">{i + 1}</span><span class="nur-vorlesen">Schritt {i + 1}:</span></span> <span class="haupt">{s}</span></div>
 					</li>
 				{/each}
 				{@render knopf('erledigt', 'Als erledigt eintragen')}

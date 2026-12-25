@@ -10,9 +10,10 @@
  */
 import { NIE_STUMM_GRUPPEN } from '#lib/bereiche';
 import { regeln_lesen, type Regel, type RegelKurz, type Regelwerk } from '#lib/regeln';
+import { OHNE_KRITISCH } from '#lib/wartung';
 import { json_abrufen, mit_geduld } from './abruf';
 import { stand } from './live';
-import { laufende, passt, type Stummschaltung } from './stummschaltungen';
+import { laufende, passt, type Abgleicher, type Stummschaltung } from './stummschaltungen';
 import { bei_wechsel, zugang, type Zugang } from './verbindungen';
 
 export type { Regel } from '#lib/regeln';
@@ -76,16 +77,26 @@ export function regel_labels(r: Pick<Regel, 'name' | 'gruppe' | 'labels'>, art: 
 	return { ...fest, alertname: r.name, ...(art === 'vmalert' ? { alertgroup: r.gruppe } : {}) };
 }
 
-/** Die Abgleicher, die genau diese Regel stumm schalten. */
-export function regel_abgleicher(r: Regel, art: Regelwerk['art']) {
+/**
+ * Die Abgleicher, die diese Regel stumm schalten. Nennt sie keine feste Schwere,
+ * bleibt Kritisches laut, solange es niemand ausdrücklich will: Unter demselben
+ * Namen gibt es oft noch eine Stufe darüber.
+ */
+export function regel_abgleicher(r: Regel, art: Regelwerk['art'], auch_kritisches = false): Abgleicher[] {
 	const l = regel_labels(r, art);
 	return [
 		{ name: 'alertname', value: l.alertname, isRegex: false },
 		// Gleichnamige Regeln anderer Gruppen bleiben laut, wo sich das unterscheiden lässt.
 		...(l.alertgroup ? [{ name: 'alertgroup', value: l.alertgroup, isRegex: false }] : []),
 		// Dieselbe Regel gibt es oft in zwei Stufen: nur diese Stufe.
-		...(l.severity ? [{ name: 'severity', value: l.severity, isRegex: false }] : [])
+		...(l.severity ? [{ name: 'severity', value: l.severity, isRegex: false }] : auch_kritisches ? [] : [OHNE_KRITISCH])
 	];
+}
+
+/** Welche anderen Regeln das noch träfe. Labels mit Vorlagen stehen erst am Alarm fest, da gilt: im Zweifel ja. */
+export function trifft_auch(r: Regel, werk: Regelwerk): Regel[] {
+	const m = regel_abgleicher(r, werk.art, true);
+	return werk.regeln.filter((x) => x !== r && m.every((a) => x.labels[a.name]?.includes('{{') || passt([a], regel_labels(x, werk.art))));
 }
 
 /** Die Regeln über Vink selbst bleiben immer laut. */
@@ -115,7 +126,8 @@ export function kurz(r: Regel, art: Regelwerk['art'], laufend: Stummschaltung[] 
 		anstehend: r.anstehend,
 		wartezeit: r.wartezeit,
 		seit: r.seit,
-		fehler: r.fehler
+		fehler: r.fehler,
+		ungeprueft: r.ungeprueft
 	};
 }
 

@@ -18,6 +18,7 @@ const haengt = () => new Promise<Response>(() => {});
 /** Was der Server gerade antwortet, und wonach gefragt wurde. */
 let server: (weg: string) => Promise<Response>;
 let gefragt: string[];
+let speicher: (RequestCache | undefined)[];
 let da: boolean;
 const von_vorhin = vi.fn<(um: Date) => void>();
 const geblieben = vi.fn<() => void>();
@@ -34,7 +35,7 @@ beforeEach(async () => {
 	vi.clearAllMocks();
 	Object.assign(kit, { goto: [] });
 	Object.assign(kit.navigating, { to: null, type: undefined, delta: undefined, complete: null });
-	[gefragt, da] = [[], true];
+	[gefragt, speicher, da] = [[], [], true];
 	server = async (weg) => eigene(daten(weg));
 	vi.stubGlobal('location', new URL('https://app.example.org/liste'));
 	vi.stubGlobal('history', { go: zurueck });
@@ -43,6 +44,7 @@ beforeEach(async () => {
 		fetch: (was: string | URL, wie?: RequestInit) => {
 			const url = new URL(was);
 			gefragt.push(`${wie?.method ?? 'GET'} ${url.pathname}`);
+			speicher.push(wie?.cache);
 			return server(url.pathname.replace('/__data.json', ''));
 		}
 	}));
@@ -81,6 +83,15 @@ async function war_dort(weg: string) {
 	return x;
 }
 const kein_netz = async () => Promise.reject(new TypeError('Load failed'));
+
+test('Jede Frage geht am Zwischenspeicher vorbei, auch die zweite: Chrome hielte sie sonst hinter der ersten zurück, die in einer toten Leitung hängt', async () => {
+	const antworten = [haengt, async () => eigene(daten('da'))];
+	server = () => antworten.shift()!();
+	const x = oeffnen('/langsam');
+	await vor(1501);
+	expect(x.bekam).toBe(`200 ${daten('da')}`);
+	expect(speicher).toEqual(['no-store', 'no-store']);
+});
 
 test('mit Netz ändert sich nichts', async () => {
 	expect(await war_dort('/offen')).toEqual({ bekam: `200 ${daten('/offen')}` });

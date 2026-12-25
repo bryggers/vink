@@ -12,7 +12,7 @@ Variablen in `app/src/app.css`, jede Farbe hell und dunkel. Namen wie
 |---|---|
 | Aktiv | Nach Alarmname gruppiert, das Schlimmste zuerst; darunter „Stummgeschaltet“ und „Kürzlich behoben“ (3 Stunden). Bänder für eine laufende oder nahe Wartung und für „Alertmanager antwortet nicht“. Ist nichts aktiv: Gruß, „Ruhig seit“, „Ohne kritischen Alarm“. Vor dem ersten Alarm: erste Schritte |
 | Alarm | Beschreibung, was Pleje dazu weiß (Batterie oder Aufgabe), Verlaufskurve, seit wann, Häufigkeit in 30 Tagen, Stummschalten, Labels, Verweise, frühere Male. Oben rechts Teilen |
-| Verlauf | Segmente Alarme und Mitteilungen, nach Tagen, mit Suche, Filter nach Schwere und „Alarme je Tag“. Bei Mitteilungen der Weg: „An 2 Geräte“, Ersatzweg, still, stummgeschaltet, nicht zugestellt |
+| Verlauf | Segmente Alarme und Mitteilungen, nach Tagen, mit Suche, Filter nach Schwere und „Alarme je Tag“. Ältere kommen beim Rollen nach, gesucht wird immer in allen 30 Tagen. Bei Mitteilungen der Weg: „An 2 Geräte“, Ersatzweg, still, stummgeschaltet, nicht zugestellt |
 | Stumm | „Wartung jetzt“, „Wartung planen“, darunter Geplantes und Laufendes mit Restzeit |
 | Regeln | „Bahnt sich an“, Bereiche mit Zähler, „Am lautesten · 30 Tage“, Suche. Darunter Bereich und Regel. Nur, wenn Regeln verbunden sind |
 | Einstellungen | Mitteilungen auf diesem Gerät, eigene Geräte, Quellen, Apps, Schlüssel, Bereiche, Personen, Profil |
@@ -55,10 +55,13 @@ eigene Bausteine, die Begründung steht im Kopf jeder Datei:
 | `lib/dialog.ts`, `lib/blattzug.ts` | wie Blätter kommen, gehen und sich unterwegs greifen lassen |
 | `lib/uebergang.ts`, `lib/ebenen.ts` | Schieben zwischen den Ebenen, die Leiste unten bleibt stehen |
 | `lib/zurueck.ts`, `lib/verlauf.svelte.ts` | Zurückwischen schließt zuerst das Blatt, „‹ …“ findet die Liste wieder |
+| `lib/nachschub.svelte.ts`, `ListenEnde.svelte` | eine lange Liste kommt beim Rollen nach. Wer zurückkommt, findet sie so lang vor, wie sie war, und Frisches holt sie in einem Zug |
 | `lib/haptik.ts`, `lib/eingabe.ts` | der spürbare Tipp, die Eingabetaste |
 | `lib/seitenwechsel.ts` | ohne Netz steht da, was dort zuletzt stand, oder die App bleibt, wo sie ist |
 | `lib/gemeint.ts` | ein Tipp gilt dem, worauf der Finger aufsetzte, nicht dem, was inzwischen dort steht |
+| `lib/tippen.ts`, `lib/stelle.ts` | der zweite Tipp eines Doppeltipps: „Wirklich löschen?“ und Rotes im Aktionsblatt gelten erst, wenn man die Frage lesen konnte, und wo eben noch „Rückgängig“ stand, gilt eine halbe Sekunde lang nichts |
 | `lib/neue_fassung.ts` | nach einem Update lädt der nächste Wechsel ganz neu |
+| `lib/lage_ansage.svelte.ts`, `lib/ansage.ts`, `lib/fokus.ts`, `lib/vorlesen.ts` | VoiceOver, siehe [unten](#voiceover) |
 
 Was man dabei leicht wieder kaputtmacht:
 
@@ -98,7 +101,8 @@ Was man dabei leicht wieder kaputtmacht:
 - **„Alles ruhig“ braucht einen Beleg.** Nach dem Aufwachen steht dort „Prüfe
   Alarme …“, bis der Server geantwortet hat, und nach fünf Sekunden ohne Antwort
   „Stand unbekannt“ mit „Erneut versuchen“. Dasselbe gilt für die Zahl der Alarme
-  darüber und für „Alle 82 Regeln ruhig“. Alarme, die schon bekannt sind, bleiben
+  darüber, für „Alle 82 Regeln ruhig“ und für jeden Bereich darunter: „4 ruhig“ wird so
+  lange zu „4 Regeln“. Alarme, die schon bekannt sind, bleiben
   stehen, und an derselben Stelle ist immer gleich viel Platz: Nichts springt.
 - **Ein stummer kritischer Alarm ist nicht „Alles ruhig“.** Dann steht oben
   „1 kritischer Alarm aktiv, stummgeschaltet.“ und gleich darunter die Liste, ohne
@@ -106,11 +110,22 @@ Was man dabei leicht wieder kaputtmacht:
   „Alles ruhig“ bei einem dauerhaft stummen Funkgerät nie mehr da. Die Zeile braucht
   denselben Beleg wie „Alles ruhig“, denn sie sagt auch, dass sonst nichts aktiv ist.
   Die Zahl am Tab und am App-Symbol zählt nur, was laut ist (`lib/aktiv.ts`).
+- **In den ersten zehn Minuten nach einem Start von Alertmanager** steht unter „Aktiv“ ein
+  Band mit dem Grund und „Stand unbekannt“ ohne Knopf. Noch einmal zu fragen brächte nichts.
 - **Bleibt eine Antwort aus**, sagt Vink nach neun Sekunden, dass es unklar ist, und
-  zeigt an der Zeile, was gilt. Von selbst schickt es nichts noch einmal.
+  zeigt an der Zeile, was gilt. Von selbst schickt es nichts noch einmal. Wirkt der Tipp
+  doch noch, steht es kurz darauf da.
 - **„Rückgängig“ gibt es nur, wenn der eigene Tipp etwas geändert hat.** War der
   Alarm schon stumm, steht nur da, bis wann. Hat inzwischen jemand etwas daran
   geändert, bleibt das, und Vink sagt es.
+- **Aufheben verspricht nur, was stimmt.** Hat Ben denselben Alarm auch stummgeschaltet,
+  heißt es nach Annas „Aufheben“ nicht „meldet sich wieder“, sondern „Stummschaltung für …
+  aufgehoben“, und die Rückfrage davor sagt es auch.
+- **„Regel stummschalten“ nimmt Kritisches aus,** wenn die Regel keine feste Schwere nennt.
+  Es ganz stumm zu schalten ist ein eigener Knopf darunter, und beide sagen vorher, welche
+  Regeln es sonst noch trifft.
+- **Im Blatt „Wartung planen“ bleiben die Bereiche, wie sie beim Öffnen waren.** Ändert
+  sie jemand in der Zwischenzeit, sagt Vink es beim Planen und zeigt erst dann die neuen.
 - **Ein Blatt gehört zu dem, wofür es aufging.** Führt eine Mitteilung die Seite
   zu einem anderen Alarm, schließt es sich, und ein Tipp darin tut nichts mehr
   (`lib/nur_fuer.svelte.ts`).
@@ -150,9 +165,56 @@ Was man dabei leicht wieder kaputtmacht:
 ## Barrierefreiheit
 
 Dynamic Type auf iPhone und iPad, erhöhter Kontrast, reduzierte Bewegung und
-reduzierte Transparenz gelten überall. Kurven und Streifen sind für VoiceOver
-ein Bild mit einer Zusammenfassung in Worten. Schrift hat mindestens 4,5:1
-Kontrast, auch auf grauen Flächen.
+reduzierte Transparenz gelten überall. Schrift hat mindestens 4,5:1 Kontrast,
+auch auf grauen Flächen.
+
+## VoiceOver
+
+Wer nur hört, kann nicht nachsehen, ob es stimmt, und Vink bedient man auch
+nachts um halb vier. Deshalb drei Regeln, die `tests/lage_ansage.test.ts` und
+`tests/fokus.test.ts` festhalten:
+
+- **Ein neuer kritischer Alarm ist sofort zu hören, einmal, auf jeder Seite:**
+  „Kritisch: Internet weg.“, danach seine Beschreibung. Nur das unterbricht, was
+  gerade vorgelesen wird. Neue Warnungen und Hinweise stehen da, mehr nicht.
+- **Eine Entwarnung ist nur zu hören, wenn sie dasteht und belegt ist.** Gefragt
+  wird erst in dem Augenblick, in dem die Stimme spricht. Auf dem Schirm darf
+  „Alles ruhig“ stehen bleiben, bis eine Antwort da ist, damit nichts flackert.
+  Angesagt wird es dann nicht mehr (`belegt` in `lib/live.svelte.ts`). „Prüfe
+  Alarme …“ ist zu hören, wenn es länger als eine Sekunde dauert, „Stand
+  unbekannt“ immer, und danach, was herauskam. Entwarnen darf nur
+  `lib/lage_ansage.svelte.ts`.
+- **Von selbst landet der Fokus nie auf einem Knopf** (`NIE_AUF_KNOEPFE` im
+  Rahmen). Geht, worauf er lag, bekommt ihn die nächste Zeile oder die
+  Überschrift. Sonst schaltete der nächste Doppeltipp etwas anderes stumm.
+
+Sonst gilt:
+
+- **Ansagen** nur über `ansagen()`. Ein `role="status"`, das erst mit seinem Text
+  erscheint, bleibt in Safari stumm, und derselbe Text zweimal auch. Es spricht
+  immer das oberste Blatt: Was dahinter liegt, gibt es für die Vorlesestimme
+  nicht. Ausnahmen sind `role="alert"` für Fehler und `aria-live` an einem Knopf,
+  der nur sein Wort wechselt („Wirklich trennen?“). Beim Ausführen steht es auf
+  `off`, sonst läse er seinen alten Namen noch einmal vor.
+- **Je Handgriff eine Ansage,** erst der Fokus, dann die Ansage. Was gleich geht
+  oder sich ändert, trägt `aria-busy`, so lange wartet `ansagen()`.
+- **Eine Zeile ist ein Halt:** `{...EIN_SATZ}`, wenn nichts darin zu drücken ist.
+  Der Knopf daneben nennt die Sache: „Aufheben: Fensterkontakt Keller“.
+- **Abkürzungen gehen durch `components/Kurz.svelte`.** „9 Min.“ läse die Stimme
+  als „neun Min“, „3 Tg.“ als „drei T G“. Zu sehen bleibt die kurze Fassung.
+  Steht so etwas mitten in einem Absatz, trägt der `{...EIN_SATZ}`: Sonst verliert
+  Safari für die Stimme, was danach kommt.
+- **Kurve und Säulen sind je ein Satz:** „Seit 4 Stunden über der Schwelle von
+  85 %, zuletzt 91 %.“ (`kurve_satz` in `lib/kurve.ts`). Zahl und Fußtext daneben
+  sind dann still.
+- **Knöpfe, die während des Sendens ruhen,** bekommen `aria-disabled`, nicht
+  `disabled`: Sonst verlieren sie den Fokus, und VoiceOver beginnt wieder oben.
+  Der zweite Tipp muss dann im Code abgefangen sein.
+- **Die Leiste steht im Dokument nach dem Inhalt.** So liest VoiceOver von oben
+  nach unten. Ab 768 px steht sie fest links, der Inhalt hat dort seine eigene
+  Spalte. Ein Wischknopf, der
+  dasselbe tut wie ein sichtbarer Knopf, ist nur für den Finger (`doppelt` in
+  `Wischzeile.svelte`).
 
 ## Symbole und Startbilder
 

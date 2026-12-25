@@ -5,6 +5,10 @@
 	 * Beschriftung steht über dem Feld, nicht nur als Platzhalter
 	 * (text-fields.md: Platzhalter verschwinden beim Tippen). Ein Fehler
 	 * steht rot darunter und ist mit dem Feld verbunden.
+	 *
+	 * Den Namen trägt das Feld selbst, sonst läse VoiceOver erst die Beschriftung
+	 * und dann beides. Und `aria-invalid` steht auch, solange nichts falsch ist:
+	 * Ohne es meldet Safari jedes leere Pflichtfeld schon als ungültig.
 	 */
 	import type { HTMLInputAttributes } from 'svelte/elements';
 
@@ -28,12 +32,13 @@
 </script>
 
 <div class="feld">
-	<label for={id}>{label}</label>
+	<label for={id} aria-hidden="true">{label}</label>
 	<input
 		{id}
 		{name}
 		bind:value={wert}
-		aria-invalid={fehler ? 'true' : undefined}
+		aria-label={label}
+		aria-invalid={fehler ? 'true' : 'false'}
 		aria-describedby={fehler || hinweis ? `${id}-text` : undefined}
 		{...rest}
 	/>

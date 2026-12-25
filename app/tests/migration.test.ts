@@ -70,3 +70,42 @@ describe('Migration 0007', () => {
 		await pg.close();
 	});
 });
+
+describe('Migration 0008', () => {
+	it('kommt nur dazu: Der Bestand bleibt, es steht keine alte Entwarnung aus, und eine ältere Fassung schreibt weiter', async () => {
+		const pg = new PGlite();
+		for (const d of dateien.filter((d) => d < '0008')) await einspielen(pg, d);
+		await pg.exec(`insert into alarm (fingerabdruck, name, zustand, beginn, ende, labels, annotationen, meldungen, gemeldet_am, absender) values
+			('a', 'Laut', 'feuert', now(), null, '{}', '{}', 2, now(), 'schluessel:x'), ('b', 'Vorbei', 'behoben', now(), now(), '{}', '{}', 1, now(), 'schluessel:x')`);
+
+		await einspielen(pg, dateien.find((d) => d.startsWith('0008'))!);
+
+		expect((await pg.query(`select name, meldungen, mal, entwarnung_offen from alarm order by id`)).rows).toEqual([
+			{ name: 'Laut', meldungen: 2, mal: 1, entwarnung_offen: false },
+			{ name: 'Vorbei', meldungen: 1, mal: 1, entwarnung_offen: false }
+		]);
+		expect((await pg.query(`select nextval('push_folge')::int as n`)).rows).toEqual([{ n: 1 }]);
+		// So schreibt die Fassung davor, wenn jemand zurückgeht.
+		await pg.exec(`insert into alarm (fingerabdruck, name, zustand, beginn, labels, annotationen) values ('c', 'Neu', 'feuert', now(), '{}', '{}')`);
+		expect((await pg.query(`select count(*)::int as n from alarm where mal = 1 and not entwarnung_offen`)).rows).toEqual([{ n: 3 }]);
+		await pg.close();
+	});
+});
+
+describe('Migration 0009', () => {
+	it('bringt nur eine leere Tabelle mit, der Bestand bleibt', async () => {
+		const pg = new PGlite();
+		for (const d of dateien.filter((d) => d < '0009')) await einspielen(pg, d);
+		await pg.exec(`insert into benutzer (benutzername, anzeigename, passwort_hash) values ('anna', 'Anna', 'h')`);
+		await pg.exec(`insert into stummschaltung (abgleicher, beginn, ende, von, kommentar) values ('[]', now(), now() + interval '1 hour', 'anna', 'Vink: A')`);
+		const bestand = async () => Object.fromEntries(await Promise.all(['benutzer', 'stummschaltung'].map(async (t) => [t, (await pg.query(`select * from ${t}`)).rows])));
+		const vorher = await bestand();
+
+		await einspielen(pg, dateien.find((d) => d.startsWith('0009'))!);
+
+		expect(await bestand()).toEqual(vorher);
+		await pg.exec(`insert into auftrag (id) values ('00000000-0000-4000-8000-000000000001')`);
+		expect((await pg.query(`select status, antwort, angelegt_am is not null as wann from auftrag`)).rows).toEqual([{ status: null, antwort: null, wann: true }]);
+		await pg.close();
+	});
+});

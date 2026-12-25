@@ -9,6 +9,7 @@
 	import { aktion } from '#lib/aktion';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 	import type { Dienst } from '#lib/server/verbindungen';
+	import { gelesen, nachfragen } from '#lib/tippen';
 
 	type Zustand = { adresse: string; link: string | null; mit_token: boolean; aus: 'app' | 'umgebung' } | null;
 
@@ -93,8 +94,8 @@
 	}
 
 	function trennen() {
-		if (!sicher) sicher = true;
-		else void senden('trennen', {});
+		if (!sicher) sicher = nachfragen();
+		else if (gelesen()) void senden('trennen', {});
 	}
 </script>
 
@@ -103,7 +104,7 @@
 		<button type="button" class="kopfknopf" onclick={weg}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
-		<button type="submit" form="verbindung" class="kopfknopf fett" disabled={sendet || !adresse.trim()}>{sendet ? 'Prüft …' : 'Verbinden'}</button>
+		<button type="submit" form="verbindung" class="kopfknopf fett" disabled={!adresse.trim()} aria-disabled={sendet}>{sendet ? 'Prüft …' : 'Verbinden'}</button>
 	{/snippet}
 
 	<form id="verbindung" onsubmit={verbinden} oninput={() => (fehler = null)} novalidate>
@@ -127,9 +128,11 @@
 				<input class="blatt-feld" type="password" bind:value={token} placeholder={zustand?.mit_token ? 'unverändert' : 'nur wenn nötig'} autocomplete="off" />
 			</label>
 		</div>
-		<p class="blatt-fussnote" class:blatt-fehler={!!fehler} aria-live="polite">
-			{fehler ?? 'So, wie der Server sie erreicht, auf dem Vink läuft. Benutzer und Passwort gehen als https://name:passwort@host.'}
-		</p>
+		{#if fehler}
+			<p class="blatt-fussnote blatt-fehler ohne-strich" role="alert">{fehler}</p>
+		{:else}
+			<p class="blatt-fussnote ohne-strich">So, wie der Server sie erreicht, auf dem Vink läuft. Benutzer und Passwort gehen als https://name:passwort@host.</p>
+		{/if}
 
 		{#if t.link}
 			<div class="blatt-karte">
@@ -155,7 +158,7 @@
 
 		{#if zustand?.aus === 'app'}
 			<div class="blatt-karte">
-				<button type="button" class="blatt-zeile blatt-knopfzeile blatt-rot" disabled={sendet} onclick={trennen}>
+				<button type="button" class="blatt-zeile blatt-knopfzeile blatt-rot" aria-live={sendet ? 'off' : 'polite'} aria-disabled={sendet} onclick={trennen}>
 					{sicher ? 'Wirklich trennen?' : 'Verbindung trennen'}
 				</button>
 			</div>
@@ -171,7 +174,7 @@
 	}
 
 	/* Darin steht eine Beispieladresse. Sie bricht um, aber ohne Trennstrich. */
-	.blatt-fussnote[aria-live] {
+	.ohne-strich {
 		hyphens: manual;
 	}
 

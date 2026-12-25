@@ -12,6 +12,8 @@
  * - Ist das VPN weg, antwortet niemand, auch nicht mit einem Fehler. Was
  *   nach einer Sekunde nicht steht, gilt deshalb als weg. Der Versuch läuft
  *   trotzdem weiter: In einem langsamen Netz käme sonst nie einer durch.
+ * - Sie steht erst, wenn Vink darüber gesagt hat, wo es steht. Öffnen kann
+ *   sie auch ein Proxy davor, der dann alles zurückhält.
  *
  * Im Hintergrund ruht sie: Nach einer Schonzeit ist sie zu, und nichts versucht
  * es weiter. iOS friert die App dort ohnehin bald ein und trennt sie. Beim
@@ -96,26 +98,22 @@ export function leitung({
 			verloren();
 			geduld = setTimeout(spaeter, FRIST_MS - GEDULD_MS);
 		}, GEDULD_MS);
-		const lebt = () => {
-			if (q !== quelle) return false;
-			clearTimeout(geduld);
-			zuletzt = moment();
-			gehoert = true;
-			steht(true);
-			return true;
-		};
+		let steht_sie = false;
 		const sagt = (verbunden: boolean) => (e: Event) => {
-			if (lebt()) gemeldet(stand_aus((e as MessageEvent<string>).data), verbunden);
-		};
-		q.onopen = () => {
-			if (!lebt()) return;
-			stabil = setTimeout(() => (versuche = 0), STABIL_MS);
-			// Gleich sagt der Server, wo er steht. Hält ein Proxy davor die Zeile zurück, kann alles geschehen sein.
-			geduld = setTimeout(() => gemeldet(null, true), GEDULD_MS);
+			const stand = stand_aus((e as MessageEvent<string>).data);
+			if (q !== quelle || !(steht_sie || stand)) return;
+			zuletzt = moment();
+			if (!steht_sie) {
+				clearTimeout(geduld);
+				stabil = setTimeout(() => (versuche = 0), STABIL_MS);
+				steht_sie = gehoert = true;
+				steht(true);
+			}
+			gemeldet(stand, verbunden);
 		};
 		q.addEventListener('stand', sagt(true));
 		q.addEventListener('aenderung', sagt(false));
-		q.addEventListener('puls', lebt);
+		q.addEventListener('puls', () => q === quelle && (zuletzt = moment()));
 		q.onerror = () => q === quelle && spaeter();
 	}
 

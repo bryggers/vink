@@ -13,6 +13,7 @@
  * Reine Funktionen, getestet in tests/wartung.test.ts.
  */
 import { NIE_STUMM_GRUPPEN, bereich_namen, bereiche_fuer_wartung, type Bereich } from './bereiche';
+import { KRITISCH_REGEX } from './schwere';
 
 export type Abgleicher = { name: string; value: string; isRegex: boolean; isEqual?: boolean };
 
@@ -50,12 +51,8 @@ export const SCHUTZ: Abgleicher[] = [
 const regex_teil = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const einer_aus = (name: string, werte: string[]): Abgleicher => ({ name, value: werte.map(regex_teil).join('|'), isRegex: true });
 
-/** „außer Kritischem“, passend zu den Schreibweisen, die hier vorkommen (lib/schwere.ts). */
-export function ohne_kritisch(werte: string[] = ['critical']): Abgleicher {
-	return werte.length === 1
-		? { name: 'severity', value: werte[0], isRegex: false, isEqual: false }
-		: { ...einer_aus('severity', werte), isEqual: false };
-}
+/** „außer Kritischem“ */
+export const OHNE_KRITISCH: Abgleicher = { name: 'severity', value: KRITISCH_REGEX, isRegex: true, isEqual: false };
 
 export type Umfang = { alle: boolean; bereiche: string[]; kritisch: boolean };
 
@@ -66,13 +63,11 @@ export type Umfeld = {
 	gruppen_label: boolean;
 	/** Alle Regeln, um bei Prometheus die Namen einer Gruppe zu kennen. */
 	regeln: { gruppe: string; name: string }[];
-	/** Schreibweisen von „kritisch“. */
-	kritisch: string[];
 };
 
 /** Die Abgleicher je Stummschaltung. Leer, wenn die Auswahl nichts trifft. */
 export function abgleicher_fuer(u: Umfang, umfeld: Umfeld): Abgleicher[][] {
-	const dazu = u.kritisch ? [] : [ohne_kritisch(umfeld.kritisch)];
+	const dazu = u.kritisch ? [] : [OHNE_KRITISCH];
 	if (u.alle) return [[{ name: 'alertname', value: '.+', isRegex: true }, ...SCHUTZ, ...dazu]];
 	const gewaehlt = bereiche_fuer_wartung(umfeld.bereiche).filter((b) => u.bereiche.includes(b.schluessel));
 	const gruppen = [...new Set(gewaehlt.flatMap((b) => b.gruppen))].sort();
@@ -87,6 +82,9 @@ export function abgleicher_fuer(u: Umfang, umfeld: Umfeld): Abgleicher[][] {
 	for (const l of labels.values()) aus.push([{ name: l.name, value: l.wert, isRegex: false }, ...SCHUTZ, ...dazu]);
 	return aus;
 }
+
+/** Was eine Auswahl trifft, als Text zum Vergleichen: Ordnet jemand die Bereiche um, während das Blatt offen ist, träfe dieselbe Auswahl etwas anderes. */
+export const trifft_text = (saetze: Abgleicher[][]) => JSON.stringify(saetze.map((s) => s.filter((m) => m.isEqual !== false).map((m) => [m.name, m.value])));
 
 const teile = (m: Abgleicher) => (m.isRegex ? m.value.split('|').map((x) => x.replace(/\\(.)/g, '$1')) : [m.value]);
 const ist_schutz = (m: Abgleicher) => SCHUTZ.some((s) => s.name === m.name && s.value === m.value && m.isEqual === false);

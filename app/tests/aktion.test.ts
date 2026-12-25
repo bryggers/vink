@@ -1,7 +1,9 @@
 /** Aktionen aus Code (lib/aktion.ts): eine Frist, eine ehrliche Meldung, und nie ein zweites Mal von selbst. */
+import { webcrypto } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Stand } from '#lib/frische';
+import { ist_uuid } from '#lib/uuid';
 
 vi.mock('$app/forms', () => ({ deserialize: (t: string) => JSON.parse(t) }));
 
@@ -9,14 +11,17 @@ const getan = vi.fn<(s: Stand | null) => void>();
 vi.mock('#lib/nachladen', () => ({ getan }));
 
 let kam: { ziel: string; felder: Record<string, string> }[];
+let kennungen: string[];
 let antwort: (signal: AbortSignal) => Promise<Response>;
 const { aktion } = await import('#lib/aktion');
 
 beforeEach(() => {
 	vi.useFakeTimers();
 	kam = [];
+	kennungen = [];
 	getan.mockClear();
-	vi.stubGlobal('fetch', (ziel: string, wie: { body: FormData; signal: AbortSignal }) => {
+	vi.stubGlobal('fetch', (ziel: string, wie: { body: FormData; signal: AbortSignal; headers: Record<string, string> }) => {
+		kennungen.push(wie.headers['x-vink-auftrag']);
 		kam.push({ ziel, felder: Object.fromEntries(wie.body) as Record<string, string> });
 		return antwort(wie.signal);
 	});
@@ -36,6 +41,15 @@ describe('Eine Aktion', () => {
 		expect(await aktion('/aktiv?/stumm', { id: '7' })).toEqual({ ok: true, daten: { stumm_id: 'x' } });
 		expect(kam).toEqual([{ ziel: '/aktiv?/stumm', felder: { id: '7' } }]);
 		expect(getan.mock.calls).toEqual([[{ lauf: 'abc', nummer: 41 }]]);
+	});
+
+	it('gibt jedem Tipp eine eigene Kennung mit, auch ohne HTTPS', async () => {
+		// Dort gibt es kein `crypto.randomUUID`.
+		vi.stubGlobal('crypto', { getRandomValues: (x: Uint8Array<ArrayBuffer>) => webcrypto.getRandomValues(x) });
+		antwort = async () => new Response('{"type":"success"}', { headers: { 'x-vink-stand': 'abc 41' } });
+		for (let i = 0; i < 20; i++) await aktion('/aktiv?/stumm', { id: '7' });
+		expect(new Set(kennungen).size).toBe(20);
+		expect(kennungen.every((k) => ist_uuid(k) && k[14] === '4')).toBe(true);
 	});
 
 	it('gibt weiter, was Vink ablehnt', async () => {
@@ -73,6 +87,9 @@ describe('Eine Aktion', () => {
 			proxy('{"message":"Bad Gateway"}', 502),
 			proxy('{"message":"ok"}', 200),
 			proxy('null', 200),
+			// Auch wenn es genau wie eine von Vink aussieht: Den Kopf hat nur Vink.
+			proxy('{"type":"failure","status":502,"message":"Bad Gateway"}', 502),
+			proxy('{"type":"success","status":200,"data":{}}', 200),
 			// Hier ist die Aktion selbst gestolpert, vielleicht erst nach der Hälfte.
 			proxy('{"type":"error","error":{"message":"x"}}', 500)
 		]) {

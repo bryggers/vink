@@ -7,12 +7,12 @@ import { bis, WARTUNG_KOMMENTAR } from '#lib/stumm';
 import { kommentar_lesen } from '#lib/wartung';
 import { aktive, haeufigkeit, je_tag, letzte_einer_regel } from '#lib/server/alarme';
 import { eigene_bereiche } from '#lib/server/bereiche';
-import { gescheitert, inzwischen_anders } from '#lib/server/fehler';
+import { gescheitert } from '#lib/server/fehler';
 import { messwerte_zugang } from '#lib/server/messwerte';
 import { anzeigenamen } from '#lib/server/personen';
-import { laufende_wenn_da, quelle_name, regel_abgleicher, regel_link, regelwerk, stumm_fuer, stummbar, type Regel } from '#lib/server/regeln';
-import { aufheben, stummschalten, wiederherstellen } from '#lib/server/stummschaltungen';
-import { nachziehen, zuruecknehmen } from '#lib/server/wartung';
+import { laufende_wenn_da, quelle_name, regel_abgleicher, regel_labels, regel_link, regelwerk, stumm_fuer, stummbar, trifft_auch, type Regel } from '#lib/server/regeln';
+import { stummschalten } from '#lib/server/stummschaltungen';
+import { aufheben_aus, nachziehen, wiederherstellen_aus, zuruecknehmen } from '#lib/server/wartung';
 
 function regel_suchen(werk: Regelwerk, params: { gruppe: string; name: string }): Regel | null {
 	const { name, nr } = regel_aus_pfad(params.name);
@@ -45,6 +45,7 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 	]);
 	const z = zerlegen(r.ausdruck);
 	const vorlagen = Object.values(r.annotationen);
+	const andere = trifft_auch(r, werk);
 
 	return {
 		frische: locals.frische,
@@ -60,6 +61,7 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 			halten: r.halten,
 			intervall: r.intervall,
 			zuletzt: r.zuletzt,
+			ungeprueft: r.ungeprueft,
 			datei: r.datei.split('/').pop() ?? r.datei,
 			ausdruck: r.ausdruck,
 			beschreibung: r.annotationen.description ?? r.annotationen.message ?? null,
@@ -90,6 +92,10 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 						art: art_der_schaltung(s.comment, r)
 					})),
 		stummbar: stummbar(r),
+		// Steht vorher da: Was dieselben Abgleicher sonst noch träfen.
+		trifft_auch: andere.map((x) => ({ gruppe: x.gruppe, titel: x.titel, schwere: x.schwere })),
+		// Ohne feste Schwere an der Regel: Steckt darunter vielleicht Kritisches, bleibt es laut, bis es jemand ausdrücklich will.
+		kritisch_moeglich: !regel_labels(r, werk.art).severity && [r, ...andere].some((x) => x.schwere === 'critical' || x.labels.severity?.includes('{{')),
 		haeufigkeit: mal,
 		je_tag: tage,
 		letzte: letzte.map((a) => ({
@@ -115,8 +121,6 @@ function art_der_schaltung(kommentar: string, r: Regel): string {
 
 const regel_kommentar = (r: Pick<Regel, 'name' | 'gruppe'>) => `Vink: Regel ${r.gruppe}/${r.name}`;
 
-const kennung = (v: FormDataEntryValue | null) => String(v ?? '').trim();
-
 export const actions: Actions = {
 	/**
 	 * Die ganze Regel stumm, auch wenn sie gerade ruhig ist. Nicht für die Regeln
@@ -135,7 +139,7 @@ export const actions: Actions = {
 		if (!r) return fail(404, { fehler: 'Diese Regel gibt es nicht mehr.' });
 		if (!stummbar(r)) return fail(400, { fehler: 'Die Regeln über Vink selbst bleiben immer laut.' });
 		try {
-			const s = await stummschalten({ abgleicher: regel_abgleicher(r, werk.art), bis: ende, von: locals.benutzer?.benutzername ?? 'vink', kommentar: regel_kommentar(r) });
+			const s = await stummschalten({ abgleicher: regel_abgleicher(r, werk.art, form.get('kritisch') === '1'), bis: ende, von: locals.benutzer?.benutzername ?? 'vink', kommentar: regel_kommentar(r) });
 			await nachziehen();
 			return { id: s.neu ? s.id : null, bis: s.bis.toISOString() };
 		} catch (f) {
@@ -146,21 +150,14 @@ export const actions: Actions = {
 	aufheben: async ({ request }) => {
 		const form = await request.formData();
 		try {
-			if (form.has('bis')) return await zuruecknehmen(form);
-			if (!(await aufheben(kennung(form.get('id'))))) throw inzwischen_anders();
-			await nachziehen();
-			return { erledigt: true };
+			return await (form.has('bis') ? zuruecknehmen(form) : aufheben_aus(form));
 		} catch (f) {
 			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
 		}
 	},
-	/** Rückgängig nach dem Aufheben: dieselbe Schaltung bis zum alten Ende. */
 	wiederherstellen: async ({ request }) => {
-		const form = await request.formData();
 		try {
-			await wiederherstellen(kennung(form.get('id')), new Date(String(form.get('bis') ?? '')));
-			await nachziehen();
-			return { erledigt: true };
+			return await wiederherstellen_aus(await request.formData());
 		} catch (f) {
 			return gescheitert(f, 'Die Stummschaltung ließ sich nicht wiederherstellen.');
 		}

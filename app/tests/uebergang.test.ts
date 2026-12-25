@@ -17,10 +17,13 @@ const wechsel = (von: string, nach: string, mehr = {}) => {
 	return { from: { url: url(von) }, to: { url: url(nach) }, type: 'link', complete, ...mehr } as unknown as Parameters<Uebergang['uebergang']>[0];
 };
 
+/** Hat die Seite eine Leiste unten? */
+let rahmen = true;
+let einstellungen = false;
 const liegt = (y: number) => (y < 50 ? 'button' : y < 100 ? '.zurueck' : y < 700 ? '.zeile' : '.navigation a');
 /** Eine Seite, die nur kann, was der Übergang braucht. `bild()` ist der Augenblick, in dem der Browser die neue Seite haben will. */
 function buehne() {
-	const html = { dataset: {} as Record<string, string> };
+	const html = { dataset: {} as Record<string, string>, classList: { contains: (k: string) => k === 'einstellungen-offen' && einstellungen } };
 	const laeufe: { bild: () => Promise<void>; ende: () => void; uebersprungen: number }[] = [];
 	const unten: Record<string, () => void> = {};
 	vi.stubGlobal('window', { addEventListener: vi.fn() });
@@ -28,6 +31,7 @@ function buehne() {
 	vi.stubGlobal('document', {
 		documentElement: html,
 		/** Oben links liegt „‹ …“, rechts daneben ein Knopf der Seite, unten die Leiste, dazwischen Inhalt. */
+		querySelector: () => (rahmen ? {} : null),
 		elementFromPoint: (_x: number, y: number) => ({ closest: (s: string) => (s.split(', ').includes(liegt(y)) ? { click: () => unten[y < 100 ? 'oben' : 'leiste']?.() } : null) }),
 		startViewTransition: (f: () => Promise<void>) => {
 			let ende!: () => void;
@@ -48,6 +52,8 @@ beforeEach(async () => {
 });
 afterEach(() => {
 	page.state = {};
+	rahmen = true;
+	einstellungen = false;
 });
 const ruhe = () => new Promise((r) => setTimeout(r));
 /** Wohin es schiebt, `null`: gar nicht. */
@@ -137,6 +143,21 @@ describe('Mitten in der Bewegung', () => {
 		await u.bewegung_zu_ende();
 		await ruhe();
 		expect([u.laeuft(), b.html.dataset.richtung]).toEqual([false, undefined]);
+	});
+	it.each([['aus den Einstellungen', true, true], ['von einer Seite ohne Leiste', false, false]])('sagt app.css %s, dass der Rahmen erst dazukommt, und wann die neue Seite dasteht', async (_, darueber, leiste) => {
+		einstellungen = darueber;
+		rahmen = leiste;
+		const da = Promise.resolve();
+		const nav = wechsel('/aktiv', '/alarm/1', { complete: da });
+		navigating.complete = da;
+		void u.uebergang(nav);
+		expect(b.html.dataset).toEqual({ richtung: 'vor', rahmenNeu: '' });
+		await b.laeufe[0].bild();
+		expect(b.html.dataset).toEqual({ richtung: 'vor', rahmenNeu: '', steht: '' });
+		b.laeufe[0].ende();
+		await u.bewegung_zu_ende();
+		await ruhe();
+		expect(b.html.dataset).toEqual({});
 	});
 	it('ist ein Abbruch kein Fehler: Der nächste Tipp kam nur früher', async () => {
 		const w = wechsel('/aktiv', '/alarm/1');

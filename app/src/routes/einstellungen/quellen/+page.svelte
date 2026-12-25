@@ -24,7 +24,7 @@
 {#snippet zeile(dienst: Dienst, name: string)}
 	{@const v = data.verbindungen[dienst]}
 	<li>
-		<button class="zeile" type="button" aria-haspopup="dialog" onclick={() => (offen = dienst)}>
+		<button class="zeile" type="button" onclick={() => (offen = dienst)}>
 			<div class="inhalt">
 				<div class="haupt">{name}</div>
 				{#if v}<div class="neben">{v.adresse.replace(/^https?:\/\//, '')}</div>{/if}

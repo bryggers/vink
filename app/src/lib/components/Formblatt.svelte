@@ -573,6 +573,11 @@
 		padding-right: max(var(--seitenrand), env(safe-area-inset-right));
 	}
 
+	/* Unterwegs rollt nichts, sonst käme es manchmal leer herein (lib/lauf.ts). */
+	.blatt:global(.kommt) > .inhalt {
+		overflow-y: hidden;
+	}
+
 	/* iPad und Mac: Formblatt in der Mitte. sheets.md › Mobile: "Prefer
 	   using the page or form sheet presentation styles in an iPadOS app." */
 	@media (min-width: 768px) {
@@ -594,6 +599,11 @@
 		dialog.klein .blatt {
 			height: auto;
 			max-height: calc(var(--sicht-hoehe, 100dvh) - var(--sicht-rand, 80px));
+		}
+
+		/* Mitten auf dem Schirm ist unten nichts freizuhalten: derselbe Abstand wie am iPhone. */
+		dialog.klein .inhalt {
+			padding-bottom: var(--raum-5);
 		}
 
 		.griff {

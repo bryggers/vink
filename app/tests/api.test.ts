@@ -14,7 +14,7 @@ import { schluessel_anlegen, schluessel_aufloesen, type SchluesselBereich, type 
 import { db } from '#lib/server/db';
 import { benutzer } from '#lib/server/db/schema';
 import { stand_uebernehmen } from '#lib/server/eingang';
-import { alarm_stummschalten } from '#lib/server/stummschaltungen';
+import { alarm_stummschalten } from '#lib/server/alarm_stumm';
 import { pleje_zugang } from '#lib/server/verbund';
 import { falsches_pleje, SCHLUESSEL } from './falsches_pleje';
 import { leeren } from './hilfe';
@@ -54,7 +54,7 @@ describe('Alarme', () => {
 		await ruf(stummschalten, { koerper: { name: 'Batterie', minuten: 10 } });
 
 		const { daten } = await ruf(alarme);
-		expect(daten.zahlen).toEqual({ alle: 3, laut: 2, kritisch: 1, warnung: 1, info: 0, stumm: 1 });
+		expect(daten.zahlen).toEqual({ alle: 3, laut: 2, kritisch: 1, warnung: 1, info: 0, stumm: 1, gilt: true, stand_um: expect.any(String) });
 		expect(daten.alarme.map((a: any) => [a.name, a.stumm, a.von_dir])).toEqual([
 			['Rauch', false, true],
 			['Pflege', false, false],

@@ -72,7 +72,11 @@ export function uebergang(nav: OnNavigate, fahrt?: (nav: OnNavigate, wohin: 'vor
 			console.error(x);
 		}
 		aufraeumen = f?.ende;
+		// Für app.css: `richtung` von Anfang an, `steht`, sobald die neue Seite dasteht, `rahmenNeu`, wenn die alte keine Leiste zeigte.
+		delete document.documentElement.dataset.steht;
+		delete document.documentElement.dataset.rahmenNeu;
 		document.documentElement.dataset.richtung = wohin;
+		if (document.documentElement.classList.contains('einstellungen-offen') || !document.querySelector('.navigation')) document.documentElement.dataset.rahmenNeu = '';
 		const t = document.startViewTransition(async () => {
 			// Ein paar Millisekunden liegen zwischen Adresse und Bild. Ging es in der Zeit schon
 			// wieder zurück, setzte SvelteKit (3.5) die alte Seite trotzdem noch ein, unter der
@@ -82,6 +86,7 @@ export function uebergang(nav: OnNavigate, fahrt?: (nav: OnNavigate, wohin: 'vor
 			// Bricht SvelteKit diesen Wechsel später ab, ist das kein Fehler.
 			await nav.complete.catch(() => undefined);
 			await f?.ankommen().catch(() => undefined);
+			document.documentElement.dataset.steht = '';
 		});
 		laufend = t;
 		// Beginnt schon die nächste Bewegung, überspringt der Browser diese und meldet auch das als Fehler.
@@ -92,7 +97,7 @@ export function uebergang(nav: OnNavigate, fahrt?: (nav: OnNavigate, wohin: 'vor
 				// Die nächste hat ihre Richtung dann schon gesetzt.
 				if (laufend !== t) return;
 				laufend = null;
-				delete document.documentElement.dataset.richtung;
+				for (const marke of ['richtung', 'steht', 'rahmenNeu']) delete document.documentElement.dataset[marke];
 				aufraeumen?.();
 				aufraeumen = undefined;
 			});

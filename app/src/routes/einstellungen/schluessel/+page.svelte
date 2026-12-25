@@ -8,10 +8,13 @@
 	import { invalidateAll } from '$app/navigation';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import Formblatt from '#lib/components/Formblatt.svelte';
+	import Kurz from '#lib/components/Kurz.svelte';
 	import Seite from '#lib/components/Seite.svelte';
 	import { aktion } from '#lib/aktion';
+	import { ansagen } from '#lib/ansage';
 	import { einrichtung, WOFUER, type Wofuer } from '#lib/einrichtung';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { EIN_SATZ } from '#lib/vorlesen';
 	import { vor, zeitpunkt } from '#lib/zeit';
 
 	let { data } = $props();
@@ -48,6 +51,7 @@
 		blatt = false;
 		await invalidateAll();
 		window.scrollTo({ top: 0 });
+		ansagen(`Schlüssel „${n}“ angelegt. Er steht oben, nur dieses eine Mal.`);
 	}
 
 	async function weg() {
@@ -102,17 +106,17 @@
 			{#each data.schluessel as s (s.id)}
 				<li>
 					<div class="zeile">
-						<div class="inhalt">
+						<div class="inhalt" {...EIN_SATZ}>
 							<div class="haupt">{s.name}</div>
 							<div class="neben">
 								{s.bereich === 'melden' ? 'Meldet Alarme' : s.bereich === 'lesen' ? 'Liest nur' : 'Voller Zugriff'}&nbsp;· {s.anfang}…&nbsp;·
-								{s.zuletztBenutztAm ? `zuletzt ${vor(s.zuletztBenutztAm)}` : `noch nie benutzt, seit ${zeitpunkt(s.angelegtAm)}`}
+								<Kurz text={s.zuletztBenutztAm ? `zuletzt ${vor(s.zuletztBenutztAm)}` : `noch nie benutzt, seit ${zeitpunkt(s.angelegtAm)}`} />
 							</div>
 						</div>
 						{#if s.fuer}
 							<a class="text-knopf" href="/einstellungen/apps">Apps</a>
 						{:else}
-							<button class="text-knopf" type="button" onclick={() => (widerrufen = { id: s.id, name: s.name })}>Widerrufen</button>
+							<button class="text-knopf" type="button" aria-label="Widerrufen: {s.name}" onclick={() => (widerrufen = { id: s.id, name: s.name })}>Widerrufen</button>
 						{/if}
 					</div>
 				</li>
@@ -120,7 +124,7 @@
 			{#if data.fester}
 				<li>
 					<div class="zeile">
-						<div class="inhalt">
+						<div class="inhalt" {...EIN_SATZ}>
 							<div class="haupt">EINGANG_SCHLUESSEL</div>
 							<div class="neben">Meldet Alarme&nbsp;· fest in der Umgebung</div>
 						</div>
@@ -140,7 +144,7 @@
 		<button type="button" class="kopfknopf" onclick={() => (blatt = false)}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
-		<button type="submit" form="neuer-schluessel" class="kopfknopf fett" disabled={sendet}>Anlegen</button>
+		<button type="submit" form="neuer-schluessel" class="kopfknopf fett" aria-disabled={sendet}>Anlegen</button>
 	{/snippet}
 	<form id="neuer-schluessel" onsubmit={anlegen}>
 		<div class="blatt-karte">
@@ -155,7 +159,11 @@
 				<input class="blatt-feld" type="text" bind:value={name} placeholder={WOFUER[wofuer].name} maxlength="60" autocomplete="off" />
 			</label>
 		</div>
-		<p class="blatt-fussnote" class:blatt-fehler={!!fehler}>{fehler ?? WOFUER[wofuer].erklaerung}</p>
+		{#if fehler}
+			<p class="blatt-fussnote blatt-fehler" role="alert">{fehler}</p>
+		{:else}
+			<p class="blatt-fussnote">{WOFUER[wofuer].erklaerung}</p>
+		{/if}
 	</form>
 </Formblatt>
 

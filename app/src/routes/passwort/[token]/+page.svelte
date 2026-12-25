@@ -34,7 +34,8 @@
 		{/if}
 		<form
 			method="POST"
-			use:enhance={() => {
+			use:enhance={({ cancel }) => {
+				if (sendet) return cancel();
 				sendet = true;
 				return async ({ result, update }) => {
 					if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Passwort', 'ist noch nicht gesetzt');
@@ -54,7 +55,7 @@
 				fehler={form?.fehler ?? null}
 				required
 			/>
-			<button type="submit" class="haupt" disabled={sendet}>Passwort setzen</button>
+			<button type="submit" class="haupt" aria-disabled={sendet}>Passwort setzen</button>
 		</form>
 	</Anmeldeseite>
 {/if}

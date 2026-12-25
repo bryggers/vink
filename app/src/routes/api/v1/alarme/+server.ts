@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { aktive, verlauf } from '#lib/server/alarme';
+import { aktive, gesichert_um, verlauf, zahl_gilt } from '#lib/server/alarme';
 import { absender_kennung } from '#lib/server/api_schluessel';
 import { alarm_json, antworten, ganze_zahl, koerper } from '#lib/server/api_v1';
 import { stand_lesen, stand_uebernehmen } from '#lib/server/eingang';
@@ -10,6 +10,8 @@ import { EingabeFehler } from '#lib/server/fehler';
 export const GET: RequestHandler = antworten(async (e) => {
 	const zustand = e.url.searchParams.get('zustand') ?? 'feuert';
 	if (zustand !== 'feuert' && zustand !== 'alle') throw new EingabeFehler('„zustand“ kennt nur feuert und alle.');
+	// Vor den Alarmen: Ein Abgleich, der dazwischenkommt, hat sie nicht bestätigt.
+	const stand = { gilt: await zahl_gilt(), stand_um: (await gesichert_um())?.toISOString() ?? null };
 	const jetzt = await aktive();
 	const laut = jetzt.filter((a) => !a.unterdrueckt);
 	const von = (s: string) => laut.filter((a) => a.schwere === s).length;
@@ -22,7 +24,7 @@ export const GET: RequestHandler = antworten(async (e) => {
 	}
 	return {
 		jetzt: new Date().toISOString(),
-		zahlen: { alle: jetzt.length, laut: laut.length, kritisch: von('critical'), warnung: von('warning'), info: von('info'), stumm: jetzt.length - laut.length },
+		zahlen: { alle: jetzt.length, laut: laut.length, kritisch: von('critical'), warnung: von('warning'), info: von('info'), stumm: jetzt.length - laut.length, ...stand },
 		alarme: liste.map((a) => alarm_json(a, e))
 	};
 });

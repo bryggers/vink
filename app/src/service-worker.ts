@@ -19,7 +19,7 @@
  * SvelteKit meldet ihn selbst an; der Weg `/service-worker.js` ist in
  * hooks.server.ts offen.
  */
-import { ueberholt } from '#lib/marke';
+import { aelter, danach_gilt, schon_ueberholt, ueberholt, type Gezaehlt } from '#lib/marke';
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
@@ -34,6 +34,10 @@ type Nutzlast = {
 	daneben?: boolean;
 	aktiv?: number;
 	schwere?: string;
+	/** Die wievielte Mitteilung das ist (lib/marke.ts). Fehlt bei einer älteren Fassung des Servers, dann gilt jede als neu. */
+	folge?: number;
+	/** Bei welcher Nummer Vink stand, für offene Seiten (lib/frische.ts). */
+	stand?: string;
 };
 
 sw.addEventListener('install', () => {
@@ -81,19 +85,105 @@ sw.addEventListener('fetch', (event) => {
 	event.respondWith(fetch(anfrage).then((a) => (vom_proxy(a) ? ohne_netz() : a), ohne_netz));
 });
 
+/** Nie länger als eine halbe Sekunde: Der Alarm geht vor. */
+const bald = <T>(tun: () => Promise<T>): Promise<T | undefined> => Promise.race([tun().catch(() => undefined), new Promise<undefined>((um) => setTimeout(um, 500))]);
+
+/**
+ * Was je Marke gilt, und welche Folge die höchste war, für die Zahl am Symbol. Im Speicher
+ * allein genügt es nicht: Zwischen zwei Mitteilungen beendet iOS den Service
+ * Worker. Lässt es sich nicht lesen, gilt eine Mitteilung als neu.
+ */
+const im_speicher = new Map<string, unknown>();
+const ablage = () => caches.open('vink-mitteilungen');
+const stelle = (was: string) => `/mitteilungen/${encodeURIComponent(was)}`;
+async function gemerkt<T>(was: string): Promise<T | undefined> {
+	if (!im_speicher.has(was)) im_speicher.set(was, await bald(async () => (await (await ablage()).match(stelle(was)))?.json()));
+	return im_speicher.get(was) as T | undefined;
+}
+async function merken(was: string, wert: unknown) {
+	im_speicher.set(was, wert);
+	await bald(async () => (await ablage()).put(stelle(was), new Response(JSON.stringify(wert))));
+}
+
 /**
  * Nimmt weg, was die neue überholt. iOS tut das nicht von selbst, auch
  * nicht bei gleicher Marke. Vor dem Zeigen: Danach träfe es in anderen
- * Browsern die neue. Und nie länger als eine halbe Sekunde, der Alarm geht vor.
+ * Browsern die neue.
  */
-function aufraeumen(neu: { marke: string; pfad: string; daneben?: boolean }): Promise<unknown> {
-	const weg = async () => {
+const aufraeumen = (neu: { marke: string; pfad: string; daneben?: boolean; folge?: number }) =>
+	bald(async () => {
 		for (const n of await sw.registration.getNotifications({ tag: neu.marke })) {
-			if (ueberholt({ marke: n.tag, pfad: (n.data as { pfad?: string } | null)?.pfad ?? '' }, neu)) n.close();
+			const da = n.data as { pfad?: string; folge?: number } | null;
+			if (ueberholt({ marke: n.tag, pfad: da?.pfad ?? '' }, neu) && !aelter(neu.folge ?? Infinity, da?.folge ?? 0)) n.close();
 		}
-	};
-	return Promise.race([weg().catch(() => undefined), new Promise((fertig) => setTimeout(fertig, 500))]);
+	});
+
+type Fertig = Nutzlast & { marke: string; pfad: string };
+
+/** `still`: Sie steht schon da und soll nur noch einmal gezeigt werden. */
+async function hinstellen(d: Fertig, still = false) {
+	await aufraeumen(d);
+	// `renotify` und `navigate` kennen die Typen nicht überall.
+	const angaben = {
+		body: d.text,
+		icon: '/symbol-192.png',
+		badge: '/symbol-192.png',
+		data: { pfad: d.pfad, nr: d.nr, folge: d.folge },
+		tag: d.marke,
+		...(still ? { silent: true } : { renotify: true })
+	} as NotificationOptions;
+	// Mit `navigate` öffnet iOS die Seite selbst. Ohne fragt es den Service
+	// Worker, und läuft Vink schon, geht der Tipp dabei verloren (WebKit 268797).
+	const mit_ziel = { ...angaben, navigate: new URL(d.pfad, sw.location.origin).href } as NotificationOptions;
+	try {
+		await sw.registration.showNotification(d.titel, mit_ziel);
+	} catch {
+		// Lieber eine Mitteilung ohne Ziel als gar keine.
+		await sw.registration.showNotification(d.titel, angaben);
+	}
 }
+
+const nav = sw.navigator as WorkerNavigator & {
+	setAppBadge?: (n: number) => Promise<void>;
+	clearAppBadge?: () => Promise<void>;
+};
+/** Es gilt die jüngste Mitteilung, nicht die, die zuletzt ankam. Nennt sie keine Zahl, bleibt die am Symbol stehen: Eine ältere weiß es erst recht nicht besser. */
+async function zahl_setzen({ aktiv, folge }: Nutzlast) {
+	if (folge !== undefined) {
+		if (aelter(folge, (await gemerkt<number>('zahl')) ?? 0)) return;
+		await merken('zahl', folge);
+	}
+	if (typeof aktiv !== 'number') return;
+	await (aktiv > 0 ? nav.setAppBadge?.(aktiv) : nav.clearAppBadge?.())?.catch(() => undefined);
+}
+
+/**
+ * Jede Mitteilung muss zu sehen sein, sonst nimmt iOS die Erlaubnis zurück.
+ * Kommt eine zu spät, steht deshalb noch einmal da, was inzwischen gilt, still.
+ */
+async function zeigen(d: Fertig) {
+	const { folge } = d;
+	if (folge === undefined) return hinstellen(d);
+	const m = { ...d, folge };
+	const [da = [], klangen = []] = await Promise.all([gemerkt<(Fertig & Gezaehlt)[]>(`marke ${d.marke}`), gemerkt<string[]>('klangen')]);
+	const gilt = schon_ueberholt(m, da);
+	if (gilt) return hinstellen(gilt, true);
+	// Bekam Vink vom Push-Dienst keine Antwort, schickt es dieselbe noch einmal. Klang sie hier schon, bleibt sie still, auch wenn inzwischen eine andere dasteht.
+	const klang = m.nr !== undefined && klangen.includes(m.nr);
+	// Erst zeigen: Beendet iOS den Service Worker mittendrin, soll sie nicht als gezeigt gelten.
+	await hinstellen(m, klang);
+	await merken(`marke ${d.marke}`, danach_gilt(m, da).slice(0, 20));
+	if (m.nr && !klang) await merken('klangen', [m.nr, ...klangen].slice(0, 50));
+}
+
+/** Offene Seiten erfahren es auch von hier: Ist ihre Leitung weg, wüssten sie sonst nichts davon. */
+const seiten_sagen = (stand?: string) =>
+	bald(async () => {
+		for (const f of await sw.clients.matchAll({ type: 'window', includeUncontrolled: true })) f.postMessage({ art: 'gemeldet', stand });
+	});
+
+/** Eine nach der anderen, sonst sähen zwei denselben Stand. Hängt eine, warten die übrigen nicht auf sie. */
+let reihe: Promise<unknown> = Promise.resolve();
 
 sw.addEventListener('push', (event) => {
 	// Ohne lesbare Nutzlast lieber eine schlichte Meldung als gar keine:
@@ -104,33 +194,10 @@ sw.addEventListener('push', (event) => {
 	} catch {
 		daten = { titel: 'Vink', text: event.data?.text() };
 	}
-
-	const nav = sw.navigator as WorkerNavigator & {
-		setAppBadge?: (n: number) => Promise<void>;
-		clearAppBadge?: () => Promise<void>;
-	};
-
-	const pfad = daten.pfad ?? '/aktiv';
-	const marke = daten.marke ?? 'vink';
-	// `renotify` und `navigate` kennen die Typen nicht überall.
-	const angaben = { body: daten.text, icon: '/symbol-192.png', badge: '/symbol-192.png', data: { pfad, nr: daten.nr }, tag: marke, renotify: true } as NotificationOptions;
-	// Mit `navigate` öffnet iOS die Seite selbst. Ohne fragt es den Service
-	// Worker, und läuft Vink schon, geht der Tipp dabei verloren (WebKit 268797).
-	const mit_ziel = { ...angaben, navigate: new URL(pfad, sw.location.origin).href } as NotificationOptions;
-
-	event.waitUntil(
-		Promise.all([
-			aufraeumen({ marke, pfad, daneben: daten.daneben })
-				.then(() => sw.registration.showNotification(daten.titel, mit_ziel))
-				// Lieber eine Mitteilung ohne Ziel als gar keine.
-				.catch(() => sw.registration.showNotification(daten.titel, angaben)),
-			typeof daten.aktiv === 'number'
-				? daten.aktiv > 0
-					? nav.setAppBadge?.(daten.aktiv).catch(() => undefined)
-					: nav.clearAppBadge?.().catch(() => undefined)
-				: undefined
-		])
-	);
+	const d = { ...daten, pfad: daten.pfad ?? '/aktiv', marke: daten.marke ?? 'vink' };
+	const fertig = reihe.then(() => Promise.all([zeigen(d), zahl_setzen(d), seiten_sagen(d.stand)]));
+	reihe = Promise.race([fertig.catch(() => undefined), new Promise((um) => setTimeout(um, 3000))]);
+	event.waitUntil(fertig);
 });
 
 sw.addEventListener('notificationclick', (event) => {

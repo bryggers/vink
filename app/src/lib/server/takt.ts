@@ -1,44 +1,55 @@
 /** Was Vink von selbst tut, je Prozess ein Satz Zeitgeber. */
 import { abgleich_stand, abgleichen, aufraeumen } from './alarme';
-import { takt } from './eingang';
+import { alles_hinaus, takt } from './eingang';
 import { metriken_schicken } from './metriken';
 import { batterien_bereithalten } from './pleje';
-import { nachtruhe_pruefen } from './push';
+import { nachtruhe_pruefen, schlangen_aufloesen } from './push';
+import { nachsehen } from './stummschaltungen';
 import { verbund_nachholen } from './verbund';
+import { nachziehen } from './wartung';
 
 /** Über `globalThis`, damit ein Neuladen in `npm run dev` die alten Zeitgeber anhält, statt sie zu verdoppeln. */
-const halter = globalThis as { __vink_takt?: NodeJS.Timeout[] };
-const laufend: NodeJS.Timeout[] = [];
+const halter = globalThis as { __vink_takt?: Set<NodeJS.Timeout> };
+const laufend = new Set<NodeJS.Timeout>();
 /** Was davon gerade etwas tut. */
 const dran = new Map<string, Promise<unknown>>();
 
-function regelmaessig(was: string, lauf: () => Promise<unknown>, abstand: number, erster = abstand) {
-	const tun = () => {
-		// Ein Lauf, der länger dauert als sein Abstand, wird nicht überholt.
-		if (dran.has(was)) return;
-		const p = lauf()
-			.catch((f) => console.error(`[${was}] gescheitert:`, (f as Error).message))
-			.finally(() => dran.delete(was));
-		dran.set(was, p);
-	};
-	const start = setTimeout(tun, erster);
-	const zeit = setInterval(tun, abstand);
-	for (const t of [start, zeit]) {
-		t.unref();
-		laufend.push(t);
-	}
+function tun(was: string, lauf: () => Promise<unknown>) {
+	// Ein Lauf, der länger dauert als sein Abstand, wird nicht überholt.
+	if (dran.has(was)) return;
+	const p = lauf()
+		.catch((f) => console.error(`[${was}] gescheitert:`, (f as Error).message))
+		.finally(() => dran.delete(was));
+	dran.set(was, p);
 }
 
+function einmal(was: string, lauf: () => Promise<unknown>, nach: number) {
+	const t = setTimeout(() => (laufend.delete(t), tun(was, lauf)), nach);
+	laufend.add(t.unref());
+}
+
+function regelmaessig(was: string, lauf: () => Promise<unknown>, abstand: number, erster = abstand) {
+	einmal(was, lauf, erster);
+	laufend.add(setInterval(() => tun(was, lauf), abstand).unref());
+}
+
+const SEKUNDE = 1000;
 const MINUTE = 60_000;
 
+/** Startet Alertmanager selbst gerade erst, klappt es vielleicht beim zweiten Mal. Gerechnet ab dem Ende des ersten: Der kann lange dauern. */
+async function abgleich() {
+	await abgleichen();
+	if (!abgleich_stand()?.ok) einmal('abgleich', abgleichen, 3 * SEKUNDE);
+}
+
 export function starten() {
-	if (laufend.length) return;
+	if (laufend.size) return;
 	for (const t of halter.__vink_takt ?? []) clearTimeout(t);
 	halter.__vink_takt = laufend;
+	// Gleich als Erstes: Bis Alertmanager geantwortet hat, steht überall „Prüfe Alarme …“.
+	regelmaessig('abgleich', abgleich, MINUTE, 100);
+	regelmaessig('nachsehen', async () => (await nachsehen()) && nachziehen(), SEKUNDE);
 	// Getrennt: Wartet das Melden auf einen Push-Dienst, stimmt „Aktiv“ trotzdem.
-	// Gleich als Erstes: Bis Alertmanager geantwortet hat, steht überall „Prüfe Alarme …“. Startet er selbst gerade erst, klappt es vielleicht beim zweiten Mal.
-	regelmaessig('abgleich', abgleichen, MINUTE, 100);
-	regelmaessig('abgleich', async () => abgleich_stand()?.ok || abgleichen(), MINUTE, 3000);
 	regelmaessig('melden', () => takt({ nachholen: true }), MINUTE, 4000);
 	regelmaessig('nachtruhe', nachtruhe_pruefen, MINUTE);
 	regelmaessig('metriken', metriken_schicken, MINUTE);
@@ -53,6 +64,11 @@ export function starten() {
  * nach dem Neustart noch einmal.
  */
 export async function stoppen() {
-	for (const t of laufend.splice(0)) clearTimeout(t);
+	for (const t of laufend) clearTimeout(t);
 	await Promise.all(dran.values());
+	// Erst jetzt: Der letzte Lauf kann noch einen geplant haben.
+	for (const t of laufend) clearTimeout(t);
+	laufend.clear();
+	await alles_hinaus();
+	schlangen_aufloesen();
 }

@@ -8,10 +8,11 @@
  * nicht die Batterie, und er meldet sich wieder. Verschwindet er vorher,
  * kommt auch keine Entwarnung für etwas, das man selbst gerade erledigt hat.
  */
+import { feuert_noch, schon_behoben } from './alarm_stumm';
 import type { Alarm } from './db/schema';
 import { EingabeFehler } from './fehler';
 import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, pleje_karte, zuruecknehmen, type Rueckweg } from './pleje';
-import { aufheben, feuert_noch, stummschalten, type Geschaltet } from './stummschaltungen';
+import { aufheben, stummschalten, type Geschaltet } from './stummschaltungen';
 import { nachziehen } from './wartung';
 
 const STUNDE = 3600_000;
@@ -35,7 +36,7 @@ async function ruhe_geben(a: Alarm, was: Was, von: string): Promise<Erledigt['st
 				von,
 				kommentar: KOMMENTAR[was]
 			},
-			feuert_noch(a.id)
+			feuert_noch(a.id, a.mal)
 		);
 		return neu ? { id, bis } : null;
 	} catch (f) {
@@ -58,7 +59,7 @@ export function am_alarm_erledigen(a: Alarm, was: Was, von: string): Promise<Erl
 }
 
 async function erledigen(a: Alarm, was: Was, von: string): Promise<Erledigt> {
-	if (a.zustand !== 'feuert') throw new EingabeFehler('Dieser Alarm ist schon behoben.', 409);
+	if (a.zustand !== 'feuert') throw schon_behoben();
 	const k = await pleje_karte(a, { frisch: true });
 	// Auf einem zweiten Gerät steht der Knopf womöglich noch da.
 	if (was !== 'liste' && k && k.art !== 'zelltyp' && k.frisch) throw new EingabeFehler('Das ist heute schon eingetragen.', 409);

@@ -5,26 +5,29 @@
 	 * Systemgruen, Lage des Knopfs als zweiter Traeger neben der Farbe.
 	 * Antwortet `onchange` am Ende mit `false`, hat es nicht geklappt, und er
 	 * springt zurueck. Sonst stuende er auf „an“, obwohl nichts an ist.
+	 * Den Namen traegt der Schalter selbst: Sonst laese VoiceOver erst den Text und dann beides.
 	 */
 	let {
 		text,
 		checked = $bindable(false),
 		disabled = false,
+		ruht = false,
 		onchange
-	}: { text: string; checked?: boolean; disabled?: boolean; onchange?: (an: boolean) => unknown } = $props();
+	}: { text: string; checked?: boolean; disabled?: boolean; /** Der letzte Tipp ist noch unterwegs. Er sieht gesperrt aus, behaelt aber den Fokus, sonst begaenne VoiceOver von vorn. */ ruht?: boolean; onchange?: (an: boolean) => unknown } = $props();
 
 	async function geaendert() {
 		const an = checked;
+		if (ruht) return void (checked = !an);
 		if ((await onchange?.(an)) === false) checked = !an;
 	}
 </script>
 
-<label class="zeile" class:gesperrt={disabled}>
-	<span>{text}</span>
+<label class="zeile" class:gesperrt={disabled || ruht}>
+	<span aria-hidden="true">{text}</span>
 	<!-- `switch` (Safari 17.4+): der Systemschalter, der auf dem iPhone von
 	     selbst haptisch rückmeldet (playing-haptics.md). Als Spread, weil die
 	     Typen das Attribut noch nicht kennen. -->
-	<input type="checkbox" role="switch" {...{ switch: true }} bind:checked {disabled} onchange={() => void geaendert()} />
+	<input type="checkbox" role="switch" aria-label={text} {...{ switch: true }} bind:checked {disabled} aria-disabled={ruht ? 'true' : undefined} onchange={() => void geaendert()} />
 </label>
 
 <style>
@@ -104,7 +107,7 @@
 		cursor: default;
 		color: var(--text-zweit);
 	}
-	input:disabled {
+	input:is(:disabled, [aria-disabled='true']) {
 		opacity: 0.4;
 		cursor: default;
 	}

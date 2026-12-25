@@ -1,5 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { zerlegen } from '#lib/ausdruck';
 import { regel_finden, regel_pfad } from '#lib/regeln';
@@ -14,7 +14,8 @@ import { messwerte_zugang } from '#lib/server/messwerte';
 import { anzeigenamen } from '#lib/server/personen';
 import { ist_rueckweg_art, karte_zur_seite } from '#lib/server/pleje';
 import { quelle_link, quelle_name, regelwerk_wenn_da } from '#lib/server/regeln';
-import { alarm_stummschalten, aufheben, passt, stummschaltungen } from '#lib/server/stummschaltungen';
+import { alarm_stummschalten, mal_lesen, schon_behoben } from '#lib/server/alarm_stumm';
+import { aufheben, passt, stummschaltungen } from '#lib/server/stummschaltungen';
 import { pleje_zugang } from '#lib/server/verbund';
 import { nachziehen } from '#lib/server/wartung';
 
@@ -61,6 +62,7 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 		pleje_kommt: pleje?.kommt ?? false,
 		alarm: {
 			id: a.id,
+			mal: a.mal,
 			name: a.name,
 			schwere: a.schwere,
 			zustand: a.zustand,
@@ -102,9 +104,9 @@ export const actions: Actions = {
 		const ende = bis(String(form.get('dauer') ?? ''));
 		if (!ende) return fail(400, { fehler: 'Unbekannte Dauer.' });
 		try {
-			await alarm_stummschalten(a, form.get('umfang') === 'alle' ? 'alle' : 'dieser', ende, locals.benutzer?.benutzername ?? 'vink');
+			const { bis: gilt_bis } = await alarm_stummschalten({ ...a, mal: mal_lesen(form) }, form.get('umfang') === 'alle' ? 'alle' : 'dieser', ende, locals.benutzer?.benutzername ?? 'vink');
 			await nachziehen();
-			return { erledigt: 'stumm' };
+			return { erledigt: 'stumm', bis: gilt_bis.toISOString() };
 		} catch (f) {
 			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht angenommen.');
 		}
@@ -122,9 +124,11 @@ export const actions: Actions = {
 	pleje: async ({ params, request, locals }) => {
 		const a = await einzeln(id_lesen(params.id));
 		if (!a) return fail(404, { fehler: 'Diesen Alarm gibt es nicht mehr.' });
-		const was = (await request.formData()).get('was');
+		const form = await request.formData();
+		const was = form.get('was');
 		if (!ist_was(was)) return fail(400, { fehler: 'Das kennt Vink nicht.' });
 		try {
+			if (a.mal !== mal_lesen(form)) throw schon_behoben();
 			return await am_alarm_erledigen(a, was, locals.benutzer?.benutzername ?? 'vink');
 		} catch (f) {
 			if (f instanceof EingabeFehler) return fail(f.status, { fehler: f.message });
@@ -146,11 +150,11 @@ export const actions: Actions = {
 		}
 	},
 	/** Für Alarme, deren Absender keine Entwarnung mehr schickt. Meldet er sich wieder, feuert der Alarm neu. */
-	beenden: async ({ params }) => {
+	beenden: async ({ params, request }) => {
 		const a = await einzeln(id_lesen(params.id));
-		if (!a || a.zustand !== 'feuert') return fail(404, { fehler: 'Dieser Alarm ist nicht mehr aktiv.' });
+		if (!a || a.zustand !== 'feuert' || a.mal !== mal_lesen(await request.formData())) return fail(404, { fehler: 'Dieser Alarm ist nicht mehr aktiv.' });
 		if (a.absender === ALERTMANAGER && (await am_verbunden())) return fail(409, { fehler: 'Diesen Alarm beendet Alertmanager.' });
-		await beenden(eq(alarm.id, a.id));
+		await beenden(and(eq(alarm.id, a.id), eq(alarm.mal, a.mal)));
 		return { erledigt: 'beendet' };
 	}
 };

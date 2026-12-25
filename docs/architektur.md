@@ -35,25 +35,66 @@ Ereignisse schickt, muss sich merken, was sie schon gemeldet hat, und ein
 verlorener Aufruf bleibt für immer falsch. Ein Stand heilt sich beim nächsten
 Mal selbst.
 
-Beide laufen nacheinander durch eine Kette (`eingang.ts`), sonst meldeten
-zwei gleichzeitige Aufrufe denselben Alarm doppelt.
+**Eintragen und melden sind zwei Reihen** (`eingang.ts`). Was hereinkommt, steht
+zuerst in der Datenbank und auf den offenen Seiten. Danach geht es hinaus, je Absender
+und Alarmart eine Mitteilung nach der anderen: Sonst meldeten zwei gleichzeitige Aufrufe
+denselben Alarm doppelt. Hängt der Push-Dienst, hält er nur diese zweite Reihe auf, und
+der nächste Brand steht trotzdem gleich da. Was gilt, liest jede Mitteilung erst, wenn sie
+dran ist.
+
+**Kein Alarm bleibt ungemeldet.** Eine Reihe darf ordnen und Überholtes weglassen, aber nie
+die erste Meldung eines Alarms. War er bis dahin schon vorbei, geht er trotzdem noch als
+Alarm hinaus, mit seiner Dringlichkeit, und danach „Behoben“. Sonst erführe von einem kurzen
+niemand, der keine Entwarnungen will. Was aussteht, steht am Alarm in der Datenbank:
+
+| `gemeldet_am` | `entwarnung_offen` | Bei einem Alarm, der vorbei ist |
+|---|---|---|
+| leer | ja | Ging noch nie hinaus: erst der Alarm, dann „Behoben“ |
+| gesetzt | ja | „Behoben“ fehlt noch |
+| leer | nein | War stumm und bleibt es |
+| gesetzt | nein | Alles gesagt, oder Vink kennt ihn nur aus der Liste von Alertmanager |
+
+Dass ein Alarm nie hinausgeht, hat nur noch Gründe, die jemand so will: Er ist stumm, kein
+Gerät möchte ihn (nur Kritisches, Nachtruhe), er stammt von vor dem Umstieg
+(`UEBERNAHME_AM`), oder jemand hat den Schlüssel seines Absenders widerrufen. Ob die Regel in
+jeder Lage hält, prüft `tests/wuerfel.test.ts`: eine erfundene Welt, in der alles
+durcheinandergeht, mit festem Startwert.
+
+**Einer allein hält nie die anderen auf.** Scheitert ein Alarm an der Datenbank, stehen die
+übrigen trotzdem da und gehen hinaus. Er selbst steht in der Mitteilung seines Webhooks, und
+der Absender bekommt `500`. Ein Datensatz, der nicht zusammenpasst, wird zurechtgerückt.
 
 ## Ein Alarm
 
 Eine Zeile in `alarm` ist ein Alarm von seinem Beginn bis zur Entwarnung,
 eindeutig über Fingerabdruck und Beginn. Feuert er später wieder, ist das
-eine neue Zeile. `absender` sagt, wer ihn schickt: `alertmanager` oder
+eine neue Zeile. Meldet ein Absender ihn mit demselben Beginn wieder, geht dieselbe
+Zeile auf, und `mal` zählt weiter. `absender` sagt, wer ihn schickt: `alertmanager` oder
 `schluessel:<id>`. Der Absender steckt mit im Fingerabdruck, damit zwei
 Programme denselben Alarm melden können, ohne sich in die Quere zu kommen.
+
+**Eine Entwarnung kann zu spät kommen,** wenn derselbe Alarm schon wieder aktiv ist. Sie
+gilt ihm nur, wenn er vor ihrem Ende begann, auch wenn sie keinen Beginn nennt. Und
+„Behoben“ geht so lange nicht hinaus: Auf dem Handy nähme es weg, was gerade gilt. Ist das neue
+Mal stumm, wartet auch ein voriges, das noch niemanden erreicht hat, bis das neue wieder laut oder
+vorbei ist: Davon will gerade niemand hören.
 
 **Abgleich:** Ist Alertmanager verbunden, liest Vink jede Minute
 `/api/v2/alerts`. Was dort aktiv ist, feuert; was von dort kam und dort fehlt,
 ist behoben. Alarme anderer Absender fasst das nicht an. Kam während der Anfrage
 ein Webhook, gilt der, denn die Antwort war schon alt. Startet Alertmanager neu,
 ist seine Liste erst leer. Vink entwarnt deshalb nichts, bis er zehn Minuten läuft,
-auch nicht, wenn er nicht sagt, seit wann.
+auch dann nicht, wenn es selbst keinen aktiven Alarm kennt: „Aktiv“ sagt so lange „Stand
+unbekannt“ und warum. Nennt er keinen brauchbaren Beginn (Nulljahr, Zukunft), zählt, wie
+lange Vink ihn ohne Lücke sieht. Diese zehn Minuten zählt Vink nach seiner eigenen Uhr, ab dem
+Augenblick, in dem sich sein `uptime` ändert: Die Uhr von Alertmanager kann nachgehen. Was er
+selbst sagt, verlängert sie höchstens. Nur nach einem eigenen Neustart glaubt Vink ihm.
 
-**Aufräumen:** Behobene Alarme und Mitteilungen bleiben ein Jahr.
+Was Vink nur aus dieser Liste kennt, meldet es nicht: Das entscheidet Alertmanager mit seinem
+Webhook. Nur wen er schickte und wen Vink abweisen musste, den meldet es selbst, sobald er
+vorbei ist, denn dann schickt ihn Alertmanager nicht noch einmal.
+
+**Aufräumen:** Behobene Alarme und Mitteilungen bleiben ein Jahr, Aufträge einen Tag.
 
 ## Mitteilungen
 
@@ -62,9 +103,23 @@ spätere ersetzt die ältere auf dem Gerät. iOS tut das nicht von selbst, dort 
 der Service Worker die alte weg. Feuert von der Alarmart noch etwas, das in der neuen
 nicht vorkommt, bleibt dessen Mitteilung liegen (`lib/marke.ts`).
 
-Titel aus `summary`, sonst der Alarmname; Text höchstens vier Zeilen, dann „und N weitere“. Kritisches geht mit hoher
-Dringlichkeit hinaus und verfällt nach einer Stunde, alles andere nach zwölf.
-Die Zahl am App-Symbol sind die lauten aktiven Alarme.
+**Der Push-Dienst hält sich an keine Reihenfolge.** Jede Mitteilung trägt deshalb eine
+`folge` aus der Datenbank (`push_folge`). Jede liegt über der vorigen und mindestens bei der
+Uhrzeit in Millisekunden: Spielt jemand eine Sicherung ein, stünde sie sonst unter dem, was
+die Geräte schon kennen, und jeder neue Alarm gälte dort als überholt. Der Service Worker
+merkt sich je Marke, was gilt. Kommt eine an, die schon überholt ist, zeigt er still noch
+einmal, was gilt, denn iOS verlangt zu jedem Push etwas Sichtbares. Die Zahl am Symbol
+richtet sich nach der höchsten Folge, auch wenn die selbst keine Zahl nannte. Liegt eine mehr
+als einen Tag unter der höchsten, zählt der Server neu, und sie gilt. Antwortet die Datenbank gerade
+nicht, zählt Vink von der letzten weiter. Kennt es noch keine, fehlt die Folge wie bei einer älteren
+Fassung, und dann gilt jede.
+
+Titel aus `summary`, sonst der Alarmname; Text höchstens vier Zeilen, das Schlimmste zuerst, dann
+„und N weitere“. Kritisches geht mit hoher Dringlichkeit hinaus. War ein Handy ohne Netz, hebt ihm
+der Push-Dienst alles zwölf Stunden auf, auch Kritisches: Verdrängen kann es dort nichts Neueres
+mehr, dafür sorgt die Folge.
+Die Zahl am App-Symbol sind die lauten aktiven Alarme. Weiß Vink sie gerade nicht sicher
+(`zahl_gilt`), nennt die Mitteilung keine.
 
 Jede Mitteilung geht an alle Geräte. Was ein Gerät davon will, entscheidet
 `geraet_will()` in `push.ts`: nur Kritisches, keine Entwarnungen, Nachtruhe.
@@ -82,12 +137,41 @@ Mitteilungszentrale liegt (`lib/angetippt.ts`). Der Server hält das nur im
 Speicher. Ein Zwischenspeicher im Service Worker hilft nicht: Eine über ihr Symbol
 geöffnete App sieht ihn auf iOS nicht.
 
-**Der Push-Dienst darf niemanden aufhalten.** Nach acht Sekunden gilt er als
-verstummt, bei 429, 5xx oder einem Abriss versucht Vink es einmal gleich noch
-einmal. Die Frist setzt Vink selbst: Reißt die Verbindung mitten in der Antwort
-ab, meldet `web-push` nie wieder etwas, und dahinter wartete jeder weitere Alarm.
-Antwortet ein Ziel nicht, bekommt es beim nächsten Mal weniger Zeit
-(`abruf.ts › mit_geduld`), sonst dauerte eine Alarmflut Minuten.
+**Ein Gerät, das hängt, darf niemanden aufhalten.** Jedes hat seine eigene Schlange
+(`reihen.ts`), Kritisches zuerst, und der Ersatzweg auch eine. Wer meldet, erfährt sofort, wie
+es ausging: Hat ein Gerät die Mitteilung angenommen, geht es weiter. Nach acht Sekunden gilt der
+Push-Dienst als verstummt, bei 429, 5xx oder einem Abriss versucht Vink es einmal gleich noch
+einmal. Die Frist setzt Vink selbst: Reißt die Verbindung mitten in der Antwort ab, meldet
+`web-push` nie wieder etwas. Wer eben geschwiegen hat, bekommt eine Minute lang nur zwei Sekunden
+(`abruf.ts › mit_geduld`). Geht es zweimal hintereinander nicht, wartet dahinter niemand mehr:
+Zehn Alarme sind so nach zehn Sekunden auf dem Ersatzweg, nicht nach achtzig.
+
+**Und es verliert dabei nichts.** Was einem Gerät fehlt, bleibt an seinem Platz in der Schlange,
+auch wenn ein anderes es längst hat. Vink versucht es nach 5, 15 und 45 Sekunden wieder, dann alle
+zwei Minuten, und sofort, wenn für das Gerät etwas Neues ansteht. Kommt es an, zählt der Verlauf es
+nach. Unter derselben Marke bleibt die Reihenfolge: Kommt ein kritischer Alarm dazu, rückt mit ihm
+vor, was davor noch wartet, sonst nähme ein „Behoben“ von vorhin ihn auf dem Gerät wieder weg.
+Weg fällt nur, was dort niemand mehr braucht:
+
+- Eine neuere mit derselben Marke sagt es schon. Einen kritischen Alarm muss sie dafür selbst
+  nennen, sein „Behoben“ genügt nicht: Von einem kurzen Brand soll jedes Gerät erfahren.
+- Derselbe Alarm feuert schon wieder, und das hat das Gerät erfahren. Ein späteres Mal spricht für
+  die früheren mit, nie umgekehrt.
+- Der Ersatzweg hat es zugestellt. Liegt bei dem Gerät davor noch etwas derselben Marke, bleibt es
+  trotzdem: Kommt der Alarm dort noch an, muss auch sein „Behoben“ ankommen.
+- Es ist zwölf Stunden her.
+- Das Gerät ist abgemeldet, will es nicht mehr wissen oder hat inzwischen Nachtruhe. Dann zählt es
+  für die Zusammenfassung am Morgen.
+- Es liegen mehr als 50 dort: Dann fällt zuerst das am wenigsten Eilige weg, davon das Älteste, und
+  mit einem „Behoben“ auch sein Alarm.
+
+Zahl und Folge kommen erst beim Verschicken dazu, sonst nennte eine späte Mitteilung die Zahl von
+vorhin. Ging nur die Antwort des Push-Dienstes verloren, bekommt das Gerät dieselbe noch einmal, mit
+derselben `nr`. Der Service Worker merkt sich die letzten fünfzig und zeigt sie dann still.
+
+Das alles steht nur im Speicher. Startet Vink neu, fehlt einem Gerät, was gerade bei ihm lag und ein
+anderes schon hatte. Was noch niemand hat, steht in der Datenbank und kommt nach. Beim Beenden wartet
+Vink auf keines davon.
 
 **Ersatzweg:** Ist kein Gerät angemeldet, oder wollte ein Gerät die
 Mitteilung und keines hat sie bekommen, geht der Eingang an einen Webhook,
@@ -96,9 +180,10 @@ stehen, die vorher Alertmanager direkt bediente.
 
 **War niemand zu erreichen,** gilt der Alarm nicht als gemeldet. Ein verbundener
 Alertmanager bekommt `503` und schickt ihn noch einmal. Alles andere holt der
-Takt nach: gleich, dann nach einer Minute, drei, sieben und danach alle zehn,
-Kritisches zuerst; einen Alarm, solange er feuert, eine Entwarnung zwölf Stunden
-lang. Im Verlauf bleibt es eine Zeile. Wen Vink nicht abgleicht, den weist es
+Takt nach: gleich, dann nach einer Minute, drei, sieben und danach alle zehn, so lange,
+bis es jemanden erreicht, den Alarm und danach die Entwarnung. Kommt er vorher aus der
+Schlange eines Geräts an, ist er damit gemeldet. Auch ein Neustart
+verliert nichts davon. Im Verlauf bleibt es eine Zeile. Wen Vink nicht abgleicht, den weist es
 nicht ab: Er hielte sonst an dem fest, was er vorher wusste, und meldete
 womöglich nie, dass ein Alarm vorbei ist oder wieder feuert.
 
@@ -128,6 +213,12 @@ Eine Schonfrist hat nur, was schon entwarnt dastand, als etwas gemeldet wurde. E
 bleibt, bis die Antwort kommt, höchstens fünf Sekunden: Sonst flackerte es bei
 jeder Kleinigkeit. Neue Daten haben sie nicht.
 
+**Das HTML, mit dem die App aufgeht,** war vielleicht lange unterwegs. Die Zahl am Symbol
+fasst es erst an, wenn die Leitung dieselbe Nummer nennt oder die Seite selbst gefragt hat
+(`bestaetigt`). Kommt auf dem Gerät eine Mitteilung an, sagt der Service Worker den offenen
+Seiten, bei welcher Nummer Vink da stand. Enthalten sie die noch nicht, entwarnen sie
+sofort nicht mehr. So erfahren sie es auch ohne Leitung.
+
 `lib/nachladen.ts` sorgt dafür, dass die Seite aufholt: eins nach dem anderen,
 mit Frist, und ob es angekommen ist, sagt nur die Zahl an den gezeigten Daten.
 Scheitert es, bleibt die Seite stehen, wie sie ist. SvelteKit ersetzte sie sonst
@@ -138,27 +229,42 @@ ohne Antwort heißt es „Stand unbekannt“.
 
 Die Leitung ist davon getrennt (`lib/leitung.ts`). Reißt sie, versucht sie es mit
 wachsender Pause neu. Solange sie nicht steht, fragt die Seite selbst, jeweils fünf
-Sekunden nach der letzten Antwort. Was dabei ankommt, ändert am Verbinden nichts.
+Sekunden nach der letzten Antwort. Was dabei ankommt, ändert am Verbinden nichts. Sie
+steht erst, wenn Vink darüber gesagt hat, bei welcher Nummer es ist: Öffnen kann sie
+auch ein Proxy davor, der dann alles zurückhält.
 
 Ob der Server selbst Bescheid weiß, sagt der Abgleich mit Alertmanager
 (`zahl_gilt` in `lib/server/alarme.ts`). Nach einem Neustart gilt nichts, bevor er
-geantwortet hat. Überholen sich zwei Abgleiche, zählt der, der später fragte, auch
+geantwortet hat, und nichts, solange er selbst noch anläuft. Überholen sich zwei Abgleiche, zählt der, der später fragte, auch
 wenn er scheiterte. Eine Seite liest das vor der Datenbank: Gelänge er dazwischen,
 stünde sonst „gilt“ neben den Alarmen von vorher.
 
 **Ein Auftrag nennt, was er meint,** und der Server prüft es unmittelbar vor dem
 Schreiben, einen nach dem anderen (`lib/server/stummschaltungen.ts`): genau dieser
-Alarm, und er feuert noch. Diese Regel, mit Gruppe, Name und Schwere. Verlängern bis
+Alarm zu genau diesem Mal, und er feuert noch (`alarm_stumm.ts`). Mit Alertmanager zählt,
+was der gerade sagt, von einem neuen Mal erfährt die Datenbank erst später. Diese Regel, mit Gruppe, Name und Schwere. Verlängern bis
 zu diesem Ende, nicht „eine Stunde mehr“. Passt es nicht mehr, geschieht nichts, und
-die Seite sagt es. Dann darf ein Auftrag auch zu spät oder zweimal ankommen.
+die Seite sagt es. Dann darf ein Auftrag auch zu spät ankommen.
 „Rückgängig“ gibt es nur, wenn der eigene Tipp etwas geändert hat, und es nimmt genau
 das zurück, solange niemand etwas daran geändert hat.
 
+**Ein Tipp geschieht einmal.** Der Browser gibt jedem eine Kennung mit, und Vink merkt sich
+einen Tag lang, was es darauf geantwortet hat (`auftraege.ts`, Tabelle `auftrag`). Wiederholt
+unterwegs jemand die Anfrage, bekommt er dieselbe Antwort, und getan wird nichts mehr, auch
+nicht nach „Rückgängig“ oder einem Neustart. Ging Vink mittendrin aus, heißt es „unklar“:
+Noch einmal wäre vielleicht zweimal.
+
 **Geht die Antwort auf einen Tipp verloren**, weiß die Seite nicht, ob er wirkte. Das
-sagt sie dann auch (`lib/aktion.ts`), lädt nach und zeigt, was gilt. Reißt es zwischen
-Vink und Alertmanager, sieht der Server einmal in dessen Liste nach (`sicher_aendern`).
+sagt sie dann auch (`lib/aktion.ts`), lädt nach und zeigt, was gilt. Dasselbe, wenn der
+Antwort der Kopf `x-vink-stand` fehlt: Dann kam sie von einem Proxy davor. Reißt es zwischen
+Vink und Alertmanager, sieht der Server gleich in dessen Liste nach (`sicher_aendern`).
 Steht es dort, hat es geklappt. Sonst ist auch das unklar: Vielleicht ist er noch
 dabei. „Ging nicht“ heißt es nur, wenn es sicher ist.
+
+Was unklar blieb, gleicht Vink nach 1, 3, 10 und 30 Sekunden noch einmal ab, danach wie
+immer jede Minute. Taucht die Stummschaltung auf, steht sie damit auch auf den offenen Seiten.
+Versucht es jemand inzwischen noch einmal, ersetzt der neue Tipp den alten: Kommt der doch
+noch an, hebt Vink ihn wieder auf. So bleibt eine übrig, und „Rückgängig“ nimmt alles zurück.
 
 Im Hintergrund ruht alles nach fünf Sekunden, die Leitung ist zu, die Uhren
 stehen (`lib/leitung.ts`, `lib/uhr.svelte.ts`). Mitteilungen brauchen das nicht,
@@ -177,13 +283,28 @@ eine Stelle dafür, die Seiten merken keinen Unterschied. Für Alarme, die nicht
 über Alertmanager laufen, sortiert Vink in beiden Fällen selbst aus. Antwortet
 Alertmanager nicht, gilt, was Vink zuletzt von ihm wusste, bis es dort abläuft.
 Weiß es gar nichts von ihm, etwa nach einem Neustart, gilt nach fünf Minuten
-keine Schaltung mehr: lieber einmal zu viel gemeldet als einmal zu wenig.
+keine Schaltung mehr: lieber einmal zu viel gemeldet als einmal zu wenig. Eine Liste von
+vor der letzten Änderung gilt nie, auch wenn sie erst danach ankommt: Sonst wäre wieder
+stumm, was jemand eben aufhob.
+
+**„Außer Kritischem“** nennt jede Schreibweise, die Vink als kritisch liest
+(`KRITISCH_REGEX`), in Zeichenklassen statt mit `(?i)`: Alertmanager und der Browser müssen
+es gleich verstehen. „Regel stummschalten“ nimmt Kritisches ebenso aus, wenn die Regel keine
+feste Schwere nennt, denn unter demselben Namen gibt es oft noch eine Stufe darüber. Was es
+sonst noch trifft, steht vorher da (`trifft_auch`).
+
+**„Meldet sich wieder“** heißt es nach dem Aufheben nur, wenn nichts anderes mehr greift
+(`bleibt_stumm`): keine zweite Schaltung für dasselbe und kein anderer Grund, aus dem
+Alertmanager den Alarm zurückhält.
 
 **Wartung** ist eine Stummschaltung mit einem Kommentar, an dem Vink sie
 wiedererkennt. Eine Planung kann aus mehreren Schaltungen bestehen
 (Regelgruppen und Labels), zusammengehalten durch eine Kennung am Ende des
-Kommentars. Jede trägt Schutz-Abgleicher, die Alarme über Vink selbst laut
-lassen (`alertname!~"Vink.+"`, Gruppe `vink`).
+Kommentars. Absagen, verlängern und zurücknehmen gelten immer der ganzen Planung, auch
+wenn die Seite nicht jeden Teil kannte. Jede trägt Schutz-Abgleicher, die Alarme über Vink
+selbst laut lassen (`alertname!~"Vink.+"`, Gruppe `vink`). Der Auftrag nennt mit, was die
+Auswahl im Blatt traf (`trifft_text`). Hat jemand die Bereiche inzwischen geändert, lehnt Vink
+ab, und das Blatt zeigt die neuen.
 
 Prometheus schreibt den Namen der Gruppe nicht in den Alarm, vmalert schon
 (`alertgroup`). Bei Prometheus nennt eine Schaltung deshalb die Namen der
@@ -230,6 +351,10 @@ für Home Assistant.
 wird zehn Sekunden: „Bahnt sich an“ (Bedingung erfüllt, Wartezeit läuft) kommt
 nie bei Alertmanager an, darum fragen die Seiten alle 30 Sekunden nach.
 
+Gleich nach ihrem Start hat die Quelle noch keine Regel ausgewertet. Beide nennen dann das
+Jahr 1, und vmalert sagt trotzdem `ok`. In Vink heißt eine solche Regel „Noch nicht geprüft“,
+nie „Ruhig“ (`ungeprueft`).
+
 `lib/ausdruck.ts` löst aus dem Ausdruck einer Regel den Messwert und die
 Schwelle heraus. Findet es keine, gibt es keine Kurve, aber auch keinen
 Fehler. „Schwelle ausprobieren“ setzt eine andere Zahl ein und zählt über
@@ -260,6 +385,7 @@ Wege für Programme, eine Sitzung alles.
 | Personen | `benutzer`, `benutzer_bild`, `sitzung`, `einladung`, `passwort_link` |
 | Geräte | `push_anmeldung`, mit Umfang, Entwarnungen, Nachtruhe und letztem Fehler |
 | Alarme | `alarm`, `meldung`, `stummschaltung` |
+| Aufträge | `auftrag`, was jemand getippt hat und was Vink darauf sagte |
 | Einrichtung | `verbindung`, `verbund`, `api_schluessel`, `bereich`, `instanz` |
 
 Beschrieben sind sie in `app/src/lib/server/db/schema.ts`. Migrationen liegen

@@ -5,6 +5,7 @@
 	 * Anbieter, wenn es eins gibt.
 	 */
 	import { enhance } from '$app/forms';
+	import { ansagen } from '#lib/ansage';
 	import { invalidateAll } from '$app/navigation';
 	import Feld from '#lib/components/Feld.svelte';
 	import Plakette from '#lib/components/Plakette.svelte';
@@ -21,13 +22,14 @@
 	let sendet = $state(false);
 
 	async function bild_senden(methode: 'POST' | 'DELETE', koerper?: Blob, wer = ich?.id) {
-		if (!wer) return;
+		if (!wer || laedt) return;
 		laedt = true;
 		bild_fehler = null;
 		try {
 			const antwort = await fetch(`/benutzerbild/${wer}`, { method: methode, headers: koerper ? { 'content-type': 'image/jpeg' } : {}, body: koerper });
 			if (!antwort.ok) throw new Error();
 			await invalidateAll();
+			ansagen(methode === 'POST' ? 'Foto gesichert.' : 'Foto gelöscht.');
 		} catch {
 			bild_fehler = methode === 'POST' ? 'Das Foto ließ sich nicht sichern.' : 'Das Foto ließ sich nicht löschen.';
 		} finally {
@@ -51,6 +53,7 @@
 	}
 
 	const fertig = $derived(form && 'beendet' in form ? (form.beendet ?? 0) : null);
+	const geaendert_satz = $derived(`Passwort geändert.${fertig === 1 ? ' Ein anderes Gerät wurde abgemeldet.' : fertig ? ` ${fertig} andere Geräte wurden abgemeldet.` : ''}`);
 	const fehler_bei = (feld: string) => (form && 'fehler' in form && form.feld === feld ? form.fehler : null);
 </script>
 
@@ -61,9 +64,9 @@
 		<div class="liste bild">
 			<Plakette anzeigename={ich?.anzeigename} bildUrl={ich?.bild ?? null} groesse={72} />
 			<div class="knoepfe">
-				<button type="button" class="text-knopf" disabled={laedt} onclick={() => datei?.click()}>{data.eigenes_bild ? 'Anderes Foto …' : 'Foto wählen …'}</button>
+				<button type="button" class="text-knopf" aria-disabled={laedt} onclick={() => laedt || datei?.click()}>{data.eigenes_bild ? 'Anderes Foto …' : 'Foto wählen …'}</button>
 				{#if data.eigenes_bild}
-					<button type="button" class="text-knopf rot" disabled={laedt} onclick={() => void bild_senden('DELETE')}>Foto löschen</button>
+					<button type="button" class="text-knopf rot" aria-disabled={laedt} onclick={() => void bild_senden('DELETE')}>Foto löschen</button>
 				{/if}
 			</div>
 			<input bind:this={datei} type="file" accept="image/*" hidden onchange={() => void gewaehlt()} />
@@ -81,12 +84,15 @@
 			<form
 				method="POST"
 				action="/einstellungen/profil?/passwort"
-				use:enhance={({ formElement }) => {
+				use:enhance={({ formElement, cancel }) => {
+					if (sendet) return cancel();
 					sendet = true;
 					return async ({ result, update }) => {
 						if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Passwort');
 						else await update({ reset: false });
 						if (result.type === 'success') formElement.reset();
+						// Hinter dem Formular steht es auch. Bis dahin ist es noch weit.
+						if (result.type === 'success') ansagen(geaendert_satz);
 						// Erst jetzt: Mit den alten Eingaben hieße es sonst, das bisherige Passwort stimme nicht.
 						sendet = false;
 					};
@@ -104,15 +110,9 @@
 					fehler={fehler_bei('neu')}
 					required
 				/>
-				<button type="submit" class="haupt" disabled={sendet}>Passwort ändern</button>
+				<button type="submit" class="haupt" aria-disabled={sendet}>Passwort ändern</button>
 			</form>
-			<p class="fuss" role="status">
-				{#if fertig !== null}
-					Passwort geändert.{fertig === 1 ? ' Ein anderes Gerät wurde abgemeldet.' : fertig > 1 ? ` ${fertig} andere Geräte wurden abgemeldet.` : ''}
-				{:else}
-					Alle anderen Geräte werden dabei abgemeldet, dieses bleibt angemeldet.
-				{/if}
-			</p>
+			<p class="fuss">{fertig !== null ? geaendert_satz : 'Alle anderen Geräte werden dabei abgemeldet, dieses bleibt angemeldet.'}</p>
 		</section>
 	{:else if data.anbieter}
 		<p class="fuss frei">Name, E-Mail und Passwort verwaltet {data.anbieter}. Vink übernimmt Änderungen von dort.</p>
@@ -154,7 +154,7 @@
 		inset: -4px 0;
 	}
 
-	.text-knopf:disabled {
+	.text-knopf[aria-disabled='true'] {
 		opacity: 0.5;
 	}
 

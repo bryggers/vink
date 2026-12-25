@@ -20,7 +20,7 @@
 		jetzt: string | number;
 		tage?: number;
 		farbe?: string;
-		/** Was gezählt wird, für VoiceOver: „Alarme je Tag“. */
+		/** Was gezählt wird, für VoiceOver: „Alarme“. */
 		beschriftung: string;
 	} = $props();
 

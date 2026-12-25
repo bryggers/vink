@@ -34,6 +34,8 @@ export type RegelKurz = {
 	/** Seit wann sich der früheste Alarm anbahnt oder feuert (ISO). */
 	seit: string | null;
 	fehler: string | null;
+	/** Die Quelle hat sie noch nie ausgewertet, etwa gleich nach dem Start. „Ruhig“ hieße dann nichts. */
+	ungeprueft: boolean;
 	/** Stumm bis (ISO), wenn eine laufende Stummschaltung die ganze Regel trifft. */
 	stumm_bis: string | null;
 };
@@ -122,8 +124,9 @@ export function regeln_lesen(antwort: unknown, jetzt = new Date()): Regelwerk {
 				.sort((x, y) => (x.zustand === y.zustand ? x.seit.localeCompare(y.seit) : x.zustand === 'feuert' ? -1 : 1));
 			const annotationen = r.annotations ?? {};
 			const labels = r.labels ?? {};
-			// `unknown` heißt nur: noch nicht ausgewertet, etwa gleich nach dem Start.
 			const kaputt = Boolean(r.lastError) || /^(err|error|bad)$/i.test(r.health ?? '');
+			const zuletzt = zeit(r.lastEvaluation);
+			const zustand = zustand_von(r.state);
 			regeln.push({
 				id: r.id ?? '',
 				gruppe_id: g.id ?? '',
@@ -134,17 +137,19 @@ export function regeln_lesen(antwort: unknown, jetzt = new Date()): Regelwerk {
 				name: r.name,
 				titel: regel_titel(r.name, annotationen),
 				schwere: normale_schwere(labels.severity),
-				zustand: zustand_von(r.state),
+				zustand,
 				feuernd: alarme.filter((a) => a.zustand === 'feuert').length,
 				anstehend: alarme.filter((a) => a.zustand === 'bahnt').length,
 				wartezeit: r.duration ?? 0,
 				halten: r.keep_firing_for ?? r.keepFiringFor ?? 0,
 				seit: alarme.map((a) => a.seit).sort()[0] ?? null,
 				fehler: kaputt ? r.lastError || 'Die Regel lässt sich nicht auswerten.' : null,
+				// vmalert sagt auch dann `ok`, Prometheus `unknown`. Beide nennen das Jahr 1.
+				ungeprueft: !kaputt && zustand === 'ruhig' && !zuletzt && (r.lastEvaluation !== undefined || r.health === 'unknown'),
 				ausdruck: r.query ?? '',
 				labels,
 				annotationen,
-				zuletzt: zeit(r.lastEvaluation),
+				zuletzt,
 				alarme
 			});
 		}
@@ -234,10 +239,11 @@ export type BereichStand = {
 	feuernd: number;
 	anstehend: number;
 	gestoert: number;
+	ungeprueft: number;
 	kritisch: boolean;
 };
 
-/** Je Bereich: wie viele Regeln, wie viele davon feuern, sich anbahnen oder gestört sind. */
+/** Je Bereich: wie viele Regeln, wie viele davon feuern, sich anbahnen, gestört oder noch nicht geprüft sind. */
 export function je_bereich(liste: RegelKurz[], bereiche: Bereich[]): BereichStand[] {
 	return bereiche
 		.map((b) => {
@@ -249,6 +255,7 @@ export function je_bereich(liste: RegelKurz[], bereiche: Bereich[]): BereichStan
 				feuernd: drin.filter((r) => r.zustand === 'feuert').length,
 				anstehend: drin.filter((r) => r.zustand === 'bahnt').length,
 				gestoert: drin.filter((r) => r.fehler).length,
+				ungeprueft: drin.filter((r) => r.ungeprueft).length,
 				kritisch: drin.some((r) => r.zustand === 'feuert' && r.schwere === 'critical')
 			};
 		})
@@ -262,10 +269,12 @@ export function zusammenfassung(liste: RegelKurz[]): string {
 	const f = liste.filter((r) => r.zustand === 'feuert').length;
 	const b = liste.filter((r) => r.zustand === 'bahnt').length;
 	const g = liste.filter((r) => r.fehler).length;
+	const u = liste.filter((r) => r.ungeprueft).length;
 	const teile: string[] = [];
 	if (f) teile.push(`${f}\u00a0aktiv`);
 	if (b) teile.push(b === 1 ? '1\u00a0bahnt sich an' : `${b}\u00a0bahnen sich an`);
 	if (g) teile.push(`${g}\u00a0gestört`);
+	if (u) teile.push(u === n ? 'noch nicht geprüft' : `${u}\u00a0noch nicht geprüft`);
 	if (teile.length === 0) return n === 1 ? 'Die eine Regel ist ruhig.' : `Alle ${n}\u00a0Regeln ruhig.`;
 	return `${n}\u00a0${n === 1 ? 'Regel' : 'Regeln'}, ${teile.join(', ')}.`;
 }

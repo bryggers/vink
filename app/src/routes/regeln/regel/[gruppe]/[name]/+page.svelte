@@ -11,8 +11,11 @@
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
+	import Kurz from '#lib/components/Kurz.svelte';
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
+	import { ansagen } from '#lib/ansage';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { zweifel_ansagen } from '#lib/lage_ansage.svelte';
 	import { gewissheit } from '#lib/live.svelte';
 	import { nachladen, nachsehen } from '#lib/nachladen';
 	import { nur_fuer } from '#lib/nur_fuer.svelte';
@@ -22,7 +25,8 @@
 	import { SCHWERE, schwere } from '#lib/schwere';
 	import { bereich_pfad, ohne_vorlagen, regel_pfad, wartezeit_text } from '#lib/regeln';
 	import { wert_text } from '#lib/ausdruck';
-	import { dauer, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
+	import { EIN_SATZ } from '#lib/vorlesen';
+	import { ausgeschrieben, dauer, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import { aktion } from '#lib/aktion';
 	import { einmal } from '#lib/einmal';
@@ -43,10 +47,12 @@
 		r.fehler ? 'Gestört'
 		: r.zustand === 'feuert' ? SCHWERE[schwere(r.schwere)].wort
 		: r.zustand === 'bahnt' ? 'Bahnt sich an'
-		: gewiss === 'sicher' ? 'Ruhig'
 		: gewiss === 'prueft' ? 'Prüfe Regel …'
-		: 'Stand unbekannt'
+		: gewiss === 'unbekannt' ? 'Stand unbekannt'
+		: r.ungeprueft ? 'Noch nicht geprüft'
+		: 'Ruhig'
 	);
+	zweifel_ansagen({ gewiss: () => gewiss, frische: () => data.frische, was: 'Regel', satz: () => `${r.titel}: ${art}.` });
 	const ZEICHEN: Record<string, string> = { '>': '>', '<': '<', '>=': '≥', '<=': '≤', '==': '=', '!=': '≠' };
 	const schwelle = $derived(
 		r.schwelle !== null && r.vergleich ? `${ZEICHEN[r.vergleich] ?? r.vergleich} ${wert_text(r.schwelle, r.art, r.einheit)}` : null
@@ -57,6 +63,11 @@
 	// Nicht die Adresse: Unter derselben steht eine andere Regel, wenn jemand in der Quelle eine Zeile verschiebt.
 	const diese = $derived([r.gruppe, r.name, r.schwere].join('/'));
 	const wahl = nur_fuer(() => diese);
+	let auch_kritisches = $state(false);
+	const benannt = (l: typeof data.trifft_auch) =>
+		new Intl.ListFormat('de').format([...new Set(l.map((x) => `„${x.titel}“ (${SCHWERE[schwere(x.schwere)].wort}${x.gruppe === r.gruppe ? '' : `, ${x.gruppe}`})`))]);
+	const bleibt_laut = $derived(data.kritisch_moeglich ? data.trifft_auch.filter((x) => x.schwere === 'critical') : []);
+	const auch_stumm = $derived(data.trifft_auch.filter((x) => !bleibt_laut.includes(x)));
 	let sendet = $state(false);
 	const eigene = $derived(data.stumm?.some((s) => s.art === 'Diese Regel') ?? false);
 
@@ -65,7 +76,7 @@
 		sendet = true;
 		// „Rückgängig“ tippt man vielleicht erst auf einer anderen Seite. Es gehört trotzdem zu dieser Regel.
 		const [ziel, titel, fuer] = [hier, r.titel, diese];
-		const r_ = await aktion<{ id: string | null; bis: string }>(`${ziel}?/stummschalten`, { dauer: dauer_wert, schwere: r.schwere });
+		const r_ = await aktion<{ id: string | null; bis: string }>(`${ziel}?/stummschalten`, { dauer: dauer_wert, schwere: r.schwere, kritisch: auch_kritisches ? '1' : '0' });
 		sendet = false;
 		wahl.fertig(fuer);
 		if (!r_.ok) return hinweis_zeigen({ text: r_.fehler });
@@ -88,13 +99,14 @@
 
 	async function laut_machen(s: { id: string; bis: string; art: string }) {
 		const [ziel, titel] = [hier, r.titel];
-		const z = await aktion(`${ziel}?/aufheben`, { id: s.id });
+		const z = await aktion<{ ids: string; noch_stumm: boolean }>(`${ziel}?/aufheben`, { id: s.id });
 		if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 		await nachladen();
+		const { ids, noch_stumm } = z.daten;
 		hinweis_zeigen({
-			text: s.art.startsWith('Wartung') ? `${s.art} aufgehoben` : `„${titel}“ meldet sich wieder`,
+			text: s.art.startsWith('Wartung') ? `${s.art} aufgehoben` : noch_stumm ? `Stummschaltung für „${titel}“ aufgehoben` : `„${titel}“ meldet sich wieder`,
 			rueckgaengig: async () => {
-				const w = await aktion(`${ziel}?/wiederherstellen`, { id: s.id, bis: s.bis });
+				const w = await aktion(`${ziel}?/wiederherstellen`, { id: ids, bis: s.bis });
 				if (!w.ok) return hinweis_zeigen({ text: w.fehler });
 				await nachladen();
 			}
@@ -127,8 +139,8 @@
 			probe_fehler = 'Bitte eine Zahl eingeben.';
 			return;
 		}
-		// Das Ergebnis kommt darunter, hinter der Tastatur sah es niemand.
-		(document.activeElement as HTMLElement | null)?.blur();
+		// Das Ergebnis kommt darunter, hinter der Tastatur sah es niemand. Lag er auf dem Knopf, bleibt er dort.
+		if (document.activeElement?.matches('input')) (document.activeElement as HTMLElement).blur();
 		rechnet = true;
 		probe_fehler = null;
 		// Steht inzwischen eine andere Regel da, gehört die Antwort nicht zu ihr.
@@ -143,6 +155,7 @@
 			} else {
 				probe = j as Probe;
 				await tick();
+				ansagen(ausgeschrieben(`${vergleich_text} Heute ${mal(probe.heute)}, mit ${mit(probe.schwelle)} ${mal(probe.neu)}.`));
 				ergebnis?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 			}
 		} catch {
@@ -181,13 +194,13 @@
 <Seite zurueck={data.bereich ? { href: bereich_pfad(data.bereich.schluessel), text: data.bereich.name } : { href: '/regeln', text: 'Regeln' }}>
 	<header class="kopf">
 		{#if r.fehler}
-			<span class="gross gestoert" role="img" aria-label="Gestört"><Symbol name="warnung" gefuellt groesse="2.6em" /></span>
+			<span class="gross gestoert" aria-hidden="true"><Symbol name="warnung" gefuellt groesse="2.6em" /></span>
 		{:else if r.zustand === 'feuert'}
-			<SchwereSymbol schwere={r.schwere} groesse="2.6em" />
+			<SchwereSymbol schwere={r.schwere} groesse="2.6em" ohne_wort />
 		{:else if r.zustand === 'bahnt'}
-			<span class="gross bahnt" role="img" aria-label="Bahnt sich an"><Symbol name="sanduhr" groesse="2.4em" /></span>
+			<span class="gross bahnt" aria-hidden="true"><Symbol name="sanduhr" groesse="2.4em" /></span>
 		{:else}
-			<span class="gross ruhig" role="img" aria-label={art}><Symbol name="regeln" gefuellt={gewiss === 'sicher'} groesse="2.6em" /></span>
+			<span class="gross ruhig" aria-hidden="true"><Symbol name="regeln" gefuellt={gewiss === 'sicher' && !r.ungeprueft} groesse="2.6em" /></span>
 		{/if}
 		<div>
 			<p class="art">{art}{#if data.stumm?.length}{' · stumm'}{/if}</p>
@@ -202,7 +215,7 @@
 
 	{#if r.fehler}
 		<div class="band kritisch" role="alert">
-			<SchwereSymbol schwere="critical" groesse="1.3em" />
+			<SchwereSymbol schwere="critical" groesse="1.3em" ohne_wort />
 			<p>{r.quelle} kann diese Regel nicht auswerten, sie würde nichts melden: {r.fehler}</p>
 		</div>
 	{/if}
@@ -226,12 +239,12 @@
 								<span class="zustand"><SchwereSymbol schwere={r.schwere} groesse="1.35em" /></span>
 								<div class="inhalt">
 									<div class="haupt">{text ?? r.titel}</div>
-									<div class="neben">{zeile_neben}</div>
+									<div class="neben"><Kurz text={zeile_neben} /></div>
 								</div>
 								<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
 							</a>
 						{:else}
-							<div class="zeile">
+							<div class="zeile" {...EIN_SATZ}>
 								<span class="zustand">
 									{#if a.zustand === 'feuert'}
 										<SchwereSymbol schwere={r.schwere} groesse="1.35em" />
@@ -241,7 +254,7 @@
 								</span>
 								<div class="inhalt">
 									<div class="haupt">{text ?? r.titel}</div>
-									<div class="neben">{zeile_neben}</div>
+									<div class="neben"><Kurz text={zeile_neben} /></div>
 								</div>
 							</div>
 						{/if}
@@ -249,7 +262,7 @@
 				{/each}
 			</ul>
 			{#if r.zustand === 'bahnt'}
-				<p class="fuss">Hält die Bedingung {wartezeit_text(r.wartezeit).replace('nach ', '')} an, wird daraus ein Alarm.</p>
+				<p class="fuss"><Kurz text="Hält die Bedingung {wartezeit_text(r.wartezeit).replace('nach ', '')} an, wird daraus ein Alarm." /></p>
 			{/if}
 		</section>
 	{/if}
@@ -265,26 +278,35 @@
 						<li>
 							<div class="zeile">
 								<span class="zustand mond"><Symbol name="stumm" gefuellt groesse="1.25em" /></span>
-								<div class="inhalt">
-									<div class="haupt">Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}</div>
-									<div class="neben">{s.art}&nbsp;· noch {dauer(new Date(s.bis).getTime() - jetzt)}&nbsp;· von {s.von}</div>
+								<div class="inhalt" {...EIN_SATZ}>
+									<div class="haupt"><Kurz text="Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}" /></div>
+									<div class="neben"><Kurz text="{s.art}&nbsp;· noch {dauer(new Date(s.bis).getTime() - jetzt)}&nbsp;· von {s.von}" /></div>
 								</div>
-								<button class="text-knopf" type="button" onclick={() => void aufheben(s)}>Aufheben</button>
+								<button class="text-knopf" type="button" aria-label="Aufheben: {s.art}" onclick={() => void aufheben(s)}>Aufheben</button>
 							</div>
 						</li>
 					{/each}
 					{#if data.stummbar && !eigene}
 						<li>
-							<button class="zeile knopf links" type="button" onclick={() => (wahl.offen = true)}>
-								<Symbol name="stumm" groesse="1.2em" /> Regel stummschalten …
+							<button class="zeile knopf links" type="button" onclick={() => ((auch_kritisches = false), (wahl.offen = true))}>
+								<span class="zustand"><Symbol name="stumm" groesse="1.2em" /></span> Regel stummschalten …
 							</button>
 						</li>
+						{#if data.kritisch_moeglich}
+							<li>
+								<button class="zeile knopf links" type="button" onclick={() => ((auch_kritisches = true), (wahl.offen = true))}>
+									<span class="zustand"><Symbol name="stumm" groesse="1.2em" /></span> Auch Kritisches stummschalten …
+								</button>
+							</li>
+						{/if}
 					{/if}
 				</ul>
 			{/if}
 			<p class="fuss">
 				{#if data.stummbar}
 					Keine Mitteilung von dieser Regel, bis die Zeit um ist, auch wenn sie erst währenddessen aktiv wird. Die Alarme bleiben sichtbar.
+					{#if auch_stumm.length}Das gilt auch für {benannt(auch_stumm)}.{/if}
+					{#if data.kritisch_moeglich}{bleibt_laut.length ? benannt(bleibt_laut) : 'Kritisches'} bleibt laut.{/if}
 				{:else}
 					Die Regeln über Vink selbst bleiben immer laut.
 				{/if}
@@ -297,36 +319,36 @@
 		<ul class="liste">
 			{#if schwelle}
 				<li>
-					<div class="zeile">
+					<div class="zeile" {...EIN_SATZ}>
 						<span class="haupt">Schwelle</span>
-						<span class="wert">{schwelle}</span>
+						<span class="wert"><Kurz text={schwelle} /></span>
 					</div>
 				</li>
 			{/if}
 			<li>
-				<div class="zeile">
+				<div class="zeile" {...EIN_SATZ}>
 					<span class="haupt">Meldet</span>
-					<span class="wert">{wartezeit_text(r.wartezeit)}</span>
+					<span class="wert"><Kurz text={wartezeit_text(r.wartezeit)} /></span>
 				</div>
 			</li>
 			{#if r.halten > 0}
 				<li>
-					<div class="zeile">
+					<div class="zeile" {...EIN_SATZ}>
 						<span class="haupt">Hält nach</span>
-						<span class="wert">{wartezeit_text(r.halten).replace('nach ', '')}</span>
+						<span class="wert"><Kurz text={wartezeit_text(r.halten).replace('nach ', '')} /></span>
 					</div>
 				</li>
 			{/if}
 			<li>
-				<div class="zeile">
+				<div class="zeile" {...EIN_SATZ}>
 					<span class="haupt">Schwere</span>
 					<span class="wert">{SCHWERE[schwere(r.schwere)].wort}</span>
 				</div>
 			</li>
 			<li>
-				<div class="zeile">
+				<div class="zeile" {...EIN_SATZ}>
 					<span class="haupt">Geprüft</span>
-					<span class="wert">alle {r.intervall < 120 ? `${r.intervall}\u00a0Sek.` : `${Math.round(r.intervall / 60)}\u00a0Min.`}{#if r.zuletzt}, zuletzt {vor(r.zuletzt, new Date(jetzt))}{/if}</span>
+					<span class="wert"><Kurz text="alle {r.intervall < 120 ? `${r.intervall}\u00a0Sek.` : `${Math.round(r.intervall / 60)}\u00a0Min.`}{r.zuletzt ? `, zuletzt ${vor(r.zuletzt, new Date(jetzt))}` : ''}" /></span>
 				</div>
 			</li>
 		</ul>
@@ -339,7 +361,7 @@
 				<ul class="liste">
 					<li>
 						<label class="zeile feld">
-							<span class="haupt">{r.vergleich ? ZEICHEN[r.vergleich] ?? r.vergleich : 'Schwelle'}</span>
+							<span class="haupt" aria-hidden="true">{r.vergleich ? ZEICHEN[r.vergleich] ?? r.vergleich : 'Schwelle'}</span>
 							<input
 								type="text"
 								inputmode="decimal"
@@ -350,31 +372,31 @@
 								aria-invalid={probe_fehler === 'Bitte eine Zahl eingeben.'}
 								oninput={() => probe_fehler === 'Bitte eine Zahl eingeben.' && (probe_fehler = null)}
 							/>
-							{#if eingabe_e.text}<span class="einheit">{eingabe_e.text}</span>{/if}
+							{#if eingabe_e.text}<span class="einheit" aria-hidden="true">{eingabe_e.text}</span>{/if}
 						</label>
 					</li>
-					<li><button class="zeile knopf" type="submit" disabled={rechnet}>{rechnet ? 'Rechnet …' : 'Nachrechnen'}</button></li>
+					<li><button class="zeile knopf" type="submit" aria-disabled={rechnet}>{rechnet ? 'Rechnet …' : 'Nachrechnen'}</button></li>
 				</ul>
 			</form>
 			{#if probe_fehler}
 				<p class="fuss fehler" role="alert">{probe_fehler}</p>
 			{/if}
 			{#if probe}
-				<ul class="liste ergebnis" aria-live="polite" bind:this={ergebnis}>
+				<ul class="liste ergebnis" bind:this={ergebnis}>
 					<li>
-						<div class="zeile">
+						<div class="zeile" {...EIN_SATZ}>
 							<div class="inhalt">
-								<div class="haupt">Heute ({mit(r.schwelle)})</div>
-								<div class="neben">{neben(probe.heute)}</div>
+								<div class="haupt"><Kurz text="Heute ({mit(r.schwelle)})" /></div>
+								<div class="neben"><Kurz text={neben(probe.heute)} /></div>
 							</div>
 							<span class="wert">{mal(probe.heute)}</span>
 						</div>
 					</li>
 					<li>
-						<div class="zeile">
+						<div class="zeile" {...EIN_SATZ}>
 							<div class="inhalt">
-								<div class="haupt">Mit {mit(probe.schwelle)}</div>
-								<div class="neben">{neben(probe.neu)}</div>
+								<div class="haupt"><Kurz text="Mit {mit(probe.schwelle)}" /></div>
+								<div class="neben"><Kurz text={neben(probe.neu)} /></div>
 							</div>
 							<span class="wert stark">{mal(probe.neu)}</span>
 						</div>
@@ -386,7 +408,7 @@
 								jetzt={data.jetzt}
 								tage={probe.tage}
 								farbe={SCHWERE[schwere(r.schwere)].farbe}
-								beschriftung="Mit {mit(probe.schwelle)} in {probe.tage} Tagen"
+								beschriftung={ausgeschrieben(`Mit ${mit(probe.schwelle)} in ${probe.tage} Tagen`)}
 							/>
 						</li>
 					{/if}
@@ -403,7 +425,7 @@
 
 	<section class="gruppe">
 		<h2>Ausdruck</h2>
-		<button class="ausdruck" type="button" onclick={() => kopieren(r.ausdruck, 'Ausdruck')} aria-label="Ausdruck kopieren">
+		<button class="ausdruck" type="button" onclick={() => kopieren(r.ausdruck, 'Ausdruck')} aria-label="Kopieren: {r.ausdruck}">
 			<code>{r.ausdruck}</code>
 		</button>
 		<p class="fuss">Tippen kopiert den Ausdruck. Gruppe {r.gruppe}, Datei {r.datei}.</p>
@@ -415,7 +437,7 @@
 			<ul class="liste">
 				{#each labels as [k, v] (k)}
 					<li>
-						<div class="zeile">
+						<div class="zeile" {...EIN_SATZ}>
 							<span class="haupt schluessel">{k}</span>
 							<span class="wert">{v}</span>
 						</div>
@@ -429,7 +451,7 @@
 		<h2>30&nbsp;Tage</h2>
 		<ul class="liste">
 			<li>
-				<div class="zeile">
+				<div class="zeile" {...EIN_SATZ}>
 					<span class="haupt">Aktiv</span>
 					<span class="wert">{data.haeufigkeit === 0 ? 'nie' : `${data.haeufigkeit}-mal`}</span>
 				</div>
@@ -457,7 +479,7 @@
 							<div class="inhalt">
 								<div class="haupt">{tag_ausgeschrieben(f.beginn)}, {uhrzeit(f.beginn)}</div>
 								<div class="neben">
-									{#if f.zustand === 'feuert'}noch aktiv{:else if f.ende}{dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime())}{/if}{#if f.text}&nbsp;· {fest(f.text)}{/if}
+									{#if f.zustand === 'feuert'}noch aktiv{:else if f.ende}<Kurz text={dauer(new Date(f.ende).getTime() - new Date(f.beginn).getTime())} />{/if}{#if f.text}&nbsp;· {fest(f.text)}{/if}
 								</div>
 							</div>
 							<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
@@ -471,7 +493,7 @@
 
 <Aktionsblatt
 	offen={wahl.offen}
-	nachricht="„{r.titel}“ stumm. Wie lange?"
+	nachricht="„{r.titel}“ stumm{data.kritisch_moeglich ? (auch_kritisches ? ', auch Kritisches' : ', Kritisches bleibt laut') : ''}. Wie lange?"
 	aktionen={DAUERN.map((d) => ({ text: d.text, tun: () => void stummschalten(d.wert) }))}
 	onabbrechen={() => (wahl.offen = false)}
 />
@@ -611,6 +633,12 @@
 		justify-content: flex-start;
 		text-align: left;
 		gap: var(--raum-3);
+	}
+
+	/* Text und Trennlinie auf der Achse der Zeilen darüber. */
+	.zeile.knopf > .zustand {
+		align-self: center;
+		padding-top: 0;
 	}
 
 	.text-knopf {

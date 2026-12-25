@@ -93,6 +93,11 @@
 		padding: var(--raum-2) var(--raum-2) max(var(--raum-2), env(safe-area-inset-bottom));
 	}
 
+	/* Unterwegs rollt nichts, sonst käme es manchmal leer herein (lib/lauf.ts). */
+	.blatt:global(.kommt) {
+		overflow-y: hidden;
+	}
+
 	.titel {
 		text-align: center;
 		font-size: var(--fussnote);

@@ -48,6 +48,9 @@ npm run probewelt       # Alertmanager, vmalert und Messwerte, alles erfunden
 npm run check && npm test && npm run build
 ```
 
+Nach einer Änderung am Meldeweg (`eingang.ts`, `alarme.ts`, `push.ts`) den Würfeltest länger
+laufen lassen, mit ein paar Startwerten: `WUERFEL=3000 SAAT=7 npx vitest run tests/wuerfel.test.ts`.
+
 PGlite nimmt nur eine Verbindung, darum `DB_VERBINDUNGEN=1`. Nach einer
 Änderung am Servercode kann die erste Anfrage in `npm run dev` einmal 500
 geben, bis die alte Verbindung zu ist.

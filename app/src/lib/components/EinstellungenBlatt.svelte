@@ -12,6 +12,7 @@
 	 * Bewegt wird es wie die Blätter von unten, nur gespiegelt (lib/blattzug.ts).
 	 */
 	import { tick, untrack } from 'svelte';
+	import { onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { laden as seite_laden } from '#lib/aktualisieren';
 	import { blattzug } from '#lib/blattzug';
@@ -124,21 +125,28 @@
 		{ knoten: grund, bild: (l) => ({ opacity: String(Math.min(1, Math.max(0, 1 + l / weit))) }) }
 	]);
 
-	$effect(() => {
-		if (sichtbar) untrack(() => void kommen());
-		else untrack(() => void gehen());
+	/** Kommt oder geht das Blatt mit der Seite, fährt es nicht selbst: Dann schiebt sie schon, oder Safari hat es beim Zurückwischen längst gezeigt. */
+	let mit_der_seite = false;
+	onNavigate(() => {
+		mit_der_seite = true;
+		return () => (mit_der_seite = false);
 	});
 
-	async function kommen() {
+	$effect(() => {
+		if (sichtbar) untrack(() => void kommen(mit_der_seite));
+		else untrack(() => void gehen(mit_der_seite));
+	});
+
+	async function kommen(gleich = false) {
 		const neu = !da;
 		da = true;
 		geht = draussen = false;
 		if (neu) await tick();
 		if (!blatt || !sichtbar) return;
 		blatt.inert = false;
-		if (neu) lauf.setzen(ruhig() ? 0 : -messen());
-		void lauf.fahren(0, { feder: BLATT });
-		if (ruhig()) void blenden([blatt, grund], true, 200);
+		if (neu) lauf.setzen(gleich || ruhig() ? 0 : -messen());
+		void lauf.fahren(0, { feder: BLATT, neu });
+		if (ruhig() && !gleich) void blenden([blatt, grund], true, 200);
 	}
 
 	/** Hinaus. Falsch, wenn es unterwegs gegriffen oder wieder geöffnet wurde. */
@@ -154,8 +162,9 @@
 		return geht;
 	}
 
-	async function gehen() {
-		if (!da || !(await raus()) || sichtbar) return;
+	async function gehen(gleich = false) {
+		if (gleich) lauf.halt();
+		if (!da || (!gleich && !(await raus())) || sichtbar) return;
 		da = geht = draussen = false;
 	}
 
@@ -302,6 +311,11 @@
 		padding-bottom: var(--raum-4);
 		-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--raum-4)), transparent);
 		mask-image: linear-gradient(to bottom, #000 calc(100% - var(--raum-4)), transparent);
+	}
+
+	/* Unterwegs rollt nichts, sonst käme es manchmal leer herein (lib/lauf.ts). */
+	.blatt:global(.kommt) > .inhalt {
+		overflow-y: hidden;
 	}
 
 	.griffzone {

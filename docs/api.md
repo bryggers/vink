@@ -84,7 +84,10 @@ Stummgeschaltetes zählt mit, meldet sich aber nicht.
 ```json
 {
   "jetzt": "2027-01-05T09:12:44.120Z",
-  "zahlen": { "alle": 2, "laut": 1, "kritisch": 0, "warnung": 1, "info": 0, "stumm": 1 },
+  "zahlen": {
+    "alle": 2, "laut": 1, "kritisch": 0, "warnung": 1, "info": 0, "stumm": 1,
+    "gilt": true, "stand_um": "2027-01-05T09:12:31.004Z"
+  },
   "alarme": [
     {
       "id": 412,
@@ -108,6 +111,10 @@ Stummgeschaltetes zählt mit, meldet sich aber nicht.
 `laut` ist, was nicht stummgeschaltet ist; `kritisch`, `warnung` und `info`
 teilen es auf. Hier steht alles, nicht nur, was mit diesem Schlüssel gemeldet
 wurde; das zeigt `von_dir`.
+
+`gilt` ist `false`, solange Vink nicht sicher weiß, was Alertmanager kennt: Er antwortet
+nicht oder ist eben erst gestartet. Eine `0` heißt dann nicht, dass alles ruhig ist.
+`stand_um` sagt, wann Vink es zuletzt sicher wusste, `null`: seit dem Start noch nie.
 
 - `?zustand=alle&tage=7` liefert auch Behobenes der letzten Tage (1 bis 365,
   höchstens 400 Einträge), neueste zuerst. Die Zahlen gelten trotzdem für jetzt.
@@ -146,9 +153,11 @@ verbunden, liegen die Stummschaltungen dort.
 gerade nichts feuert; das gilt für alle dieser Art. `minuten` 1 bis 43200.
 
 Läuft dieselbe Stummschaltung schon mindestens so lange, ändert sich nichts, und
-`bis` nennt ihr Ende. `409`: Der Alarm mit dieser `alarm_id` ist schon behoben. Bei
+`bis` nennt ihr Ende. `409`: Der Alarm mit dieser `alarm_id` ist schon behoben, oder
+Alertmanager kennt ihn nach einem Neustart noch nicht. Bei
 `503` hat Alertmanager nicht geantwortet, vielleicht hat es trotzdem geklappt: `GET`
-sagt, was gilt.
+sagt, was gilt. Noch einmal schicken geht. Kommt der erste Versuch doch noch an, ersetzt
+ihn der zweite.
 
 **`DELETE /api/v1/stumm/{id}`** hebt es auf → `{ "id": "7d0c…", "aufgehoben": true }`
 
@@ -180,7 +189,8 @@ Server-Sent Events, alle 25 Sekunden ein Kommentar `: herzschlag`.
 }
 ```
 
-`art` ist `alarm` oder `entwarnung`. Stummgeschaltetes kommt hier nicht vor.
+`art` ist `alarm` oder `entwarnung`. Stummgeschaltetes kommt hier nicht vor. War ein Alarm
+vorbei, bevor Vink ihn melden konnte, kommt trotzdem erst `alarm`, dann `entwarnung`.
 Nach dem Verbinden einmal alles laden: Verpasstes wird nicht nachgereicht.
 Wird der Schlüssel widerrufen, endet die Verbindung. Ebenso, wenn ein Programm
 sie offen hält, aber nicht liest: nach 100 Mitteilungen oder gut einer Minute.
@@ -276,11 +286,24 @@ Eigene Programme sind mit `PUT` besser bedient.
 
 Antwort `200`, sobald eingetragen und zugestellt ist. War gerade niemand zu
 erreichen, weder ein Gerät noch der [Ersatzweg](quellen.md#ersatzweg), kommt
-`503`, und Alertmanager versucht es von selbst noch einmal, genau wie bei `500`.
+`503`, und Alertmanager versucht es von selbst noch einmal, genau wie bei `500`. `500` heißt,
+dass sich etwas nicht eintragen ließ. Die übrigen Alarme stehen dann trotzdem da, und
+gemeldet sind alle; beim zweiten Versuch kommen sie nicht doppelt.
 Ist er nicht mit Vink verbunden, oder kommt der Alarm von Grafana, nimmt Vink
 ihn trotzdem an und stellt ihn selbst zu, sobald es wieder geht. `503` gibt es
 dann nur für eine Erinnerung an etwas, das schon gemeldet ist. Alle Versuche
 stehen in einer Zeile im Verlauf.
+
+Steht in einem Aufruf ein Alarm als vorbei, von dem noch niemand weiß, meldet Vink ihn erst
+als Alarm und dann als behoben.
+
+Kommt eine Entwarnung erst an, wenn derselbe Alarm schon wieder aktiv ist, beendet sie ihn
+nicht, und es geht auch keine Mitteilung hinaus. Dafür vergleicht Vink ihr `endsAt` mit dem
+Beginn. Schickt ein Absender kein `startsAt`, gilt als Beginn, wann Vink den Alarm zum
+ersten Mal sah. Dann sollte die Uhr des Absenders stimmen.
+
+`zugestellt` zählt die Geräte, die den Alarm in diesem Augenblick haben. Antwortet eines gerade
+nicht, wartet Vink nicht darauf, es bekommt ihn später. Im Verlauf zählt es dann mit.
 
 ```json
 { "zugestellt": 2, "ersatz": false, "still": false, "stumm": false, "alarme": 1 }

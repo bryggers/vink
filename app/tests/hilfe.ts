@@ -9,7 +9,7 @@ import { verbindungen_vergessen, type Dienst } from '#lib/server/verbindungen';
 export async function leeren() {
 	await db.execute(sql`
 		truncate table benutzer, benutzer_bild, sitzung, einladung, passwort_link, push_anmeldung, alarm, meldung,
-		stummschaltung, verbindung, verbund, api_schluessel, bereich, instanz restart identity cascade
+		stummschaltung, verbindung, verbund, api_schluessel, bereich, instanz, auftrag restart identity cascade
 	`);
 	verbindungen_vergessen();
 }

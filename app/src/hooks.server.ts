@@ -1,11 +1,13 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { json, redirect } from '@sveltejs/kit';
 import { dev } from '$app/env';
-import { gefragt_lesen, GEFRAGT_KOPF, STAND_KOPF, stand_schreiben, ZWEIFEL_KOPF } from '#lib/frische';
+import { AUFTRAG_KOPF, gefragt_lesen, GEFRAGT_KOPF, STAND_KOPF, stand_schreiben, ZWEIFEL_KOPF } from '#lib/frische';
+import { ist_uuid } from '#lib/uuid';
 import { SCHEIN_BENUTZER } from '$app/env/private';
 import { abgleich_wenn_faellig, alle_wenn_faellig } from '#lib/server/abgleich';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
 import { aus_kopfzeile, schluessel_aufloesen, type SchluesselBereich } from '#lib/server/api_schluessel';
+import { nur_einmal } from '#lib/server/auftraege';
 import { SITZUNGS_COOKIE, benutzer_nach_namen, benutzer_uebernehmen, sitzung_pruefen, sitzungs_cookie_setzen, sitzungs_hash } from '#lib/server/auth';
 import { db_schliessen } from '#lib/server/db';
 import { alle_stroeme_schliessen, stand } from '#lib/server/live';
@@ -27,7 +29,7 @@ export const init: ServerInit = () => {
 	// Offene Ereignisströme sofort schließen, sonst wartet der Server beim Beenden 30 s auf sie.
 	process.on('SIGTERM', alle_stroeme_schliessen);
 	process.on('SIGINT', alle_stroeme_schliessen);
-	// Die Datenbank zuletzt: Wer sie danach noch braucht, öffnete sie wieder, und der Prozess endete nie.
+	// Die Datenbank zuletzt: Wer sie danach noch braucht, bekommt einen Fehler.
 	process.on('sveltekit:shutdown', () => {
 		void stoppen().then(db_schliessen).catch((f) => console.error('Vink: Fehler beim Beenden:', f));
 	});
@@ -147,8 +149,12 @@ const einlassen: Handle = async ({ event, resolve }) => {
 		redirect(303, `/anmelden?weiter=${encodeURIComponent(pfad + event.url.search)}`);
 	}
 
-	return resolve(event, {
-		// Unter welcher Adresse Vink sich kennt; AdressHinweis.svelte vergleicht sie mit der im Browser.
-		transformPageChunk: ({ html }) => html.replace('%vink.adresse%', event.url.origin)
-	});
+	const weiter = async () =>
+		resolve(event, {
+			// Unter welcher Adresse Vink sich kennt; AdressHinweis.svelte vergleicht sie mit der im Browser.
+			transformPageChunk: ({ html }) => html.replace('%vink.adresse%', event.url.origin)
+		});
+	const auftrag = event.request.headers.get(AUFTRAG_KOPF) ?? '';
+	// Nur wer angemeldet ist: Fremde sollen hier nichts hinterlassen können.
+	return event.locals.benutzer && event.request.headers.has('x-sveltekit-action') && ist_uuid(auftrag) ? nur_einmal(auftrag, weiter) : weiter();
 };

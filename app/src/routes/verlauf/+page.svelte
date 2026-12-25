@@ -1,3 +1,9 @@
+<script lang="ts" module>
+	type Filter = 'critical' | 'warning' | 'info';
+	/** Wer einen Treffer öffnet und zurückkommt, soll die Suche so vorfinden, wie sie war. */
+	let vorige: { suche: string; filter: Filter | null; gezeigt: { zu: string; zahl: number } } | null = null;
+</script>
+
 <script lang="ts">
 	/**
 	 * Was war: die Alarme der letzten 30 Tage nach Tagen, oder – zweites
@@ -7,37 +13,54 @@
 	 * Oben ein Streifen mit den Alarmen je Tag und ein Suchfeld, das beide
 	 * Ansichten sofort filtert (Name, Text, Labels). Die Suche bleibt beim
 	 * Wechsel der Ansicht stehen.
+	 *
+	 * Die Liste kommt beim Rollen nach. Gesucht wird trotzdem in allen
+	 * 30 Tagen: Mit dem ersten Buchstaben kommt einmal der ganze Rest.
 	 */
+	import { untrack } from 'svelte';
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import { suchfeld } from '#lib/eingabe';
+	import { treffer_ansagen } from '#lib/gefunden.svelte';
 	import { SCHWERE, schwere as schwere_von } from '#lib/schwere';
 	import Seite from '#lib/components/Seite.svelte';
+	import Kurz from '#lib/components/Kurz.svelte';
 	import Leer from '#lib/components/Leer.svelte';
+	import ListenEnde from '#lib/components/ListenEnde.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
 	import { ueberschrift, zeile } from '#lib/alarm';
+	import { Nachschub, kommt_zurueck, type Nachkommend } from '#lib/nachschub.svelte';
 	import { fest } from '#lib/umbruch';
-	import { dauer, tag_name, tag_schluessel, uhrzeit } from '#lib/zeit';
+	import { EIN_SATZ } from '#lib/vorlesen';
+	import { nach_tagen } from '#lib/tage';
+	import { laufende_zeit } from '#lib/uhr.svelte';
+	import { dauer, uhrzeit } from '#lib/zeit';
 
 	let { data } = $props();
 
-	function nach_tagen<T>(liste: T[], zeit: (x: T) => string) {
-		const tage: { schluessel: string; name: string; eintraege: T[] }[] = [];
-		const jetzt = new Date(data.jetzt);
-		for (const x of liste) {
-			const k = tag_schluessel(zeit(x));
-			let t = tage.at(-1);
-			if (!t || t.schluessel !== k) {
-				t = { schluessel: k, name: tag_name(zeit(x), jetzt), eintraege: [] };
-				tage.push(t);
-			}
-			t.eintraege.push(x);
-		}
-		return tage;
-	}
+	// Die Uhr läuft weiter: Bleibt der Verlauf über Nacht offen, hieße am Morgen sonst noch „Heute“, was gestern war.
+	const uhr = laufende_zeit(() => data.jetzt);
+	const jetzt = $derived(new Date(uhr.ms));
 
-	let suche = $state('');
+	const nachschub = <Z extends { id: number; stelle: string }>(ansicht: string, erste: () => Z[]) =>
+		new Nachschub<Z>({
+			zu: () => ansicht,
+			erstes: () => ({ zeilen: erste(), weiter: ansicht === data.ansicht ? data.weiter : null }),
+			stelle: (z) => z.stelle,
+			schluessel: (z) => z.id,
+			async holen(vor, bis) {
+				const r = await fetch(`/verlauf/mehr?${new URLSearchParams({ ansicht, vor, ...(bis === undefined ? {} : { bis: bis ?? '' }) })}`);
+				if (!r.ok) throw new Error(String(r.status));
+				return r.json();
+			}
+		});
+	const alarm_liste = nachschub('alarme', () => data.alarme);
+	const mitteilung_liste = nachschub('mitteilungen', () => data.mitteilungen);
+	const liste = $derived(data.ansicht === 'alarme' ? alarm_liste : mitteilung_liste);
+
+	const war = kommt_zurueck() ? vorige : null;
+	let suche = $state(war?.suche ?? '');
 	const begriffe = $derived(
 		suche
 			.toLocaleLowerCase('de')
@@ -47,15 +70,21 @@
 	const passt = (heu: string) => begriffe.every((b) => heu.includes(b));
 
 	/* Filter nach Schwere: ein Tipp auf eine Kapsel, noch einer hebt ihn auf. */
-	type Filter = 'critical' | 'warning' | 'info';
-	let filter = $state<Filter | null>(null);
+	let filter = $state<Filter | null>(war?.filter ?? null);
 	const FILTER: Filter[] = ['critical', 'warning', 'info'];
 	const nach_schwere = (s: string) => filter === null || schwere_von(s) === filter;
 
+	const gesucht = $derived(begriffe.length > 0 || filter !== null);
+	$effect(() => {
+		// Nach jedem Versuch noch einmal, bis wirklich alles da ist.
+		void liste.runde;
+		if (gesucht && liste.mehr) void untrack(() => liste.nachladen(null));
+	});
+
 	const alarme = $derived(
 		begriffe.length === 0
-			? data.alarme.filter((a) => nach_schwere(a.schwere))
-			: data.alarme.filter((a) => nach_schwere(a.schwere)).filter((a) =>
+			? alarm_liste.zeilen.filter((a) => nach_schwere(a.schwere))
+			: alarm_liste.zeilen.filter((a) => nach_schwere(a.schwere)).filter((a) =>
 					passt(
 						[ueberschrift(a), zeile(a), a.name, ...Object.values(a.labels)].join(' ').toLocaleLowerCase('de')
 					)
@@ -63,12 +92,42 @@
 	);
 	const mitteilungen = $derived(
 		begriffe.length === 0
-			? data.mitteilungen.filter((m) => nach_schwere(m.schwere))
-			: data.mitteilungen.filter((m) => nach_schwere(m.schwere)).filter((m) => passt(`${m.titel} ${m.text}`.toLocaleLowerCase('de')))
+			? mitteilung_liste.zeilen.filter((m) => nach_schwere(m.schwere))
+			: mitteilung_liste.zeilen.filter((m) => nach_schwere(m.schwere)).filter((m) => passt(`${m.titel} ${m.text}`.toLocaleLowerCase('de')))
 	);
-	const alarm_tage = $derived(nach_tagen(alarme, (a) => a.beginn));
-	const mitteilung_tage = $derived(nach_tagen(mitteilungen, (m) => m.empfangenAm));
 	const treffer = $derived(data.ansicht === 'alarme' ? alarme.length : mitteilungen.length);
+	// „Nichts gefunden“ erst, wenn alles durchsucht ist.
+	const treffer_satz = $derived(treffer === 0 ? (liste.mehr ? '\u00a0' : 'Nichts gefunden') : treffer === 1 ? 'Ein Treffer' : `${treffer.toLocaleString('de-DE')} Treffer`);
+	const frage = $derived(`${begriffe.join(' ')}|${filter}|${data.ansicht}`);
+	treffer_ansagen(
+		() => (gesucht && !liste.mehr ? frage : ''),
+		() => `${treffer_satz}.`
+	);
+
+	/** So viele Zeilen stehen da, beim Rollen werden es mehr. Auch von tausend Treffern baut die Seite nur die ersten. */
+	const SCHRITT = 60;
+	let gezeigt = $state.raw(war?.gezeigt ?? { zu: '', zahl: SCHRITT });
+	const zahl = $derived(gezeigt.zu === frage ? gezeigt.zahl : SCHRITT);
+	const ende: Nachkommend = {
+		get mehr() {
+			return treffer > zahl || liste.mehr;
+		},
+		get laedt() {
+			return liste.laedt;
+		},
+		get runde() {
+			return liste.runde + zahl;
+		},
+		async nachladen() {
+			if (treffer <= zahl) await liste.nachladen();
+			if (treffer > zahl) gezeigt = { zu: frage, zahl: zahl + SCHRITT };
+		}
+	};
+	$effect(() => {
+		vorige = { suche, filter, gezeigt };
+	});
+	const alarm_tage = $derived(nach_tagen(alarme.slice(0, zahl), (a) => a.beginn, jetzt));
+	const mitteilung_tage = $derived(nach_tagen(mitteilungen.slice(0, zahl), (m) => m.empfangenAm, jetzt));
 </script>
 
 <svelte:head><title>Verlauf – Vink</title></svelte:head>
@@ -123,26 +182,24 @@
 		{/each}
 	</div>
 
-	{#if begriffe.length > 0 || filter}
-		<p class="treffer" role="status">
-			{treffer === 0 ? 'Nichts gefunden' : treffer === 1 ? 'Ein Treffer' : `${treffer} Treffer`}
-		</p>
+	{#if gesucht}
+		<p class="treffer">{treffer_satz}</p>
 	{/if}
 
 	{#if data.ansicht === 'alarme'}
-		{#if begriffe.length === 0 && !filter && data.alarme.length > 0}
+		{#if !gesucht && alarm_liste.zeilen.length > 0}
 			<section class="gruppe">
 				<div class="liste streifen-karte">
-					<TageStreifen je_tag={data.je_tag} jetzt={data.jetzt} tage={data.tage} beschriftung="Alarme je Tag" />
+					<TageStreifen je_tag={data.je_tag} jetzt={uhr.ms} tage={data.tage} beschriftung="Alarme" />
 				</div>
 			</section>
 		{/if}
-		{#if alarm_tage.length === 0 && begriffe.length === 0 && !filter}
+		{#if alarm_tage.length === 0 && !gesucht}
 			<Leer titel="Kein Alarm" text="In den letzten {data.tage}&nbsp;Tagen gab es keinen." />
 		{/if}
 		{#each alarm_tage as t (t.schluessel)}
 			<section class="gruppe">
-				<h2 class="kopf">{t.name}</h2>
+				<h2 class="kopf"><Kurz text={t.name} /></h2>
 				<ul class="liste" style:--trenner-links="52px">
 					{#each t.eintraege as a (a.id)}
 						{@const feuert = a.zustand === 'feuert'}
@@ -156,7 +213,7 @@
 								<div class="zeit">
 									<span>{uhrzeit(a.beginn)}</span>
 									<span class="dauer">
-										{#if feuert}aktiv{:else if a.ende}{dauer(new Date(a.ende).getTime() - new Date(a.beginn).getTime())}{/if}
+										{#if feuert}aktiv{:else if a.ende}<Kurz text={dauer(new Date(a.ende).getTime() - new Date(a.beginn).getTime())} />{/if}
 									</span>
 								</div>
 							</a>
@@ -166,17 +223,18 @@
 			</section>
 		{/each}
 	{:else}
-		{#if mitteilung_tage.length === 0 && begriffe.length === 0 && !filter}
+		{#if mitteilung_tage.length === 0 && !gesucht}
 			<Leer symbol="aktiv" titel="Keine Mitteilung" text="In den letzten {data.tage}&nbsp;Tagen gab es keine." />
 		{/if}
 		{#each mitteilung_tage as t (t.schluessel)}
 			<section class="gruppe">
-				<h2 class="kopf">{t.name}</h2>
+				<h2 class="kopf"><Kurz text={t.name} /></h2>
 				<ul class="liste" style:--trenner-links="52px">
 					{#each t.eintraege as m (m.id)}
 						<li>
-							<div class="zeile">
-								<SchwereSymbol schwere={m.schwere} groesse="1.4em" />
+							<div class="zeile" {...EIN_SATZ}>
+								<!-- „Behoben: …“ steht schon im Titel. -->
+								<SchwereSymbol schwere={m.schwere} groesse="1.4em" ohne_wort={m.titel.startsWith('Behoben: ')} />
 								<div class="inhalt">
 									<div class="haupt">{m.titel}</div>
 									<div class="neben mehrzeilig">{fest(m.text)}</div>
@@ -203,6 +261,7 @@
 		{/each}
 	{/if}
 
+	<ListenEnde liste={ende} />
 	<p class="fuss"><Symbol name="verlauf" groesse="1em" /> Die letzten {data.tage}&nbsp;Tage</p>
 </Seite>
 

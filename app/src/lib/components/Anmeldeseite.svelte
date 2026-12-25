@@ -103,7 +103,7 @@
 		color: var(--akzent);
 	}
 
-	.inhalt :global(:is(.haupt, .neben):disabled) {
+	.inhalt :global(:is(.haupt, .neben):is(:disabled, [aria-disabled='true'])) {
 		opacity: 0.5;
 		cursor: default;
 	}

@@ -2,6 +2,79 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.4.1 (2026-12-25)
+
+**Kein Alarm bleibt ungemeldet.** War einer vorbei, bevor ihn jemand erfahren konnte, etwa weil der Push-Dienst gerade nicht ging, fiel er bisher weg, auch ein kritischer. Jetzt geht er trotzdem noch als Alarm hinaus, sobald es wieder geht, und danach „Behoben“. Ausgenommen ist nur, was stumm war. Dasselbe gilt
+
+- für einen kurzen Alarm, den Alertmanager oder Grafana erst schickt, wenn er schon vorbei ist,
+- für einen, den Alertmanager nicht loswurde und deshalb nicht noch einmal schickt,
+- nach einem Neustart von Vink.
+
+War das Handy selbst länger als eine Stunde ohne Netz, verfiel ein kritischer Alarm unterwegs beim Push-Dienst. Jetzt hält er zwölf Stunden wie alles andere.
+
+**Ein Gerät, das hängt, hält die anderen nicht auf, und es verliert dabei nichts.** Bei zehn Alarmen auf einmal wartete das Handy daneben auf den letzten bis zu 24 Sekunden. Jetzt hat jedes Gerät seine eigene Schlange, Kritisches zuerst. Und hängt das einzige, sind alle zehn nach zehn Sekunden auf dem Ersatzweg statt nach 26. Was dem Gerät in der Zeit entgeht, kommt nach, sobald es wieder antwortet. Bisher war es dort verloren, wenn ein anderes es schon hatte.
+
+**Ein kaputter Datensatz hält auch niemanden mehr auf.** Ließ sich ein Alarm nicht eintragen oder nicht lesen, blieben die anderen daneben liegen. Jetzt gehen sie hinaus, und er nach Möglichkeit auch.
+
+**Mitteilungen kommen nicht mehr durcheinander.** Der Push-Dienst liefert nicht immer der Reihe nach, und manchmal hängt er:
+
+- Kam „Behoben“ vom vorigen Mal erst nach dem nächsten Alarm an, nahm es dessen Mitteilung weg und die Zahl am Symbol gleich mit. Jetzt bleibt stehen, was gilt.
+- Antwortete der Push-Dienst nicht, erfuhr Vink vom nächsten Alarm erst danach. Jetzt steht er sofort in der App. Auch wer etwas stummschaltet, wartet nicht mehr mit.
+- „Behoben“ geht nicht mehr hinaus, solange derselbe Alarm schon wieder aktiv ist. Und es verfällt nicht mehr nach zwölf Stunden: Sonst stünde auf dem Handy weiter, was längst vorbei ist.
+
+**Ein Tipp geschieht genau einmal:**
+
+- Wiederholte unterwegs ein Proxy eine Anfrage, war ein Alarm nach „Rückgängig“ wieder stumm und eine Wartung zweimal geplant. Jetzt erkennt Vink denselben Tipp einen Tag lang wieder und tut nichts mehr.
+- Antwortete Alertmanager nicht und speicherte die Stummschaltung erst Sekunden später, blieb der Alarm in Vink laut. Ein zweiter Versuch ergab zwei Schaltungen, und „Rückgängig“ ließ eine übrig. Jetzt sieht Vink in der nächsten halben Minute noch viermal nach, zeigt, was gilt, und behält nur die letzte.
+- Schickte ein Proxy eine eigene Fehlerseite, hieß es „Das ging nicht“, obwohl der Alarm stumm war. Jetzt steht da, dass es unklar ist.
+
+**Vink entwarnt noch etwas später, dafür sicher:**
+
+- Nach einem Neustart kennt Alertmanager seine Alarme erst nach und nach wieder. In den ersten zehn Minuten steht unter „Aktiv“ deshalb „Stand unbekannt“ statt „Alles ruhig“, und darüber, warum. Das gilt auch, wenn seine Uhr falsch geht.
+- Beim Öffnen nimmt Vink die Zahl am Symbol erst weg, wenn der Server bestätigt hat, dass nichts aktiv ist. Kommt eine Mitteilung an, während Vink offen ist, weiß es die Seite sofort, auch ohne Live-Verbindung.
+- Hielt ein Proxy die Live-Verbindung offen und schickte nichts, merkte die Seite nicht, dass sie nichts mehr erfuhr. Jetzt fragt sie selbst nach, bis Vink sich darüber meldet.
+- Kam eine Entwarnung ohne Beginn noch einmal an, nachdem derselbe Alarm neu angefangen hatte, galt auch der neue als behoben.
+- Unter „Regeln“ stand nach dem Aufwachen „Stand unbekannt“ und an den Bereichen darunter trotzdem „4 ruhig“. Regeln, die vmalert oder Prometheus nach dem Start noch nie ausgewertet hat, heißen jetzt „Noch nicht geprüft“.
+- Weiß Vink gerade nicht, was Alertmanager noch kennt, nennt eine Mitteilung keine Zahl. Programme sehen es an `gilt` und `stand_um` ([api.md](api.md)).
+
+**Stummschalten trifft, was gemeint war, und sagt, was danach gilt:**
+
+- Ein Tipp gilt genau dem Alarm, der dastand. Ist er in Alertmanager schon vorbei und fängt gerade neu an, geschieht nichts, und Vink sagt es.
+- Nennt eine Regel keine feste Schwere, traf „Regel stummschalten“ auch ihre kritische Stufe. Die bleibt jetzt laut, außer man wählt „Auch Kritisches stummschalten …“. Trifft es noch andere Regeln, steht das dabei.
+- „Außer Kritischem“ gilt für jede Schreibweise („CRITICAL“, „Page“ …), auch wenn sie in der Wartung zum ersten Mal vorkommt.
+- Kam eine Liste der Stummschaltungen erst nach dem Aufheben an, konnte sie den nächsten Alarm wieder stumm machen.
+- Nach dem Aufheben hieß es „meldet sich wieder“, auch wenn noch eine andere Stummschaltung galt.
+- Benennt jemand einen Bereich um, während „Wartung planen“ offen ist, plant Vink nicht mehr für den falschen, sondern sagt es.
+- Eine Wartung mit mehr als acht Bereichen ließ sich nicht ganz absagen, verlängern oder wiederherstellen. Der Rest blieb stumm.
+
+**Vink lässt sich mit VoiceOver flüssig bedienen.** Zu sehen ist kein Unterschied.
+
+- Ein neuer kritischer Alarm ist sofort zu hören, solange Vink offen ist, einmal und auf jeder Seite. Alles andere unterbricht niemanden.
+- „Alles ruhig“ sagt Vink nur an, wenn es in diesem Augenblick belegt ist. Zu hören ist auch, dass es gerade nichts weiß.
+- Wer einen Alarm stummschaltet, hört, was bis wann stumm ist, und steht danach auf dem nächsten. Bisher begann VoiceOver wieder oben auf der Seite.
+- Die Kurve ist ein Satz: „Seit 4 Stunden über der Schwelle von 85 %, zuletzt 91 %.“ Und „3 Tg. 4 Std.“ klingt nicht mehr wie „drei T G vier Stunden“.
+
+**Der Verlauf zeigt wirklich 30 Tage,** nicht nur die letzten 400 Alarme, und die Suche findet alles darin. Wer einen Treffer öffnet und zurückgeht, findet Suche und Filter wieder vor. Die Seite öffnet bei vielen Alarmen deutlich schneller.
+
+**Blätter und Seitenwechsel laufen ruhig.** Nachgesehen Bild für Bild in Safaris Motor.
+
+- Ein Blatt kam manchmal leer herein und füllte sich erst, als es stand. Und es sprang los, statt anzulaufen.
+- Bei jedem Seitenwechsel wurde der Text dicht über der Leiste kurz scharf und dann wieder weich.
+- Wer aus den Einstellungen auf eine Seite ging und zurück, sah zwei Bewegungen übereinander.
+- War das Netz nur eine Sekunde weg, blieb in Chrome und auf Android ein Tipp manchmal bis zu zwanzig Sekunden ohne Wirkung. Safari und das iPhone waren nicht betroffen.
+
+Dazu:
+
+- Meldet sich eine Gruppe aus vielen Alarmen, steht das Schlimmste zuerst in der Mitteilung. Bisher standen dort die ersten drei, und ein kritischer konnte in „und 198 weitere“ verschwinden.
+- Schaltet eine Wartung auch Kritisches stumm, behaupten „Aktiv“ und „Stumm“ nicht mehr, dass sich nur Kritisches meldet.
+- Bleibt der „Verlauf“ über Mitternacht offen, wird aus „Heute“ „Gestern“, und die Säulen rücken weiter. Endet eine Stummschaltung, während „Stumm“ offen ist, verschwindet sie dort von selbst.
+- Der Hinweis nach dem Stummschalten nennt den Alarm, den man gemeint hat, auch wenn eine Regel mehrere mit verschiedenen Namen hat.
+- Wer doppelt tippt, löscht nichts mehr, bevor die Frage zu lesen war. Und ein zweiter Tipp auf „Rückgängig“ öffnet nicht mehr den Alarm darunter.
+- Am iPad ist die Zahl am ausgewählten Bereich wieder zu lesen, sie stand grau auf der Farbe. Unter kleinen Blättern ist kein leerer Streifen mehr, und in der schmalen Leiste steht der Vorname statt eines abgeschnittenen Namens.
+- Unter „Aktiv“ war die Lücke vor dem „·“ doppelt so breit, sobald dort noch ein Zusatz stand.
+
+**Beim Update:** Die Datenbank bekommt zwei Migrationen (`0008`, `0009`): zwei Spalten, eine Sequenz und eine Tabelle. Das geschieht beim Start von selbst, und eine ältere Fassung läuft damit weiter. Wartungen, die schon laufen, behalten ihre bisherigen Abgleicher.
+
 ## 0.4.0 (2026-12-25)
 
 **Vink sieht aus und bewegt sich wie eine App von iOS 27.**

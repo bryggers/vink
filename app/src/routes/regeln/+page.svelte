@@ -19,18 +19,29 @@
 	import RegelZeile from '#lib/components/RegelZeile.svelte';
 	import Ungewiss from '#lib/components/Ungewiss.svelte';
 	import { suchfeld } from '#lib/eingabe';
+	import { treffer_ansagen } from '#lib/gefunden.svelte';
+	import { zweifel_ansagen } from '#lib/lage_ansage.svelte';
 	import { gewissheit } from '#lib/live.svelte';
 	import { nachsehen } from '#lib/nachladen';
+	import { neues_ansagen } from '#lib/neues.svelte';
 	import { alle } from '#lib/uhr.svelte';
 	import { bereich_pfad, regel_pfad, regel_schluessel, suchen, zusammenfassung } from '#lib/regeln';
+	import { EIN_SATZ } from '#lib/vorlesen';
 
 	let { data } = $props();
 	let suche = $state('');
 
 	alle(30_000, nachsehen);
 	const gewiss = $derived(gewissheit(data.frische));
+	const da = $derived(data.stand === 'da');
+	neues_ansagen(() => data.stand === 'stumm' && 'Die Quelle der Regeln antwortet nicht.');
+	zweifel_ansagen({ gewiss: () => (da ? gewiss : 'sicher'), frische: () => data.frische, was: 'Regeln', satz: () => (da ? zusammenfassung(data.regeln) : '') });
 
 	const treffer = $derived(suchen(data.regeln, suche));
+	treffer_ansagen(
+		() => suche.trim(),
+		() => (treffer.length === 0 ? 'Keine Treffer.' : treffer.length === 1 ? 'Eine Regel.' : `${treffer.length} Regeln.`)
+	);
 	const auffaellig = $derived(data.regeln.filter((r) => r.zustand === 'bahnt' || r.fehler));
 </script>
 
@@ -44,8 +55,8 @@
 			<a class="knopf-voll" href="/einstellungen/quellen">Quelle verbinden</a>
 		</Leer>
 	{:else if data.stand === 'stumm'}
-		<div class="band warnung" role="status">
-			<SchwereSymbol schwere="warning" groesse="1.3em" />
+		<div class="band warnung">
+			<SchwereSymbol schwere="warning" groesse="1.3em" ohne_wort />
 			<p>
 				Die Quelle der Regeln antwortet nicht. Ansehen geht gerade nicht, Alarme kommen trotzdem an.
 				<a href="/einstellungen/quellen">Verbindung prüfen</a>
@@ -53,7 +64,7 @@
 		</div>
 	{:else}
 		{#if gewiss === 'sicher'}
-			<p class="zusammenfassung" role="status">{zusammenfassung(data.regeln)}</p>
+			<p class="zusammenfassung">{zusammenfassung(data.regeln)}</p>
 		{:else}
 			<!-- „Alle 82 Regeln ruhig“ gilt nicht mehr, wenn niemand nachgefragt hat. -->
 			<div class="zusammenfassung"><Ungewiss {gewiss} was="Regeln" /></div>
@@ -86,7 +97,7 @@
 					<h2>{treffer.length === 1 ? '1 Regel' : `${treffer.length}\u00a0Regeln`}</h2>
 					<ul class="liste" style:--trenner-links="52px">
 						{#each treffer as r (regel_schluessel(r))}
-							<li><RegelZeile regel={r} jetzt={data.jetzt} mit_gruppe /></li>
+							<li><RegelZeile regel={r} jetzt={data.jetzt} {gewiss} mit_gruppe /></li>
 						{/each}
 					</ul>
 				</section>
@@ -99,7 +110,7 @@
 					<h2>{auffaellig.some((r) => r.fehler) ? 'Auffällig' : 'Bahnt sich an'}</h2>
 					<ul class="liste" style:--trenner-links="52px">
 						{#each auffaellig as r (regel_schluessel(r))}
-							<li><RegelZeile regel={r} jetzt={data.jetzt} mit_gruppe /></li>
+							<li><RegelZeile regel={r} jetzt={data.jetzt} {gewiss} mit_gruppe /></li>
 						{/each}
 					</ul>
 					<p class="fuss">
@@ -123,8 +134,10 @@
 									<span class="marke bahnt">{b.anstehend} bahnt sich an</span>
 								{:else if b.gestoert}
 									<span class="marke">{b.gestoert} gestört</span>
+								{:else if b.ungeprueft}
+									<span class="wert">{b.ungeprueft}&nbsp;noch nicht geprüft</span>
 								{:else}
-									<span class="wert">{b.regeln} ruhig</span>
+									<span class="wert">{b.regeln}&nbsp;{gewiss === 'sicher' ? 'ruhig' : b.regeln === 1 ? 'Regel' : 'Regeln'}</span>
 								{/if}
 								<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
 							</a>
@@ -151,7 +164,7 @@
 										<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
 									</a>
 								{:else}
-									<div class="zeile">
+									<div class="zeile" {...EIN_SATZ}>
 										<div class="inhalt">
 											<div class="haupt">{l.titel}</div>
 											<div class="neben">Regel gibt es nicht mehr</div>

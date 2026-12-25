@@ -35,12 +35,10 @@ export function schwere(s: string | null | undefined): Schwere {
 }
 
 /**
- * Die Schreibweisen von „kritisch“, die hier wirklich vorkommen, für den
- * Abgleicher „außer Kritischem“ einer Stummschaltung. `critical` ist immer
- * dabei; so bleibt es im Normalfall bei `severity!="critical"`.
+ * Alles, was `normale_schwere()` kritisch nennt, als regulärer Ausdruck, für den
+ * Abgleicher „außer Kritischem“ einer Stummschaltung. Jede Schreibweise steht
+ * darin, nicht nur die von heute: Meldet sich in einer Wartung zum ersten Mal ein
+ * „CRITICAL“, soll es laut sein. Ohne `(?i)`: Das kennt Alertmanager (RE2), aber
+ * nicht jeder Browser, und Vink prüft damit auch selbst.
  */
-export function kritische_werte(vorkommend: (string | null | undefined)[]): string[] {
-	const aus = new Set(['critical']);
-	for (const s of vorkommend) if (s && normale_schwere(s) === 'critical') aus.add(s);
-	return [...aus].sort();
-}
+export const KRITISCH_REGEX = `\\s*(${[...KRITISCH].map((w) => w.replace(/[a-z]/g, (b) => `[${b.toUpperCase()}${b}]`)).join('|')})\\s*`;

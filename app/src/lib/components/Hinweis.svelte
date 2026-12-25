@@ -1,19 +1,31 @@
 <script lang="ts">
 	/** Der Hinweis aus lib/hinweis.svelte.ts, am iPhone über der Tab-Kapsel. */
 	import { fly } from 'svelte/transition';
+	import { ansagen } from '#lib/ansage';
+	import { fokus_zurueck } from '#lib/fokus';
 	import { hinweis, hinweis_weg, type Hinweis } from '#lib/hinweis.svelte';
+	import { stelle_halten } from '#lib/stelle';
+	import { ausgeschrieben } from '#lib/zeit';
 
 	const ruhig =
 		typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 	const tun = $derived(hinweis.aktuell?.rueckgaengig ?? hinweis.aktuell?.ansehen);
+	const knopf = $derived(hinweis.aktuell?.rueckgaengig ? 'Rückgängig' : 'Ansehen');
 	/** Der Hinweis, auf den der Finger kam. Löst ihn bis zum Loslassen ein neuer ab, gilt der Tipp trotzdem ihm: Sonst nähme er etwas anderes zurück. */
 	let gemeint: Hinweis | null = null;
 	async function druecken(e: MouseEvent) {
-		// Tastatur und VoiceOver drücken ohne Finger (`detail` 0).
+		// Tastatur und VoiceOver drücken ohne Finger. Am Mac sieht das aus wie ein Klick, deshalb gilt ein Finger nur einmal.
 		const h = (e.detail && gemeint) || hinweis.aktuell;
+		gemeint = null;
+		// Mit VoiceOver liegt der Fokus auf dem Knopf hier. Kommt die Zeile zurück, soll sie ihn wieder haben.
+		const mit_fokus = platz?.contains(document.activeElement);
 		if (h === hinweis.aktuell) hinweis_weg();
 		await (h?.rueckgaengig ?? h?.ansehen)?.();
+		if (!h?.rueckgaengig) return;
+		// Ging es nicht, steht schon ein anderer Hinweis da und sagt, warum.
+		if (!hinweis.aktuell) ansagen('Rückgängig gemacht.');
+		if (mit_fokus) fokus_zurueck();
 	}
 
 	/*
@@ -26,18 +38,31 @@
 		if (platz.matches(':popover-open')) platz.hidePopover();
 		platz.showPopover();
 	});
+
+	/* Geht der Knopf oder kommt der eines anderen Hinweises, gilt dort einen Augenblick lang kein Tipp. Noch vor der Änderung, danach steht er nicht mehr da. */
+	let knopf_hier: HTMLButtonElement | undefined = $state();
+	$effect.pre(() => {
+		if (!hinweis.aktuell) return;
+		return () => stelle_halten(knopf_hier, platz);
+	});
+
+	/* Nicht über `aria-live`: Da bliebe derselbe Hinweis beim zweiten Mal stumm, etwa „Keine Verbindung“. */
+	$effect(() => {
+		const h = hinweis.aktuell;
+		// „… stumm bis 15:32“ hat keinen Punkt, und ohne ihn läse sich „Rückgängig“ in einem Zug mit.
+		if (h) ansagen(ausgeschrieben(tun ? `${h.text.replace(/[^.!?…]$/, '$&.')} ${knopf}` : h.text));
+	});
 </script>
 
-<div class="platz" aria-live="polite" popover="manual" bind:this={platz}>
+<div class="platz" popover="manual" bind:this={platz}>
 	{#if hinweis.aktuell}
 		<div
 			class="hinweis"
-			role="status"
 			transition:fly={{ y: ruhig ? 0 : 24, duration: ruhig ? 0 : 200 }}
 		>
 			<span>{hinweis.aktuell.text}</span>
 			{#if tun}
-				<button type="button" onpointerdown={() => (gemeint = hinweis.aktuell)} onclick={druecken}>{hinweis.aktuell.rueckgaengig ? 'Rückgängig' : 'Ansehen'}</button>
+				<button type="button" bind:this={knopf_hier} onpointerdown={() => (gemeint = hinweis.aktuell)} onclick={druecken}>{knopf}</button>
 			{/if}
 		</div>
 	{/if}

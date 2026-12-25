@@ -10,7 +10,7 @@ import { ist_uuid } from '#lib/uuid';
 import { AbrufFehler, NichtErreicht } from './abruf';
 import { am_ablage, am_verbunden, type Stummschaltung } from './alertmanager';
 import { db } from './db';
-import { alarm, stummschaltung } from './db/schema';
+import { stummschaltung } from './db/schema';
 import { EingabeFehler } from './fehler';
 import { bei_wechsel } from './verbindungen';
 
@@ -83,19 +83,36 @@ const pruefen = (id: string) => {
 	return id;
 };
 
-/** Was Vink zuletzt gelesen hat, und wann das noch stimmte. */
-let gemerkt: { am: number; liste: Stummschaltung[] } | null = null;
+/** Was Vink zuletzt gelesen hat, mit welchem Abruf, und wann das noch stimmte. */
+let gemerkt: { nr: number; am: number; liste: Stummschaltung[] } | null = null;
+/** Zählt Abrufe und Änderungen. Wonach jemand vor `gilt` fragte, das ist überholt: Seitdem hat jemand etwas geändert oder später gefragt. */
+let begonnen = 0;
+let gilt = 0;
+const geaendert = () => void (gilt = ++begonnen);
 /** Seit wann Vink nichts über die Schaltungen weiß, etwa nach einem Neustart ohne Alertmanager. */
 let ratlos_seit: number | null = null;
-bei_wechsel(() => (gemerkt = ratlos_seit = null));
+bei_wechsel(() => {
+	gemerkt = ratlos_seit = null;
+	offen.clear();
+	geaendert();
+});
 /** Älteres taugt nicht als Ersatz: Seitdem kann jemand etwas aufgehoben haben. */
 const FRISCH_MS = 5 * 60_000;
 
+/** Alle, die es gibt. Nie eine Liste von vor der letzten Änderung: Was jemand eben aufhob, wäre darin noch stumm. */
 export async function stummschaltungen(): Promise<Stummschaltung[]> {
-	const liste = await (await ablage()).liste();
-	gemerkt = { am: Date.now(), liste };
-	ratlos_seit = null;
-	return liste;
+	for (let versuch = 0; versuch < 5; versuch++) {
+		const nr = ++begonnen;
+		const liste = await (await ablage()).liste();
+		if (nr >= gilt) {
+			gilt = nr;
+			gemerkt = { nr, am: Date.now(), liste };
+			ratlos_seit = null;
+			return liste;
+		}
+		if (gemerkt && gemerkt.nr >= gilt) return gemerkt.liste;
+	}
+	throw new Error('Die Stummschaltungen ändern sich gerade.');
 }
 
 /** Nur die gerade laufenden. */
@@ -127,44 +144,98 @@ export async function laufende_oder_gemerkte(): Promise<Stummschaltung[] | null>
 	}
 }
 
+/** Etwas, von dem niemand weiß, ob es geschehen ist. */
+type Offen = {
+	/** Ist es eine neue Schaltung: woran man sie erkennt, wenn sie doch noch auftaucht. */
+	was: string;
+	bis: number;
+	/** Inzwischen will sie niemand mehr. */
+	hinfaellig: boolean;
+	/** Wann Vink noch nachsieht. */
+	termine: number[];
+};
+const offen = new Set<Offen>();
+/** Gerechnet ab „unklar“. Taucht es noch später auf, zeigt es der Abgleich jede Minute. */
+const NACHSEHEN_MS = [1000, 3000, 10_000, 30_000];
+
 /** Ob es geschehen ist, weiß niemand. */
 export class Unklar extends EingabeFehler {
-	constructor() {
+	constructor(private readonly offene: Offen) {
 		super('Alertmanager antwortet nicht. Ob es geklappt hat, ist unklar.', 503);
+	}
+	/** Taucht sie noch auf, hebt Vink sie wieder auf. */
+	verwerfen() {
+		this.offene.hinfaellig = true;
 	}
 }
 
 /**
  * Ändert etwas in der Ablage. Kommt keine Antwort, sieht es einen Moment später
  * in der Liste nach, denn Alertmanager speichert, bevor er antwortet. Steht es
- * auch dort nicht, beweist das nichts: Vielleicht ist er noch dabei.
+ * auch dort nicht, beweist das nichts: Vielleicht ist er noch dabei. Dann sagt es
+ * „unklar“, und Vink sieht noch ein paar Mal nach (`nachsehen`).
  */
-async function sicher_aendern<T>(tun: () => Promise<T>, da: (liste: Stummschaltung[]) => T | undefined): Promise<T> {
+async function sicher_aendern<T>(tun: () => Promise<T>, da: (liste: Stummschaltung[]) => T | undefined, neue?: Pick<Offen, 'was' | 'bis'>): Promise<T> {
 	try {
 		return await tun();
 	} catch (f) {
-		// Ein klares Nein ist eins, und wo keiner abnahm, kam auch nichts an.
-		if (!(f instanceof AbrufFehler) || f instanceof NichtErreicht || (f.status >= 300 && f.status < 500)) throw f;
+		// Ein klares Nein ist eins, und wo keiner abnahm, kam auch nichts an. 408 sagt ein Proxy davor, dem es zu lange dauerte.
+		if (!(f instanceof AbrufFehler) || f instanceof NichtErreicht || (f.status >= 300 && f.status < 500 && f.status !== 408)) throw f;
 		await new Promise((weiter) => setTimeout(weiter, 700));
 		const doch = da(await (await ablage()).liste(2000).catch(() => []));
-		if (doch === undefined) throw new Unklar();
-		return doch;
+		if (doch !== undefined) return doch;
+		const o: Offen = { was: '', bis: 0, ...neue, hinfaellig: false, termine: NACHSEHEN_MS.map((ms) => Date.now() + ms) };
+		offen.add(o);
+		throw new Unklar(o);
+	} finally {
+		geaendert();
 	}
+}
+
+/**
+ * Jede Sekunde (takt.ts). `true`: Es blieb etwas unklar, und es ist Zeit, noch
+ * einmal abzugleichen.
+ */
+export async function nachsehen(): Promise<boolean> {
+	const faellig = [...offen].filter((o) => o.termine[0] <= Date.now());
+	for (const o of faellig) {
+		o.termine.shift();
+		if (o.termine.length === 0) offen.delete(o);
+	}
+	const hinfaellig = faellig.filter((o) => o.hinfaellig);
+	const da = hinfaellig.length ? await stummschaltungen().catch(() => []) : [];
+	for (const s of da.filter((x) => hinfaellig.some((o) => ist_die(o, x)))) await aufheben(s.id).catch(() => undefined);
+	return faellig.length > 0;
 }
 
 const ausser_schwere = (m: Abgleicher) => m.name === 'severity' && m.isEqual === false;
 
 /**
- * Trifft eine laufende Schaltung diese Labels? „Außer Kritischem“ nennt nur die
- * Schreibweisen, die es beim Anlegen gab. Kommt währenddessen eine neue dazu
- * („CRITICAL“), bleibt der Alarm trotzdem laut.
+ * Trifft eine laufende Schaltung diese Labels? Heißt es darin „außer Kritischem“,
+ * gilt das für jede Schreibweise, auch wenn jemand sie von Hand in Alertmanager
+ * angelegt hat.
  */
 export const stumm_durch = (labels: Record<string, string>, laufend: Stummschaltung[]) =>
 	laufend.some((s) => passt(s.matchers, labels) && passt(s.matchers.filter(ausser_schwere), { severity: normale_schwere(labels.severity) }));
 
+/**
+ * Bleibt davon etwas stumm, auch wenn diese Schaltungen weg sind? Das zeigt sich
+ * an dem, was gerade feuert, und an dem, was sie beim Namen nennen.
+ */
+export function bleibt_stumm(weg: Stummschaltung[], alle: Stummschaltung[], feuernd: { labels: Record<string, string> }[]): boolean {
+	const uebrig = alle.filter((s) => s.status.state === 'active' && !weg.some((w) => w.id === s.id));
+	const getroffen = feuernd.filter((a) => weg.some((s) => passt(s.matchers, a.labels))).map((a) => a.labels);
+	const genannt = weg.map((s) => Object.fromEntries(s.matchers.filter((m) => !m.isRegex && m.isEqual !== false).map((m) => [m.name, m.value])));
+	return [...getroffen, ...genannt].some((l) => stumm_durch(l, uebrig));
+}
+
 const abgleicher_text = (m: Abgleicher[]) => JSON.stringify(m.map((a) => [a.name, a.value, a.isRegex, a.isEqual ?? true].join('\n')).sort());
 /** Uhren und Wege: So genau trifft niemand denselben Moment. */
 const ETWA_MS = 10_000;
+
+/** Daran erkennt man dieselbe Schaltung wieder: was sie trifft und wie sie heißt. */
+const was_von = (kommentar: string, abgleicher: Abgleicher[]) => `${kommentar}\n${abgleicher_text(abgleicher)}`;
+const ist_die = (o: Pick<Offen, 'was' | 'bis'>, x: Stummschaltung) => x.status.state !== 'expired' && was_von(x.comment, x.matchers) === o.was && Date.parse(x.endsAt) === o.bis;
 
 type NeueSchaltung = {
 	abgleicher: Abgleicher[];
@@ -183,16 +254,20 @@ export type Geschaltet = { id: string; bis: Date; neu: boolean };
  * Schaltet stumm. Läuft genau diese Schaltung schon mindestens so lange, etwa
  * weil zwei zugleich tippen, ändert sich nichts. `noch` prüft unmittelbar davor,
  * ob der Auftrag noch gilt, und wirft sonst.
+ *
+ * Blieb der vorige Auftrag für dasselbe unklar, tritt dieser an seine Stelle, auch
+ * wenn der andere erst danach auftaucht. Sonst wären es am Ende zwei, und
+ * „Rückgängig“ nähme nur einen zurück.
  */
 export function stummschalten(s: NeueSchaltung, noch?: () => Promise<void>): Promise<Geschaltet> {
 	return der_reihe_nach(async () => {
 		const ab = s.ab ?? new Date();
+		const neue = { was: was_von(s.kommentar, s.abgleicher), bis: s.bis.getTime() };
 		const genuegt = (x: Stummschaltung) => {
-			const laenger = Date.parse(x.endsAt) - s.bis.getTime();
+			const laenger = Date.parse(x.endsAt) - neue.bis;
 			return (
 				x.status.state !== 'expired' &&
-				x.comment === s.kommentar &&
-				abgleicher_text(x.matchers) === abgleicher_text(s.abgleicher) &&
+				was_von(x.comment, x.matchers) === neue.was &&
 				Date.parse(x.startsAt) < ab.getTime() + ETWA_MS &&
 				laenger > -ETWA_MS &&
 				(!s.genau || laenger < ETWA_MS)
@@ -200,18 +275,23 @@ export function stummschalten(s: NeueSchaltung, noch?: () => Promise<void>): Pro
 		};
 		const liste = await stummschaltungen();
 		await noch?.();
-		const da = liste.find(genuegt);
+		const vorige = [...offen].filter((o) => o.was === neue.was && o.bis !== neue.bis);
+		for (const o of vorige) o.hinfaellig = true;
+		const davor = liste.find((x) => vorige.some((o) => ist_die(o, x)));
+		const da = liste.find((x) => x !== davor && genuegt(x));
 		if (da) return { id: da.id, bis: new Date(da.endsAt), neu: false };
 		const id = await sicher_aendern(
 			async () =>
 				(await ablage()).sichern({
+					id: davor?.id,
 					matchers: s.abgleicher.map((a) => ({ ...a, isEqual: a.isEqual ?? true })),
 					startsAt: ab.toISOString(),
 					endsAt: s.bis.toISOString(),
 					createdBy: s.von,
 					comment: s.kommentar
 				}),
-			(l) => l.find(genuegt)?.id
+			(l) => l.find((x) => ist_die(neue, x))?.id,
+			neue
 		);
 		return { id, bis: s.bis, neu: true };
 	});
@@ -286,21 +366,4 @@ export async function wiederherstellen(id: string, bis: Date, ab?: Date): Promis
 	// Eine geplante Wartung, die noch nicht begonnen hat, beginnt wieder zur alten Zeit.
 	const beginn = ab && ab.getTime() > Date.now() ? ab : undefined;
 	return stummschalten({ abgleicher: s.matchers, ab: beginn, bis, von: s.createdBy, kommentar: s.comment });
-}
-
-/**
- * Für `noch`: Genau dieser Alarm feuert. War der Auftrag lange unterwegs,
- * brennt es vielleicht schon ein neues Mal, und davon weiß der, der getippt
- * hat, noch nichts.
- */
-export const feuert_noch = (id: number) => async () => {
-	const [heute] = await db.select({ zustand: alarm.zustand }).from(alarm).where(eq(alarm.id, id));
-	if (heute?.zustand !== 'feuert') throw new EingabeFehler('Dieser Alarm ist schon behoben.', 409);
-};
-
-/** Einen Alarm stummschalten, nur diesen oder alle seiner Art. Mit `id` nur, solange er feuert. */
-export function alarm_stummschalten(a: { id?: number; name: string; labels: Record<string, string> }, umfang: 'dieser' | 'alle', bis: Date, von: string): Promise<Geschaltet> {
-	const abgleicher: Abgleicher[] =
-		umfang === 'alle' ? [{ name: 'alertname', value: a.name, isRegex: false }] : Object.entries(a.labels).map(([name, value]) => ({ name, value, isRegex: false }));
-	return stummschalten({ abgleicher, bis, von, kommentar: umfang === 'alle' ? `Vink: alle ${a.name}` : `Vink: ${a.name}` }, a.id === undefined ? undefined : feuert_noch(a.id));
 }

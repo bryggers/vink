@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { melden } from '#lib/server/live';
 import { regelwerk, regelwerk_wenn_da } from '#lib/server/regeln';
-import { stummschaltungen } from '#lib/server/stummschaltungen';
+import { passt, stummschaltungen } from '#lib/server/stummschaltungen';
 import { load } from '../src/routes/regeln/+page.server';
-import { actions } from '../src/routes/regeln/regel/[gruppe]/[name]/+page.server';
+import { load as bereich_laden } from '../src/routes/regeln/bereich/[schluessel]/+page.server';
+import { actions, load as regel_laden } from '../src/routes/regeln/regel/[gruppe]/[name]/+page.server';
 import { rules_antwort } from '../werkzeuge/probewelt/regeln.mjs';
 import { gegenstelle, leeren, verbinden } from './hilfe';
 
@@ -16,13 +17,24 @@ let waehrenddessen: (() => void) | undefined;
 let halten: Promise<void> | null;
 /** Jemand hat in der Quelle die Zeilen verschoben. */
 let umgestellt: boolean;
+/** Und so heißen dort die Schweren von PlatteFastVoll, je Stufe. `null`: kein Label. */
+let schweren: (string | null)[] | null;
+let art: 'vmalert' | 'prometheus';
+let nie_ausgewertet: boolean;
 beforeEach(async () => {
 	await leeren();
-	[lage, waehrenddessen, halten, umgestellt] = [{}, undefined, null, false];
+	[lage, waehrenddessen, halten, umgestellt, schweren, art, nie_ausgewertet] = [{}, undefined, null, false, null, 'vmalert', false];
 	g = await gegenstelle(async (a) => {
 		waehrenddessen?.();
-		const json = rules_antwort('vmalert', lage) as { data: { groups: { name: string; rules: unknown[] }[] } };
+		const json = structuredClone(rules_antwort(art, lage)) as { data: { groups: { name: string; rules: { name: string; labels: Record<string, string> }[] }[] } };
+		if (schweren) {
+			for (const [i, r] of json.data.groups.flatMap((x) => x.rules).filter((x) => x.name === 'PlatteFastVoll').entries()) {
+				if (schweren[i] === null) delete r.labels.severity;
+				else r.labels.severity = schweren[i]!;
+			}
+		}
 		if (umgestellt) json.data.groups.forEach((x) => x.rules.reverse());
+		if (nie_ausgewertet) for (const r of json.data.groups.flatMap((x) => x.rules)) Object.assign(r, { lastEvaluation: '0001-01-01T00:00:00Z' });
 		await halten;
 		return a.pfad.startsWith('/api/v1/rules') ? { json } : undefined;
 	});
@@ -95,11 +107,36 @@ describe('Der Zustand der Regeln', () => {
 	});
 });
 
+describe('Frisch gestartet hat die Quelle noch keine Regel ausgewertet', () => {
+	type Zeile = { zustand: string; ungeprueft: boolean };
+	const seiten = async () => {
+		const o = { depends: () => {}, locals: { frische: { lauf: 'a', nummer: 1, gefragt: 1 } } };
+		const alle = (await load(o as never)) as { regeln: Zeile[]; bereiche: { regeln: number; ungeprueft: number }[] };
+		const b = (await bereich_laden({ ...o, params: { schluessel: 'gruppe-speicher' } } as never)) as { gruppen: { regeln: Zeile[] }[] };
+		const eine = (await regel_laden({ ...o, params: { gruppe: 'speicher', name: 'PlatteFastVoll' } } as never)) as { regel: Zeile };
+		return { alle, zeilen: [...alle.regeln, ...b.gruppen.flatMap((x) => x.regeln), eine.regel] };
+	};
+
+	it('steht auf keiner Seite „ruhig“', async () => {
+		nie_ausgewertet = true;
+		const { alle, zeilen } = await seiten();
+		expect(zeilen.every((r) => r.zustand === 'ruhig' && r.ungeprueft)).toBe(true);
+		expect(alle.bereiche.every((b) => b.ungeprueft === b.regeln)).toBe(true);
+	});
+
+	it('nach der ersten Auswertung schon', async () => {
+		const { alle, zeilen } = await seiten();
+		expect(zeilen.some((r) => r.ungeprueft)).toBe(false);
+		expect(alle.bereiche.every((b) => b.ungeprueft === 0)).toBe(true);
+	});
+});
+
 describe('„Regel stummschalten“', () => {
 	/** Wie die Seite: Die Adresse nennt die Stelle in der Quelle, das Formular die Schwere. */
-	async function schalten(name: string, schwere?: string) {
+	async function schalten(name: string, schwere?: string, mehr: Record<string, string> = {}) {
 		const body = new FormData();
 		body.set('dauer', '1h');
+		for (const [k, v] of Object.entries(mehr)) body.set(k, v);
 		if (schwere) body.set('schwere', schwere);
 		const request = new Request('https://vink.test/', { method: 'POST', body });
 		return (await actions.stummschalten({ params: { gruppe: 'speicher', name }, request, locals: {} } as never)) as { id?: string | null; status?: number; data?: { fehler: string } };
@@ -114,6 +151,45 @@ describe('„Regel stummschalten“', () => {
 		expect(await trifft()).toEqual(['warning']);
 		await schalten('PlatteFastVoll', 'critical');
 		expect((await trifft()).sort()).toEqual(['critical', 'warning']);
+	});
+
+	const ansehen = async (name: string) =>
+		(await regel_laden({ params: { gruppe: 'speicher', name }, depends: () => {}, locals: { frische: { lauf: 'a', nummer: 1, gefragt: 1 }, zweifel: true } } as never)) as { trifft_auch: { titel: string; schwere: string; gruppe: string }[]; kritisch_moeglich: boolean };
+	/** Welche Alarme dieser Regel danach stumm wären, je Label `severity`. */
+	const stumm = async () => {
+		const alle = await stummschaltungen();
+		return ['', 'warning', 'critical', 'CRITICAL'].filter((severity) => alle.some((s) => passt(s.matchers, { alertname: 'PlatteFastVoll', alertgroup: 'speicher', ...(severity ? { severity } : {}) })));
+	};
+
+	it.each([['gar keine', null], ['nur eine Vorlage', '{{ $labels.stufe }}']])('nennt eine Stufe %s als Schwere, bleibt Kritisches laut, und das steht vorher da', async (_, erste) => {
+		schweren = [erste, 'critical'];
+		expect(await ansehen('PlatteFastVoll')).toMatchObject({ kritisch_moeglich: true, trifft_auch: [{ titel: 'Platte fast voll', schwere: 'critical', gruppe: 'speicher' }] });
+		await schalten('PlatteFastVoll', 'warning');
+		expect(await stumm()).toEqual(['', 'warning']);
+	});
+
+	it('außer jemand will es ausdrücklich', async () => {
+		schweren = [null, 'critical'];
+		await schalten('PlatteFastVoll', 'warning', { kritisch: '1' });
+		expect(await stumm()).toEqual(['', 'warning', 'critical', 'CRITICAL']);
+	});
+
+	it('haben die Stufen feste Schweren, trifft es nur die eine', async () => {
+		expect(await ansehen('PlatteFastVoll')).toMatchObject({ kritisch_moeglich: false, trifft_auch: [] });
+		await schalten('PlatteFastVoll', 'warning');
+		expect(await stumm()).toEqual(['warning']);
+	});
+
+	it('nennt auch gleichnamige Regeln derselben Schwere: Die lassen sich nicht auseinanderhalten', async () => {
+		schweren = ['warning', 'warning'];
+		expect(await ansehen('PlatteFastVoll')).toMatchObject({ kritisch_moeglich: false, trifft_auch: [{ titel: 'Platte fast voll', schwere: 'warning' }] });
+	});
+
+	it('steht die Schwere der anderen erst am Alarm fest, zählt sie im Zweifel dazu', async () => {
+		schweren = ['warning', '{{ $labels.stufe }}'];
+		expect(await ansehen('PlatteFastVoll')).toMatchObject({ kritisch_moeglich: false, trifft_auch: [{ titel: 'Platte fast voll' }] });
+		schweren = [null, '{{ $labels.stufe }}'];
+		expect(await ansehen('PlatteFastVoll')).toMatchObject({ kritisch_moeglich: true });
 	});
 
 	it('schreibt nichts, wenn es sie so nicht gibt oder die Quelle schweigt', async () => {

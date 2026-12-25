@@ -26,6 +26,7 @@
 	import { schliessbar } from '#lib/dialog';
 	import { blenden, klar } from '#lib/lauf';
 	import { klick_schlucken } from '#lib/zug';
+	import { zuletzt } from '#lib/zuletzt.svelte';
 	/**
 	 * Kontextmenü nach langem Druck (oder Rechtsklick am Mac). Der Finger,
 	 * der es geöffnet hat, darf liegen bleiben, auf einen Eintrag gleiten
@@ -52,6 +53,9 @@
 		auswahl?: Auswahl;
 		onschliessen: () => void;
 	} = $props();
+
+	/* Beim Ausblenden steht noch da, was zur Wahl stand. Sonst fiele das Menü leer in sich zusammen, und nur der Grund blendete. */
+	const gezeigt = zuletzt(() => (offen ? { titel, eintraege, auswahl } : null));
 
 	let dialog: HTMLDialogElement | undefined = $state();
 	let menue: HTMLDivElement | undefined = $state();
@@ -177,7 +181,7 @@
 		if (offen) onschliessen();
 	}}
 	oncontextmenu={(e) => e.preventDefault()}
-	aria-label={titel ?? 'Aktionen'}
+	aria-label={gezeigt.wert?.titel ?? 'Aktionen'}
 >
 	<div class="grund" bind:this={grund} aria-hidden="true"></div>
 	<div
@@ -189,8 +193,9 @@
 		style:top="{lage.oben}px"
 		onkeydown={tasten}
 	>
-		{#if titel}<p class="titel">{titel}</p>{/if}
-		{#if auswahl}
+		{#if gezeigt.wert?.titel}<p class="titel">{gezeigt.wert.titel}</p>{/if}
+		{#if gezeigt.wert?.auswahl}
+			{@const auswahl = gezeigt.wert.auswahl}
 			<div class="auswahl">
 				<p class="frage" id="kontext-auswahl">{auswahl.frage}</p>
 				<div class="segmente" role="radiogroup" aria-labelledby="kontext-auswahl">
@@ -209,7 +214,7 @@
 				</div>
 			</div>
 		{/if}
-		{#each eintraege as e (e.text)}
+		{#each gezeigt.wert?.eintraege ?? [] as e (e.text)}
 			<button
 				type="button"
 				role="menuitem"
@@ -282,6 +287,16 @@
 	@media (prefers-reduced-motion: no-preference) {
 		dialog[open] .menue {
 			animation: auf 0.18s ease-out;
+		}
+		/* Mit dem Menü. Ohne das stand der Grund im ersten Bild schon ganz dunkel da. */
+		dialog[open] .grund {
+			animation: dunkelt 0.18s ease-out;
+		}
+	}
+
+	@keyframes dunkelt {
+		from {
+			opacity: 0;
 		}
 	}
 

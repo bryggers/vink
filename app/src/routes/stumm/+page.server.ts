@@ -9,28 +9,20 @@ import {
 	kommentar_lesen,
 	neue_kennung,
 	pruefen,
+	trifft_text,
 	umfang_lesen,
 	umfang_text
 } from '#lib/wartung';
 import { aktive } from '#lib/server/alarme';
-import { gescheitert, inzwischen_anders } from '#lib/server/fehler';
+import { gescheitert } from '#lib/server/fehler';
 import { anzeigenamen } from '#lib/server/personen';
-import { aufheben, ende_pruefen, passt, stummschalten, stummschaltungen, verlaengern, wiederherstellen } from '#lib/server/stummschaltungen';
-import { nachziehen, schweren_von, umfeld_holen, wartung_beginnen, zuruecknehmen } from '#lib/server/wartung';
-
-/** Eine oder mehrere Kennungen, durch Komma getrennt (eine geplante Wartung können mehrere Schaltungen sein). */
-function kennungen(form: FormData): string[] {
-	return String(form.get('id') ?? '')
-		.split(',')
-		.map((s) => s.trim())
-		.filter(Boolean)
-		.slice(0, 8);
-}
+import { aufheben, bleibt_stumm, passt, stummschalten, stummschaltungen, Unklar } from '#lib/server/stummschaltungen';
+import { aufheben_aus, nachziehen, umfeld_holen, verlaengern_aus, wartung_beginnen, wiederherstellen_aus, zuruecknehmen } from '#lib/server/wartung';
 
 export const load: PageServerLoad = async ({ depends, locals: { frische } }) => {
 	depends('app:alarme');
 	const feuernd = await aktive();
-	const umfeld = await umfeld_holen(schweren_von(feuernd));
+	const umfeld = await umfeld_holen();
 	const name_von = await anzeigenamen();
 	const planung = {
 		umfeld: { ...umfeld, bereiche: bereiche_fuer_wartung(umfeld.bereiche) },
@@ -59,6 +51,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 		const getroffen = feuernd.filter((a) => passt(s.matchers, a.labels));
 		const name = s.matchers.find((m) => m.name === 'alertname' && !m.isRegex && m.isEqual !== false)?.value;
 		const wartung = s.comment === WARTUNG_KOMMENTAR;
+		const umfang = umfang_lesen([s.matchers], umfeld);
 		return {
 			id: s.id,
 			ids: [s.id],
@@ -71,8 +64,11 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			titel: wartung ? 'Wartung' : (getroffen[0]?.annotationen.summary ?? name ?? 'Mehrere Alarme'),
 			wartung,
 			geplant: false,
-			umfang: null as string | null,
+			// Über die Schnittstelle kann eine Wartung auch Kritisches stummschalten.
+			auch_kritisches: wartung && umfang.kritisch,
+			umfang: wartung && umfang.kritisch ? umfang_text(umfang) : null,
 			alle: s.matchers.length === 1 && Boolean(name),
+			bleibt_stumm: bleibt_stumm([s], liste, feuernd),
 			abgleicher: s.matchers
 				.filter((m) => !LEISE_LABELS.has(m.name))
 				.map((m) => ({
@@ -85,6 +81,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 	});
 	for (const [, gruppe] of geplant) {
 		const k = kommentar_lesen(gruppe[0].comment)!;
+		const umfang = umfang_lesen(gruppe.map((s) => s.matchers), umfeld);
 		const getroffen = feuernd.filter((a) => gruppe.some((s) => passt(s.matchers, a.labels)));
 		schaltungen.push({
 			id: gruppe[0].id,
@@ -97,8 +94,10 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			titel: k.anlass,
 			wartung: false,
 			geplant: true,
-			umfang: umfang_text(umfang_lesen(gruppe.map((s) => s.matchers), umfeld)),
+			auch_kritisches: umfang.kritisch,
+			umfang: umfang_text(umfang),
 			alle: false,
+			bleibt_stumm: bleibt_stumm(gruppe, liste, feuernd),
 			abgleicher: [],
 			trifft: getroffen.length
 		});
@@ -121,8 +120,10 @@ export const actions: Actions = {
 		};
 		const fehler = pruefen({ anlass, ab, bis: bis_, umfang });
 		if (fehler) return fail(400, { fehler });
-		const saetze = abgleicher_fuer(umfang, await umfeld_holen(schweren_von(await aktive())));
+		const saetze = abgleicher_fuer(umfang, await umfeld_holen());
 		if (saetze.length === 0) return fail(400, { fehler: 'Die Auswahl trifft keinen Alarm.' });
+		const gezeigt = form.get('trifft');
+		if (gezeigt !== null && gezeigt !== trifft_text(saetze)) return fail(409, { fehler: 'Die Bereiche haben sich inzwischen geändert. Bitte noch einmal ansehen.' });
 		const kennung = neue_kennung();
 		const angelegt: string[] = [];
 		try {
@@ -137,7 +138,8 @@ export const actions: Actions = {
 				angelegt.push(s.id);
 			}
 		} catch (f) {
-			// Halb angelegt ist schlimmer als gar nicht.
+			// Halb angelegt ist schlimmer als gar nicht, auch wenn der Rest erst später auftaucht.
+			if (f instanceof Unklar) f.verwerfen();
 			await Promise.allSettled(angelegt.map((id) => aufheben(id)));
 			return gescheitert(f, 'Alertmanager hat die Wartung nicht angenommen.');
 		}
@@ -159,43 +161,22 @@ export const actions: Actions = {
 	/** Mit `bis` als „Rückgängig“ nach dem Anlegen. */
 	aufheben: async ({ request }) => {
 		const form = await request.formData();
-		const ids = kennungen(form);
 		try {
-			if (form.has('bis')) return await zuruecknehmen(form);
-			const weg = [];
-			for (const id of ids) weg.push(await aufheben(id));
-			if (!weg.includes(true)) throw inzwischen_anders();
-			await nachziehen();
-			return { erledigt: true };
+			return await (form.has('bis') ? zuruecknehmen(form) : aufheben_aus(form));
 		} catch (f) {
 			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
 		}
 	},
-	/** Bis zu einem Ende, das die Seite nennt, nicht um eine Stunde: Kommt der Auftrag zweimal an, ist es trotzdem nur eine. */
 	verlaengern: async ({ request }) => {
-		const form = await request.formData();
-		const bis = new Date(String(form.get('bis') ?? ''));
 		try {
-			ende_pruefen(bis);
-			const enden = [];
-			for (const id of kennungen(form)) enden.push(await verlaengern(id, bis));
-			const spaetestens = Math.max(...enden.map((e) => e?.getTime() ?? 0));
-			if (!spaetestens) throw inzwischen_anders();
-			await nachziehen();
-			return { bis: new Date(spaetestens).toISOString() };
+			return await verlaengern_aus(await request.formData());
 		} catch (f) {
 			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht verlängert.');
 		}
 	},
-	/** Rückgängig nach dem Aufheben: dieselbe Schaltung bis zum alten Ende. */
 	wiederherstellen: async ({ request }) => {
-		const form = await request.formData();
-		const bis = new Date(String(form.get('bis') ?? ''));
-		const ab = form.get('ab') ? new Date(String(form.get('ab'))) : undefined;
 		try {
-			for (const id of kennungen(form)) await wiederherstellen(id, bis, ab);
-			await nachziehen();
-			return { erledigt: true };
+			return await wiederherstellen_aus(await request.formData());
 		} catch (f) {
 			return gescheitert(f, 'Die Stummschaltung ließ sich nicht wiederherstellen.');
 		}

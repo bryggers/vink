@@ -10,7 +10,8 @@ import { abgleichen, aktive, aufraeumen, eintragen, zahl_aktiv } from '#lib/serv
 import { db } from '#lib/server/db';
 import { alarm, meldung } from '#lib/server/db/schema';
 import { stand_lesen, stand_uebernehmen, takt, webhook_annehmen } from '#lib/server/eingang';
-import { alarm_stummschalten, aufheben, stummschaltungen, verlaengern, wiederherstellen } from '#lib/server/stummschaltungen';
+import { alarm_stummschalten } from '#lib/server/alarm_stumm';
+import { aufheben, stummschaltungen, verlaengern, wiederherstellen } from '#lib/server/stummschaltungen';
 import { eingang_lesen, type AmEingang } from '#lib/server/text';
 import { gegenstelle, leeren, verbinden } from './hilfe';
 

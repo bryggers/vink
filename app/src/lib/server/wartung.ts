@@ -5,44 +5,98 @@
  * Assistant. Wie die Abgleicher aussehen, steht in lib/wartung.ts.
  */
 import { bereiche_bilden } from '#lib/bereiche';
-import { kritische_werte } from '#lib/schwere';
 import { WARTUNG_KOMMENTAR } from '#lib/stumm';
-import { SCHUTZ, kommentar, kommentar_lesen, neue_kennung, ohne_kritisch, umfang_lesen, type Umfeld } from '#lib/wartung';
+import { OHNE_KRITISCH, SCHUTZ, kommentar, kommentar_lesen, neue_kennung, umfang_lesen, type Umfeld } from '#lib/wartung';
 import { abgleichen, aktive } from './alarme';
 import { eigene_bereiche } from './bereiche';
-import { takt } from './eingang';
+import { takt_anstossen } from './eingang';
 import { melden } from './live';
 import { regelwerk_wenn_da } from './regeln';
 import { inzwischen_anders } from './fehler';
-import { aufheben, stummschalten, stummschaltungen, type Geschaltet, type Stummschaltung } from './stummschaltungen';
+import { aufheben, bleibt_stumm, ende_pruefen, passt, stummschalten, stummschaltungen, verlaengern, wiederherstellen, type Geschaltet, type Stummschaltung } from './stummschaltungen';
 
-/** Was die Wartung über Regeln und Alarme wissen muss (lib/wartung.ts). */
-export async function umfeld_holen(schweren: string[]): Promise<Umfeld> {
+/** Was die Wartung über Regeln wissen muss (lib/wartung.ts). */
+export async function umfeld_holen(): Promise<Umfeld> {
 	const werk = await regelwerk_wenn_da();
 	return {
 		bereiche: bereiche_bilden(await eigene_bereiche(), werk.regeln.map((r) => r.gruppe)),
 		gruppen_label: werk.art === 'vmalert',
-		regeln: werk.regeln.map((r) => ({ gruppe: r.gruppe, name: r.name })),
-		kritisch: kritische_werte([...werk.regeln.map((r) => r.labels.severity), ...schweren])
+		regeln: werk.regeln.map((r) => ({ gruppe: r.gruppe, name: r.name }))
 	};
 }
-
-export const schweren_von = (alarme: { labels: Record<string, string> }[]) => alarme.map((a) => a.labels.severity ?? '');
 
 /** Danach stimmt „stumm“ überall, und was wieder laut ist, meldet sich. */
 export async function nachziehen() {
 	await abgleichen();
-	await takt();
+	await takt_anstossen();
 	melden();
+}
+
+/* ------------------------------------------------------------------ */
+/* Formulare, die Schaltungen nennen                                   */
+/* ------------------------------------------------------------------ */
+
+/** Mehrere durch Komma getrennt: Eine geplante Wartung können mehrere Schaltungen sein. */
+const kennungen = (form: FormData) =>
+	String(form.get('id') ?? '')
+		.split(',')
+		.map((s) => s.trim())
+		.filter(Boolean);
+const zeit_aus = (form: FormData, feld: string) => new Date(String(form.get(feld) ?? ''));
+
+/** Genau diese, und von einer geplanten Wartung alle Teile, auch wenn die Seite nicht jeden kannte. */
+async function gemeinte(form: FormData): Promise<Stummschaltung[]> {
+	const ids = kennungen(form);
+	const da = (await stummschaltungen()).filter((s) => s.status.state !== 'expired');
+	const planung = (s: Stummschaltung) => kommentar_lesen(s.comment)?.kennung;
+	const planungen = da.filter((s) => ids.includes(s.id)).map(planung);
+	return da.filter((s) => ids.includes(s.id) || (planung(s) && planungen.includes(planung(s))));
+}
+
+/** Für jeden Teil dasselbe. Scheitert einer, kommen die übrigen trotzdem dran, und gesagt wird es danach auch. */
+async function jeden<S, T>(teile: S[], tun: (teil: S) => Promise<T>): Promise<T[]> {
+	const r = await Promise.allSettled(teile.map(tun));
+	await nachziehen();
+	return r.map((x) => {
+		if (x.status === 'rejected') throw x.reason;
+		return x.value;
+	});
+}
+
+/** Hebt auf. `ids`: was davon wegfiel, für „Rückgängig“. `noch_stumm`: Trotzdem meldet sich nicht alles wieder. */
+export async function aufheben_aus(form: FormData) {
+	const teile = await gemeinte(form);
+	const weg = (await jeden(teile, async (s) => (await aufheben(s.id)) && s)).filter((s) => s !== false);
+	if (weg.length === 0) throw inzwischen_anders();
+	const feuernd = await aktive();
+	const noch_stumm = await stummschaltungen().then(
+		(alle) => bleibt_stumm(weg, alle, feuernd) || feuernd.some((a) => a.unterdrueckt && weg.some((s) => passt(s.matchers, a.labels))),
+		() => true
+	);
+	return { ids: weg.map((s) => s.id).join(','), noch_stumm };
+}
+
+/** Bis zu einem Ende, das die Seite nennt, nicht um eine Stunde: Kommt der Auftrag zweimal an, ist es trotzdem nur eine. */
+export async function verlaengern_aus(form: FormData) {
+	const bis = zeit_aus(form, 'bis');
+	ende_pruefen(bis);
+	const enden = await jeden(await gemeinte(form), (s) => verlaengern(s.id, bis));
+	const spaetestens = Math.max(0, ...enden.map((e) => e?.getTime() ?? 0));
+	if (!spaetestens) throw inzwischen_anders();
+	return { bis: new Date(spaetestens).toISOString() };
+}
+
+/** „Rückgängig“ nach dem Aufheben: dieselben Schaltungen bis zum alten Ende. */
+export async function wiederherstellen_aus(form: FormData) {
+	const ab = form.get('ab') ? zeit_aus(form, 'ab') : undefined;
+	await jeden(kennungen(form), (id) => wiederherstellen(id, zeit_aus(form, 'bis'), ab));
+	return { erledigt: true };
 }
 
 /** „Rückgängig“ nach dem Stummschalten: Das Formular nennt die eigenen Schaltungen und ihr Ende. */
 export async function zuruecknehmen(form: FormData) {
-	const bis = new Date(String(form.get('bis') ?? ''));
-	let geaendert = false;
-	for (const id of String(form.get('id') ?? '').split(',')) geaendert = (await aufheben(id, bis)) || geaendert;
-	if (!geaendert) throw inzwischen_anders();
-	await nachziehen();
+	const weg = await jeden(kennungen(form), (id) => aufheben(id, zeit_aus(form, 'bis')));
+	if (!weg.includes(true)) throw inzwischen_anders();
 	return { erledigt: true };
 }
 
@@ -66,9 +120,8 @@ export function laufende_wartung(liste: Stummschaltung[]): LaufendeWartung | nul
  */
 export async function wartung_beginnen(o: { bis: Date; von: string; anlass?: string | null; kritisch?: boolean; dazu?: boolean }): Promise<Geschaltet> {
 	const alte = o.dazu ? [] : (await stummschaltungen()).filter((s) => s.status.state === 'active' && ist_wartung(s));
-	const { kritisch } = await umfeld_holen(schweren_von(await aktive()));
 	const neue = await stummschalten({
-		abgleicher: [{ name: 'alertname', value: '.+', isRegex: true }, ...SCHUTZ, ...(o.kritisch ? [] : [ohne_kritisch(kritisch)])],
+		abgleicher: [{ name: 'alertname', value: '.+', isRegex: true }, ...SCHUTZ, ...(o.kritisch ? [] : [OHNE_KRITISCH])],
 		bis: o.bis,
 		von: o.von,
 		genau: !o.dazu,

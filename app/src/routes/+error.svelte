@@ -36,7 +36,7 @@
 
 <Seite>
 	<div class="fehler">
-		<SchwereSymbol schwere="warning" groesse="2.6em" />
+		<SchwereSymbol schwere="warning" groesse="2.6em" ohne_wort />
 		<h1>{titel}</h1>
 		<p>{text}</p>
 		<AdressHinweis />

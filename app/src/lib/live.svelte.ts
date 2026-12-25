@@ -7,7 +7,7 @@ import { untrack } from 'svelte';
 import { browser } from '$app/env';
 import { beforeNavigate, invalidate, refreshAll } from '$app/navigation';
 import { page } from '$app/state';
-import { gewissheit as gewissheit_von, type Frische, type Lage } from './frische';
+import { belegt as belegt_von, bestaetigt as bestaetigt_von, gewissheit as gewissheit_von, mit_zahlen, stand_lesen, type Frische, type Lage } from './frische';
 import { leitung, type Leitung } from './leitung';
 import { abrufe_begleiten, einsetzen, nachlader, still_laden, weiterzaehlen, type Nachlader } from './nachladen';
 
@@ -24,6 +24,13 @@ export const live = $state({
 
 /** Stimmt noch, was in diesen Daten steht? Nur `sicher` darf entwarnen. Bekannte Alarme zeigt die Seite immer. */
 export const gewissheit = (f: Frische | undefined) => gewissheit_von(f, live.lage);
+/**
+ * Strenger, für das, was nur zu hören ist (lib/lage_ansage.svelte.ts): Steckt auch die letzte Meldung schon darin?
+ * Auf dem Schirm darf „Alles ruhig“ noch stehen, bis die Antwort da ist, sonst flackerte es. Gesagt ist gesagt.
+ */
+export const belegt = (f: Frische | undefined) => belegt_von(mit_zahlen(f, live.lage), live.lage.latte);
+/** Hat seit dem Öffnen schon jemand bestätigt, dass sie gelten? */
+export const bestaetigt = (f: Frische | undefined) => bestaetigt_von(f, live.lage);
 /** Stammen diese Daten noch von vor dem Aufwachen? */
 export const von_vorhin = (f: Frische | undefined) => f !== undefined && f.gefragt < live.lage.latte.ab;
 
@@ -35,6 +42,9 @@ let lader: Nachlader | undefined;
 
 /** Ein Wechsel kam nicht an: Was gleich dasteht, entwarnt nicht (lib/seitenwechsel.ts). Danach `erneut()`. */
 export const zweifeln = () => lader?.zweifeln();
+
+/** Der Service Worker bekam eine Mitteilung. Sie nennt, bei welcher Nummer Vink da stand. */
+export const gepusht = (stand: unknown) => lader?.gepusht(stand_lesen(stand));
 
 /** „Erneut versuchen“. */
 export function erneut() {

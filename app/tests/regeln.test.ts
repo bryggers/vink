@@ -16,7 +16,7 @@ import {
 	zusammenfassung,
 	type RegelKurz
 } from '../src/lib/regeln';
-import { kritische_werte, normale_schwere } from '../src/lib/schwere';
+import { KRITISCH_REGEX, normale_schwere } from '../src/lib/schwere';
 import { GRUPPEN, rules_antwort } from '../werkzeuge/probewelt/regeln.mjs';
 
 const gruppen = GRUPPEN.map((g) => g.name);
@@ -37,6 +37,7 @@ const regel = (x: Partial<RegelKurz>): RegelKurz => ({
 	wartezeit: 300,
 	seit: null,
 	fehler: null,
+	ungeprueft: false,
 	stumm_bis: null,
 	...x
 });
@@ -61,6 +62,16 @@ describe('regeln_lesen', () => {
 		expect(eine({ health: 'unknown', lastEvaluation: '0001-01-01T00:00:00Z' })).toMatchObject({ fehler: null, zuletzt: null });
 		expect(eine({ health: 'err', lastError: 'kaputt' }).fehler).toBe('kaputt');
 		expect(eine({ health: 'err' }).fehler).toMatch(/nicht auswerten/);
+	});
+
+	it('merkt, dass die Quelle eine Regel noch nie ausgewertet hat, und unterstellt es keiner, die dazu nichts sagt', () => {
+		const eine = (r: object) => regeln_lesen({ data: { groups: [{ name: 'g', rules: [{ type: 'alerting', name: 'A', query: 'x > 1', state: 'inactive', ...r }] }] } }).regeln[0].ungeprueft;
+		const nie = '0001-01-01T00:00:00Z';
+		// Prometheus, vmalert, und eine Quelle, die nur eins von beidem kennt.
+		expect([eine({ health: 'unknown', lastEvaluation: nie }), eine({ health: 'ok', lastEvaluation: nie }), eine({ health: 'unknown' })]).toEqual([true, true, true]);
+		expect([eine({ health: 'ok', lastEvaluation: '2026-12-21T10:00:00Z' }), eine({ health: 'ok' }), eine({})]).toEqual([false, false, false]);
+		// Feuert oder klemmt sie, ist das die Nachricht.
+		expect([eine({ state: 'firing', lastEvaluation: nie }), eine({ health: 'err', lastEvaluation: nie })]).toEqual([false, false]);
 	});
 
 	it('verträgt leere und fremde Antworten', () => {
@@ -125,9 +136,13 @@ describe('Schwere', () => {
 		expect(['info', 'none', 'Low'].map(normale_schwere)).toEqual(Array(3).fill('info'));
 		expect(['warning', 'error', 'ticket', '', undefined].map(normale_schwere)).toEqual(Array(5).fill('warning'));
 	});
-	it('nennt für „außer Kritischem“ nur, was wirklich vorkommt', () => {
-		expect(kritische_werte(['warning', undefined, 'info'])).toEqual(['critical']);
-		expect(kritische_werte(['page', 'critical', 'Page'])).toEqual(['Page', 'critical', 'page']);
+	it('der Ausdruck für „außer Kritischem“ trifft genau, was als kritisch gilt, in jeder Schreibweise', () => {
+		const ausdruck = new RegExp(`^(?:${KRITISCH_REGEX})$`);
+		for (const w of ['critical', 'CRITICAL', 'Critical', ' critical ', '\tcrit', 'Page', 'EMERG', 'emergency', 'fatal', 'Disaster', 'HIGH', 'urgent', 'P1', 'sev1', 'warning', 'info', '', 'high-ish', 'noncritical', 'p10', 'critical2', 'sev']) {
+			expect([w, ausdruck.test(w)]).toEqual([w, normale_schwere(w) === 'critical']);
+		}
+		// Was nur JavaScript oder nur RE2 kennt, steht nicht darin.
+		expect(KRITISCH_REGEX).not.toContain('(?');
 	});
 });
 
@@ -163,6 +178,12 @@ describe('Liste', () => {
 		expect(zusammenfassung([regel({}), regel({})])).toBe('Alle 2\u00a0Regeln ruhig.');
 		expect(zusammenfassung([regel({ zustand: 'feuert' }), regel({ zustand: 'bahnt' }), regel({})])).toBe('3\u00a0Regeln, 1\u00a0aktiv, 1\u00a0bahnt sich an.');
 		expect(zusammenfassung([regel({ zustand: 'feuert' }), regel({ zustand: 'feuert' }), regel({ fehler: 'x' })])).toBe('3\u00a0Regeln, 2\u00a0aktiv, 1\u00a0gestört.');
+	});
+	it('nennt nicht ruhig, was die Quelle noch nie ausgewertet hat', () => {
+		const neu = regel({ ungeprueft: true });
+		expect(zusammenfassung([neu, neu])).toBe('2\u00a0Regeln, noch nicht geprüft.');
+		expect(zusammenfassung([neu, regel({}), regel({ zustand: 'feuert' })])).toBe('3\u00a0Regeln, 1\u00a0aktiv, 1\u00a0noch nicht geprüft.');
+		expect(je_bereich([neu, regel({})], bereiche_bilden([], ['server']))).toMatchObject([{ regeln: 2, ungeprueft: 1 }]);
 	});
 	it('nennt die Wartezeit', () => {
 		expect(wartezeit_text(0)).toBe('sofort');

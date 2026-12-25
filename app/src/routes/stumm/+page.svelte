@@ -19,6 +19,7 @@
 	import WartungPlanen from '#lib/components/WartungPlanen.svelte';
 	import { WARTUNG_DAUERN } from '#lib/stumm';
 	import Kontextmenue from '#lib/components/Kontextmenue.svelte';
+	import Kurz from '#lib/components/Kurz.svelte';
 	import { langer_druck } from '#lib/druck';
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -26,9 +27,11 @@
 	import { aktion } from '#lib/aktion';
 	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { zweifel_ansagen } from '#lib/lage_ansage.svelte';
 	import { gewissheit } from '#lib/live.svelte';
-	import { nachladen } from '#lib/nachladen';
-	import { laufende_zeit } from '#lib/uhr.svelte';
+	import { neues_ansagen } from '#lib/neues.svelte';
+	import { aktualisieren, nachladen, nachsehen } from '#lib/nachladen';
+	import { alle, laufende_zeit } from '#lib/uhr.svelte';
 	import { kalendertag } from '#lib/kalender';
 	import { uhrzeit, tag_schluessel, tag_name } from '#lib/zeit';
 	import Seite from '#lib/components/Seite.svelte';
@@ -38,17 +41,28 @@
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
+	import { EIN_SATZ } from '#lib/vorlesen';
 	import { dauer, zeitpunkt } from '#lib/zeit';
 
 	let { data, form } = $props();
 	const gewiss = $derived(gewissheit(data.frische));
+	neues_ansagen(() => !data.erreichbar && 'Alertmanager antwortet nicht.');
+	zweifel_ansagen({
+		// Nur eine leere Liste verspricht etwas.
+		gewiss: () => (data.erreichbar && !data.schaltungen.length ? gewiss : 'sicher'),
+		frische: () => data.frische,
+		was: 'Stummschaltungen',
+		satz: () => (!data.erreichbar ? '' : data.schaltungen.length ? `${data.schaltungen.length} ${data.schaltungen.length === 1 ? 'Stummschaltung' : 'Stummschaltungen'}.` : 'Nichts stumm.')
+	});
 	type Schaltung = (typeof data.schaltungen)[number];
-	type Aufzuheben = Pick<Schaltung, 'ids' | 'titel' | 'beginn' | 'bis' | 'zustand'>;
+	type Aufzuheben = Pick<Schaltung, 'ids' | 'titel' | 'beginn' | 'bis' | 'zustand' | 'wartung' | 'geplant' | 'bleibt_stumm'>;
 	let frage = $state<Aufzuheben | null>(null);
 	let frage_offen = $state(false);
 	// Die Uhr läuft weiter, damit Ring und „noch …“ stimmen.
 	const uhr = laufende_zeit(() => data.jetzt);
 	const jetzt = $derived(new Date(uhr.ms));
+	// Eine Schaltung beginnt und endet von selbst, davon meldet niemand etwas. Sonst stünde eine Wartung, die längst läuft, noch unter „Geplant“.
+	alle(30_000, nachsehen);
 
 	/** Anteil, der noch übrig ist (1 = gerade angelegt, 0 = läuft ab). */
 	function rest(s: { beginn: string; bis: string }): number {
@@ -71,13 +85,18 @@
 	}
 
 	async function laut_machen(s: Aufzuheben) {
-		const r = await aktion('/stumm?/aufheben', { id: s.ids.join(',') });
+		const r = await aktion<{ ids: string; noch_stumm: boolean }>('/stumm?/aufheben', { id: s.ids.join(',') });
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
 		await nachladen();
+		const { ids, noch_stumm } = r.daten;
 		hinweis_zeigen({
-			text: s.zustand === 'pending' ? `„${s.titel}“ abgesagt` : `„${s.titel}“ meldet sich wieder`,
+			text:
+				s.zustand === 'pending' ? `„${s.titel}“ abgesagt`
+				: !noch_stumm ? `„${s.titel}“ meldet sich wieder`
+				: s.wartung || s.geplant ? `„${s.titel}“ aufgehoben`
+				: `Stummschaltung für „${s.titel}“ aufgehoben`,
 			rueckgaengig: async () => {
-				const z = await aktion('/stumm?/wiederherstellen', { id: s.ids.join(','), bis: s.bis, ab: s.beginn });
+				const z = await aktion('/stumm?/wiederherstellen', { id: ids, bis: s.bis, ab: s.beginn });
 				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
 				await nachladen();
 			}
@@ -105,16 +124,21 @@
 	const geplant = $derived(data.schaltungen.filter((s) => s.zustand === 'pending').sort((x, y) => x.beginn.localeCompare(y.beginn)));
 	const laeuft = $derived(data.schaltungen.filter((s) => s.zustand !== 'pending'));
 
-	async function planen(p: { anlass: string; ab: string; bis: string; alle: boolean; bereiche: string[]; kritisch: boolean }) {
+	async function planen(p: { anlass: string; ab: string; bis: string; alle: boolean; bereiche: string[]; kritisch: boolean; trifft: string }) {
 		const r = await aktion<{ ids: string; ab: string; bis: string; anlass: string }>('/stumm?/planen', {
 			anlass: p.anlass,
 			ab: p.ab,
 			bis: p.bis,
 			alle: p.alle ? '1' : '0',
 			bereiche: p.bereiche.join(','),
-			kritisch: p.kritisch ? '1' : '0'
+			kritisch: p.kritisch ? '1' : '0',
+			trifft: p.trifft
 		});
-		if (!r.ok) return r.fehler;
+		if (!r.ok) {
+			// Haben sich die Bereiche geändert, soll das Blatt gleich die neuen zeigen.
+			void aktualisieren();
+			return r.fehler;
+		}
 		await nachladen();
 		const ids = r.daten.ids;
 		hinweis_zeigen({
@@ -151,8 +175,10 @@
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
 		await nachladen();
 		const { id, bis } = r.daten;
+		// Läuft daneben eine, in der auch Kritisches schweigt, stimmte der zweite Halbsatz nicht.
+		const auch_kritisches = data.schaltungen.some((s) => s.zustand === 'active' && s.auch_kritisches);
 		hinweis_zeigen({
-			text: `Wartung bis ${zeitpunkt(bis, new Date())}: nur Kritisches meldet sich`,
+			text: `Wartung bis ${zeitpunkt(bis, new Date())}${auch_kritisches ? '' : ': nur Kritisches meldet sich'}`,
 			rueckgaengig: id
 				? async () => {
 						const z = await aktion('/stumm?/aufheben', { id, bis });
@@ -174,7 +200,7 @@
 
 	{#if form?.fehler}
 		<div class="band kritisch" role="alert">
-			<SchwereSymbol schwere="critical" groesse="1.3em" />
+			<SchwereSymbol schwere="critical" groesse="1.3em" ohne_wort />
 			<p>{form.fehler}</p>
 		</div>
 	{/if}
@@ -203,8 +229,8 @@
 	{/if}
 
 	{#if !data.erreichbar}
-		<div class="band warnung" role="status">
-			<SchwereSymbol schwere="warning" groesse="1.3em" />
+		<div class="band warnung">
+			<SchwereSymbol schwere="warning" groesse="1.3em" ohne_wort />
 			<p>Alertmanager antwortet nicht. Stummschaltungen lassen sich gerade weder sehen noch ändern.</p>
 		</div>
 	{:else if data.schaltungen.length === 0 && gewiss !== 'sicher'}
@@ -220,24 +246,25 @@
 					{#each geplant as s (s.id)}
 						<li use:langer_druck={(anker) => (menue = { s, anker })} transition:slide={gleiten}>
 							<Wischzeile
+								doppelt
 								rechts={{
 									beschriftung: 'Absagen',
-									vorlesen: `Wartung absagen: ${s.titel}`,
 									zerstoerend: true,
 									ausfuehren: () => sofort_aufheben(s)
 								}}
 							>
 								<div class="zeile">
 									<span class="plakette-kalender" aria-hidden="true"><Symbol name="kalender" groesse="1.05em" /></span>
-									<div class="inhalt">
+									<div class="inhalt" {...EIN_SATZ}>
 										<div class="haupt">{s.titel}</div>
-										<div class="neben">{spanne(s)}</div>
-										<div class="neben">in {dauer(new Date(s.beginn).getTime() - jetzt.getTime())}{#if zusatz(s)}&nbsp;· {zusatz(s)}{/if}</div>
+										<div class="neben"><Kurz text={spanne(s)} /></div>
+										<div class="neben"><Kurz text="in {dauer(new Date(s.beginn).getTime() - jetzt.getTime())}" />{#if zusatz(s)}&nbsp;· {zusatz(s)}{/if}</div>
 										<div class="neben klein">Von {s.von}</div>
 									</div>
 									<button
 										class="text-knopf"
 										type="button"
+										aria-label="Absagen: {s.titel}"
 										onclick={() => {
 											frage = s;
 											frage_offen = true;
@@ -261,6 +288,7 @@
 						transition:slide={gleiten}
 					>
 						<Wischzeile
+							doppelt="rechts"
 							links={{
 								beschriftung: '+1\u00a0Std.',
 								vorlesen: `Eine Stunde länger stumm: ${s.titel}`,
@@ -269,7 +297,6 @@
 							}}
 							rechts={{
 								beschriftung: 'Aufheben',
-								vorlesen: `Aufheben, wieder melden: ${s.titel}`,
 								zerstoerend: true,
 								ausfuehren: () => sofort_aufheben(s)
 							}}
@@ -289,12 +316,11 @@
 								</svg>
 								<span class="mond"><Symbol name="stumm" gefuellt groesse="0.95em" /></span>
 							</span>
-							<div class="inhalt">
+							<div class="inhalt" {...EIN_SATZ}>
 								<div class="haupt">{s.titel}</div>
 								{#if zusatz(s)}<div class="neben">{zusatz(s)}</div>{/if}
 								<div class="neben">
-									{s.zustand === 'pending' ? `Ab ${zeitpunkt(s.beginn, jetzt)} bis` : 'Bis'}
-									{zeitpunkt(s.bis, jetzt)}&nbsp;· noch&nbsp;{dauer(new Date(s.bis).getTime() - jetzt.getTime())}
+									<Kurz text="{s.zustand === 'pending' ? `Ab ${zeitpunkt(s.beginn, jetzt)} bis` : 'Bis'} {zeitpunkt(s.bis, jetzt)}&nbsp;· noch&nbsp;{dauer(new Date(s.bis).getTime() - jetzt.getTime())}" />
 								</div>
 								<div class="neben klein">
 									Von {s.von}{#if s.trifft > 0}&nbsp;· betrifft {s.trifft}&nbsp;{s.trifft === 1 ? 'aktiven Alarm' : 'aktive Alarme'}{/if}
@@ -303,6 +329,7 @@
 							<button
 								class="text-knopf"
 								type="button"
+								aria-label="Aufheben: {s.titel}"
 								onclick={() => {
 									frage = s;
 									frage_offen = true;
@@ -340,7 +367,9 @@
 	nachricht={frage
 		? frage.zustand === 'pending'
 			? `„${frage.titel}“ findet nicht statt. Alarme melden sich zur geplanten Zeit wie sonst.`
-			: `„${frage.titel}“ meldet sich danach wieder.`
+			: frage.bleibt_stumm
+				? 'Eine andere Stummschaltung gilt danach weiter.'
+				: `„${frage.titel}“ meldet sich danach wieder.`
 		: undefined}
 	aktionen={[
 		{

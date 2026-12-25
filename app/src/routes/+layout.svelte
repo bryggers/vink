@@ -38,10 +38,13 @@
 	import EinstellungenBlatt from '#lib/components/EinstellungenBlatt.svelte';
 	import Plakette from '#lib/components/Plakette.svelte';
 	import { nach_tipp_sehen } from '#lib/angetippt';
+	import { fokus_bewahren, NIE_AUF_KNOEPFE } from '#lib/fokus';
 	import { nur_gemeintes } from '#lib/gemeint';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { kritisches_ansagen } from '#lib/lage_ansage.svelte';
+	import { neues_ansagen } from '#lib/neues.svelte';
 	import { bereich_getippt, bewegung_zu_ende, laeuft, tipp_weiterreichen, uebergang } from '#lib/uebergang';
-	import { verlasse, wieder_da, wo_war } from '#lib/wo_war';
+	import { verlasse, wieder_da, wo_war, zurueck_zur_liste } from '#lib/wo_war';
 	import { ort as ort_von } from '#lib/ebenen';
 	import { zeile_halten, zeile_loslassen } from '#lib/zeile';
 	import { merken, verlassen } from '#lib/verlauf.svelte';
@@ -52,7 +55,7 @@
 	import { zeitpunkt } from '#lib/zeit';
 	import { blatt_zuerst, ueber_den_einstellungen } from '#lib/zurueck';
 	import { kapsel_gross, kapsel_rollen } from '#lib/kapsel';
-	import { erneut, gewissheit, live, live_bleiben, zweifeln } from '#lib/live.svelte';
+	import { bestaetigt, erneut, gepusht, gewissheit, live, live_bleiben, zweifeln } from '#lib/live.svelte';
 	import type { Symbolname } from '#lib/symbole';
 
 	let { data, children } = $props();
@@ -131,6 +134,8 @@
 	});
 
 	onMount(nur_gemeintes);
+	// Geht die Zeile, auf der VoiceOver steht, bekommt die nächste den Fokus. Nie ein Knopf: Der nächste Doppeltipp schaltete sonst etwas anderes stumm.
+	onMount(() => fokus_bewahren(NIE_AUF_KNOEPFE));
 
 	/*
 	 * Ist das Netz weg, steht nach dem Tipp da, was dort zuletzt stand, oder Vink bleibt, wo es ist.
@@ -164,6 +169,7 @@
 			const s = wo_war(ziel);
 			if (!s) return;
 			e.preventDefault();
+			zurueck_zur_liste(s.href);
 			// Vielleicht gibt es sie inzwischen nicht mehr, dann an den Anfang des Bereichs.
 			void goto(s.href).then(() => (page.error ? goto(ziel, { replace: true }) : window.scrollTo(0, s.y)));
 			return;
@@ -238,11 +244,12 @@
 		if (ich) return nach_tipp_sehen((pfad) => goto(pfad));
 	});
 
-	/* Tipp auf eine Mitteilung, während Vink schon offen ist (service-worker.ts). */
+	/* Tipp auf eine Mitteilung, während Vink schon offen ist, oder es kam gerade eine an (service-worker.ts). */
 	onMount(() => {
 		if (!('serviceWorker' in navigator)) return;
 		const nachricht = (e: MessageEvent) => {
-			const d = e.data as { art?: string; pfad?: string } | null;
+			const d = e.data as { art?: string; pfad?: string; stand?: string } | null;
+			if (d?.art === 'gemeldet') gepusht(d.stand);
 			if (d?.art === 'oeffnen' && typeof d.pfad === 'string' && d.pfad.startsWith('/')) void goto(d.pfad);
 		};
 		navigator.serviceWorker.addEventListener('message', nachricht);
@@ -308,16 +315,27 @@
 		const t = setTimeout(() => (band = true), 5000);
 		return () => clearTimeout(t);
 	});
+	neues_ansagen(() => band && 'Keine Live-Verbindung.');
 
 	live_bleiben(() => ich !== null, () => data.frische);
 	const gewiss = $derived(gewissheit(data.frische));
+	kritisches_ansagen(() => ({ wer: ich, frische: data.frische, kritische: data.kritische }));
+
+	/** Was VoiceOver hinter „Aktiv“ liest. Keine Zahl hieße sonst: nichts los. Sehende lesen es am Band darüber. */
+	const aktiv_dazu = $derived.by(() => {
+		const { laut, kritisch, gilt } = data.aktiv;
+		if (laut) return `, ${laut} ${laut === 1 ? 'Alarm' : 'Alarme'}${kritisch ? `, ${kritisch === laut ? (laut > 1 ? 'alle ' : '') : `${kritisch} `}kritisch` : ''}`;
+		return gewiss === 'unbekannt' || !gilt ? ', Stand unbekannt' : '';
+	});
 
 	// Die Zahl am App-Symbol stimmt auch nach dem Öffnen (Badging API,
 	// iOS ab 16.4 nur in der installierten Fassung). Eine Mitteilung hat sie
 	// vielleicht eben erst hochgesetzt: Ein Stand von vorhin nimmt sie nicht weg,
-	// auch nicht einer, den Alertmanager noch nicht bestätigt hat.
+	// auch nicht das HTML, mit dem die App aufging, und nicht einer, den
+	// Alertmanager noch nicht bestätigt hat.
+	const fest = $derived(gewiss === 'sicher' && bestaetigt(data.frische));
 	$effect(() => {
-		if (!ich || gewiss !== 'sicher' || !data.aktiv.gilt) return;
+		if (!ich || !fest || !data.aktiv.gilt) return;
 		const n = data.aktiv.laut;
 		const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
 		if (n > 0) nav.setAppBadge?.(n).catch(() => undefined);
@@ -336,10 +354,27 @@
 />
 
 <div class="geruest" class:ohne-navigation={ohne_leiste} data-seitenleiste={seitenleiste}>
+	<div class="inhalt">
+		{@render children()}
+		{#if data.benutzer}<Aktualisieren />{/if}
+	</div>
+
+	{#if data.benutzer}<Hinweis />{/if}
+
 	{#if !ohne_leiste}
 		<!-- Weicher Rand unten hinter der Kapsel: Inhalt blendet aus, statt
 		     hart an sie zu stoßen (scroll-views.md › Scroll edge effects). -->
+		<!-- Drei Lagen nebeneinander, nicht ineinander: Sonst verlöre die Unschärfe beim Seitenwechsel ihren Hintergrund (app.css, „Bewegung“). -->
 		<div class="rand-unten" aria-hidden="true"></div>
+		<div class="rand-unten fein" aria-hidden="true"></div>
+		<div class="rand-unten weich" aria-hidden="true"></div>
+		{#if band}
+			<p class="getrennt" transition:fly={{ y: 12, duration: 220 }}>
+				<Symbol name="ohne-netz" groesse="1em" /> Keine Live-Verbindung
+			</p>
+		{/if}
+		<!-- Im Dokument nach dem Inhalt: VoiceOver und Tab beginnen oben auf der Seite und nicht bei
+		     der Leiste unten. Ab 768 px steht sie trotzdem links davon. -->
 		<nav
 			class="navigation glas"
 			class:klein={kapsel.klein}
@@ -367,24 +402,21 @@
 				<span class="linse" aria-hidden="true"></span>
 				{#each TABS as t (t.href)}
 					{@const gewaehlt = aktiver_tab === t.href}
+					<!-- Vorgelesen wird erst der Name, dann die Zahl: Sie steht im Symbol, also davor. -->
 					<a
 						href={t.href}
 						aria-current={gewaehlt ? 'page' : undefined}
+						aria-label={t.href === '/aktiv' ? `${t.text}${aktiv_dazu}` : t.text}
 						class:gewaehlt
 						onclick={(e) => tab_tippen(e, t.href)}
 					>
-						<span class="symbol">
+						<span class="symbol" aria-hidden="true">
 							<Symbol name={t.symbol} gefuellt={gewaehlt} groesse="1.5em" />
 							{#if t.href === '/aktiv' && data.aktiv.laut > 0}
-								<span class="zahl" class:kritisch={data.aktiv.kritisch > 0}>
-									{data.aktiv.laut}<span class="nur-vorlesen"> aktiv</span>
-								</span>
-							{:else if t.href === '/aktiv' && (gewiss === 'unbekannt' || !data.aktiv.gilt)}
-								<!-- Keine Zahl hieße sonst: nichts los. Sehende lesen es am Band darunter. -->
-								<span class="nur-vorlesen">Stand unbekannt,</span>
+								<span class="zahl" class:kritisch={data.aktiv.kritisch > 0}>{data.aktiv.laut}</span>
 							{/if}
 						</span>
-						<span class="text">{t.text}</span>
+						<span class="text" aria-hidden="true">{t.text}</span>
 						{#if t.href === '/aktiv' && data.aktiv.laut > 0}
 							<!-- In der Seitenleiste grau und rechtsbündig wie in Mail;
 							     rote Plaketten gehören den Mitteilungen (sidebars.md). -->
@@ -395,6 +427,7 @@
 			</div>
 			<!-- Ab 768 px das Profil unten; am iPhone steht es oben rechts auf der Seite. -->
 			{#if data.benutzer}
+				{@const vorname = data.benutzer.anzeigename.split(' ')[0]}
 				<a
 					class="profil"
 					class:gewaehlt={in_einstellungen}
@@ -403,26 +436,13 @@
 					aria-current={in_einstellungen ? 'page' : undefined}
 				>
 					<Plakette anzeigename={data.benutzer.anzeigename} bildUrl={data.benutzer.bild ?? null} groesse={28} />
-					<span class="text">{data.benutzer.anzeigename}</span>
+					<span class="text" aria-hidden="true">{vorname}<span class="nachname">{data.benutzer.anzeigename.slice(vorname.length)}</span></span>
 				</a>
 			{/if}
 		</nav>
-		{#if band}
-			<p class="getrennt" role="status" transition:fly={{ y: 12, duration: 220 }}>
-				<Symbol name="ohne-netz" groesse="1em" /> Keine Live-Verbindung
-			</p>
-		{/if}
 	{/if}
 
-	{#if data.benutzer}
-		<Aktualisieren />
-		<Hinweis />
-		<EinstellungenBlatt />
-	{/if}
-
-	<div class="inhalt">
-		{@render children()}
-	</div>
+	{#if data.benutzer}<EinstellungenBlatt />{/if}
 </div>
 
 <style>
@@ -627,6 +647,9 @@
 			height: calc(var(--kapsel-unten) + var(--kapsel-hoehe) + 3rem);
 			z-index: 19;
 			pointer-events: none;
+		}
+
+		.rand-unten:not(.fein, .weich) {
 			background: linear-gradient(
 				to top,
 				color-mix(in srgb, var(--flaeche-tief) 70%, transparent) 20%,
@@ -634,25 +657,18 @@
 			);
 		}
 
-		.rand-unten::before,
-		.rand-unten::after {
-			content: '';
-			position: absolute;
-			inset: 0;
-		}
-
-		.rand-unten::before {
+		.rand-unten.fein {
 			-webkit-backdrop-filter: blur(3px);
 			backdrop-filter: blur(3px);
-			-webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%);
-			mask-image: linear-gradient(to bottom, transparent, #000 30%);
+			-webkit-mask-image: var(--rand-fein);
+			mask-image: var(--rand-fein);
 		}
 
-		.rand-unten::after {
+		.rand-unten.weich {
 			-webkit-backdrop-filter: blur(12px);
 			backdrop-filter: blur(12px);
-			-webkit-mask-image: linear-gradient(to bottom, transparent 18%, #000 60%);
-			mask-image: linear-gradient(to bottom, transparent 18%, #000 60%);
+			-webkit-mask-image: var(--rand-weich);
+			mask-image: var(--rand-weich);
 		}
 
 		.getrennt {
@@ -682,10 +698,18 @@
 			grid-template-columns: var(--seitenleiste-platz) minmax(0, 1fr);
 		}
 
+		/* Die Leiste steht fest und belegt keine Spalte. Ohne das rutschte der Inhalt unter sie. */
+		.geruest:not(.ohne-navigation) > .inhalt {
+			grid-area: 1 / 2;
+		}
+
 		.navigation {
-			position: sticky;
+			/* Fest, nicht `sticky`: Im Bild eines Seitenwechsels fehlte ihr sonst oben so viel, wie die Seite gerollt ist. */
+			position: fixed;
 			top: 0;
-			align-self: start;
+			left: 0;
+			width: var(--seitenleiste-platz);
+			box-sizing: border-box;
 			display: flex;
 			flex-direction: column;
 			height: 100dvh;
@@ -760,16 +784,22 @@
 			font-weight: 650;
 		}
 
-		/* Schmal: die Zahl klein neben dem Symbol, ohne eigenen Grund. */
+		/* Schmal: die Zahl klein an der Ecke des Symbols, auf dem Grund der Leiste. An der Kapsel des gewählten Bereichs spart er sie aus, sonst stünde Grau auf der Farbe. */
 		.zahl-leise {
 			display: block;
 			position: absolute;
-			top: 1px;
-			left: calc(50% + 17px);
+			top: -2px;
+			left: calc(50% + 13px);
+			box-sizing: border-box;
+			min-width: 17px;
+			padding-inline: 3px;
+			border-radius: var(--radius-rund);
+			background: var(--seitengrund);
 			color: var(--text-zweit);
 			font-size: 0.6875rem;
 			font-weight: 600;
 			line-height: 17px;
+			text-align: center;
 			font-variant-numeric: tabular-nums;
 		}
 
@@ -786,6 +816,11 @@
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
+		}
+
+		/* Schmal ist nur für den Vornamen Platz. */
+		.nachname {
+			display: none;
 		}
 
 		/* Das Bild bekommt statt der Kapsel einen Ring. */
@@ -893,9 +928,16 @@
 			font-weight: 500;
 		}
 
+		.geruest:not([data-seitenleiste='zu']) .nachname {
+			display: inline;
+		}
+
 		.geruest:not([data-seitenleiste='zu']) .zahl-leise {
 			position: static;
+			min-width: 0;
 			margin-left: auto;
+			padding: 0;
+			background: none;
 			font-size: var(--unterzeile);
 			font-weight: 400;
 		}
@@ -939,11 +981,6 @@
 		}
 
 		.rand-unten {
-			background: none;
-		}
-
-		.rand-unten::before,
-		.rand-unten::after {
 			display: none;
 		}
 	}

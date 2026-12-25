@@ -4,7 +4,8 @@ import { kommentar_lesen } from '#lib/wartung';
 import { aktive, einzeln } from '#lib/server/alarme';
 import { antworten, ganze_zahl, objekt, text_feld, wer } from '#lib/server/api_v1';
 import { EingabeFehler } from '#lib/server/fehler';
-import { alarm_stummschalten, passt, stummschaltungen } from '#lib/server/stummschaltungen';
+import { alarm_stummschalten } from '#lib/server/alarm_stumm';
+import { passt, stummschaltungen } from '#lib/server/stummschaltungen';
 import { laufende_wartung, nachziehen } from '#lib/server/wartung';
 
 const nicht_da = (f: unknown): never => {

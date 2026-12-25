@@ -49,19 +49,22 @@
 	}
 
 	circle {
-		stroke-dasharray: 183;
+		--weg: 183;
+		stroke-dasharray: var(--weg);
 		animation: zeichnen 0.7s 0.1s cubic-bezier(0.65, 0, 0.35, 1) backwards;
 	}
 
 	path {
 		stroke-width: 4.5;
-		stroke-dasharray: 48;
+		--weg: 48;
+		stroke-dasharray: var(--weg);
 		animation: zeichnen 0.4s 0.65s cubic-bezier(0.65, 0, 0.35, 1) backwards;
 	}
 
+	/* Genau um die eigene Länge verschoben: Mit der des Kreises stand vom Haken schon ein Stück da, bevor er sich zeichnete. */
 	@keyframes zeichnen {
 		from {
-			stroke-dashoffset: 183;
+			stroke-dashoffset: var(--weg);
 		}
 	}
 

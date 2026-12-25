@@ -3,8 +3,9 @@ import type { Actions, PageServerLoad } from './$types';
 import { abgleich_stand, aktive, einzeln, kuerzlich_behoben, ruhe } from '#lib/server/alarme';
 import { am_verbunden } from '#lib/server/alertmanager';
 import { gescheitert } from '#lib/server/fehler';
-import { alarm_stummschalten, stummschaltungen } from '#lib/server/stummschaltungen';
-import { nachziehen, zuruecknehmen } from '#lib/server/wartung';
+import { alarm_stummschalten, mal_lesen } from '#lib/server/alarm_stumm';
+import { stummschaltungen } from '#lib/server/stummschaltungen';
+import { laufende_wartung, nachziehen, zuruecknehmen } from '#lib/server/wartung';
 import { geraete_zahl, push_bereit } from '#lib/server/push';
 import { eigene_bereiche } from '#lib/server/bereiche';
 import { batterie_zusaetze } from '#lib/server/pleje';
@@ -27,10 +28,11 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		kuerzlich_behoben(),
 		stummschaltungen().catch(() => [])
 	]);
-	// Läuft eine Wartung (Stumm-Seite), sagt „Aktiv“ das oben an.
-	const wartung = stumm
+	// Läuft eine Wartung (Stumm-Seite), sagt „Aktiv“ das oben an, von mehreren zuerst die, in der auch Kritisches schweigt.
+	const [wartung] = stumm
 		.filter((s) => s.comment === WARTUNG_KOMMENTAR && s.status.state === 'active')
-		.sort((x, y) => y.endsAt.localeCompare(x.endsAt))[0];
+		.map((s) => ({ bis: s.endsAt, umfang: umfang_lesen([s.matchers], { bereiche: [], regeln: [] }) }))
+		.sort((x, y) => Number(y.umfang.kritisch) - Number(x.umfang.kritisch) || y.bis.localeCompare(x.bis));
 	// Geplante Wartung: läuft sie, ein Band wie oben; beginnt sie
 	// in den nächsten 24 Stunden, ein Band vorher. Die Schaltungen einer
 	// Planung (gleiche Kennung) zählen als eine.
@@ -66,7 +68,8 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		eingerichtet,
 		alertmanager: verbunden,
 		ersatz: ersatz ? ersatz_name() : null,
-		wartung: wartung ? { bis: wartung.endsAt } : null,
+		// „Nur Kritisches meldet sich“ stimmt nicht, wenn irgendeine Wartung auch das stummschaltet.
+		wartung: wartung ? { bis: wartung.bis, stumm: laufende_wartung(stumm)?.auch_kritisches ? umfang_text(wartung.umfang) : null } : null,
 		geplant_laeuft,
 		geplant_bald,
 		behoben: behoben.map((a) => ({
@@ -80,6 +83,7 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		})),
 		alarme: alarme.map((a, i) => ({
 			id: a.id,
+			mal: a.mal,
 			name: a.name,
 			zusatz: zusaetze[i],
 			schwere: a.schwere,
@@ -110,7 +114,7 @@ export const actions: Actions = {
 		const ende = bis(String(form.get('dauer') ?? '1h'));
 		if (!ende) return fail(400, { fehler: 'Unbekannte Dauer.' });
 		try {
-			const s = await alarm_stummschalten(a, form.get('umfang') === 'alle' ? 'alle' : 'dieser', ende, locals.benutzer?.benutzername ?? 'vink');
+			const s = await alarm_stummschalten({ ...a, mal: mal_lesen(form) }, form.get('umfang') === 'alle' ? 'alle' : 'dieser', ende, locals.benutzer?.benutzername ?? 'vink');
 			await nachziehen();
 			// War er schon stumm, gibt es nichts zurückzunehmen.
 			return { stumm_id: s.neu ? s.id : null, bis: s.bis.toISOString() };

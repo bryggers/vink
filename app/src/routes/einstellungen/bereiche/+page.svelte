@@ -9,9 +9,11 @@
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import { aktion } from '#lib/aktion';
+	import { ansagen } from '#lib/ansage';
 	import type { Bereich } from '#lib/bereiche';
 	import { spuerbar } from '#lib/haptik';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { gelesen, nachfragen } from '#lib/tippen';
 
 	let { data } = $props();
 
@@ -58,7 +60,7 @@
 		if (danach) {
 			offen = false;
 			hinweis_zeigen({ text: danach });
-		}
+		} else ansagen(`An Stelle ${stelle + 1} von ${data.bereiche.length}.`);
 	}
 
 	function sichern(e: SubmitEvent) {
@@ -67,8 +69,8 @@
 	}
 
 	function loeschen() {
-		if (!sicher) sicher = true;
-		else void senden('loeschen', {}, `„${name}“ gelöscht`);
+		if (!sicher) sicher = nachfragen();
+		else if (gelesen()) void senden('loeschen', {}, `„${name}“ gelöscht`);
 	}
 
 	const inhalt = (b: Bereich) =>
@@ -82,7 +84,7 @@
 		<ul class="liste">
 			{#each data.bereiche as b (b.schluessel)}
 				<li>
-					<button class="zeile" type="button" aria-haspopup="dialog" onclick={() => oeffnen(b)}>
+					<button class="zeile" type="button" onclick={() => oeffnen(b)}>
 						<div class="inhalt">
 							<div class="haupt">{b.name}</div>
 							<div class="neben">{inhalt(b)}</div>
@@ -109,7 +111,7 @@
 		<button type="button" class="kopfknopf" onclick={weg}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
-		<button type="submit" form="bereich" class="kopfknopf fett" disabled={sendet || !name.trim()}>Sichern</button>
+		<button type="submit" form="bereich" class="kopfknopf fett" disabled={!name.trim()} aria-disabled={sendet}>Sichern</button>
 	{/snippet}
 	<form id="bereich" onsubmit={sichern} oninput={() => (fehler = null)} novalidate>
 		<div class="blatt-karte">
@@ -155,14 +157,14 @@
 
 		{#if id}
 			<div class="blatt-karte">
-				<button type="button" class="blatt-zeile blatt-knopfzeile" disabled={sendet || stelle <= 0} onclick={() => void senden('verschieben', { um: '-1' })}>Weiter nach oben</button>
-				<button type="button" class="blatt-zeile blatt-knopfzeile" disabled={sendet || stelle === data.bereiche.length - 1} onclick={() => void senden('verschieben', { um: '1' })}>
+				<button type="button" class="blatt-zeile blatt-knopfzeile" aria-disabled={sendet || stelle <= 0} onclick={() => stelle > 0 && void senden('verschieben', { um: '-1' })}>Weiter nach oben</button>
+				<button type="button" class="blatt-zeile blatt-knopfzeile" aria-disabled={sendet || stelle === data.bereiche.length - 1} onclick={() => stelle < data.bereiche.length - 1 && void senden('verschieben', { um: '1' })}>
 					Weiter nach unten
 				</button>
 			</div>
 			<p class="blatt-fussnote">Steht an Stelle {stelle + 1} von {data.bereiche.length}.</p>
 			<div class="blatt-karte">
-				<button type="button" class="blatt-zeile blatt-knopfzeile blatt-rot" disabled={sendet} onclick={loeschen}>
+				<button type="button" class="blatt-zeile blatt-knopfzeile blatt-rot" aria-live={sendet ? 'off' : 'polite'} aria-disabled={sendet} onclick={loeschen}>
 					{sicher ? 'Wirklich löschen?' : 'Bereich löschen'}
 				</button>
 			</div>
@@ -201,7 +203,7 @@
 		visibility: visible;
 	}
 
-	.blatt-knopfzeile:disabled {
+	.blatt-knopfzeile[aria-disabled='true'] {
 		color: var(--ruhend-inhalt);
 		cursor: default;
 	}

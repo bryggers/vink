@@ -172,6 +172,9 @@ export type Text = {
  * verlangt, dass jede Nachricht sichtbar ist, sonst nimmt iOS die
  * Erlaubnis zurück.
  *
+ * Zu lesen sind nur die ersten Zeilen, deshalb steht das Schlimmste oben. Gleich
+ * Schlimmes bleibt in der Reihenfolge, in der es kam.
+ *
  * `zusatz` steht je Alarm (gleiche Reihenfolge) hinter seiner Zeile, etwa
  * welche Zelle er braucht (lib/server/pleje.ts). Nur solange er feuert.
  */
@@ -182,11 +185,14 @@ export function text_bauen(e: AmEingang, zusatz: (string | null)[] = []): Text {
 	const entwarnung = feuernd.length === 0;
 	const ueberschrift = e.commonAnnotations.summary?.trim() || e.commonAnnotations.title?.trim() || name;
 	const schwere = schwerste(entwarnung ? behoben : feuernd);
+	const rang = (a: AmAlarm) => RANG[normale_schwere(a.labels.severity)];
+	const mit_zusatz = (a: AmAlarm) => [zeile(a), zusatz[e.alerts.indexOf(a)]].filter(Boolean).join(' · ');
+	const zeilen = (welche: AmAlarm[]) => zeilen_kuerzen(eindeutig([...welche].sort((x, y) => rang(y) - rang(x)).map(mit_zusatz)));
 
 	if (entwarnung) {
 		return {
 			titel: `Behoben: ${ueberschrift}`,
-			text: zeilen_kuerzen(eindeutig(behoben.map(zeile))),
+			text: zeilen(behoben),
 			feuernd: 0,
 			behoben: behoben.length,
 			entwarnung: true,
@@ -195,8 +201,7 @@ export function text_bauen(e: AmEingang, zusatz: (string | null)[] = []): Text {
 		};
 	}
 
-	const zeilen = eindeutig(e.alerts.flatMap((a, i) => (a.status === 'firing' ? [zusatz[i] ? `${zeile(a)} · ${zusatz[i]}` : zeile(a)] : [])));
-	let text = zeilen_kuerzen(zeilen);
+	let text = zeilen(feuernd);
 	if (behoben.length > 0) text += `\n${behoben.length} davon behoben`;
 	if (e.truncatedAlerts) text += `\n(${e.truncatedAlerts} weitere nicht übertragen)`;
 	return {

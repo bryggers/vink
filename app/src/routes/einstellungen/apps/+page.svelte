@@ -11,6 +11,7 @@
 	import Symbol from '#lib/components/Symbol.svelte';
 	import { aktion } from '#lib/aktion';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { EIN_SATZ } from '#lib/vorlesen';
 
 	let { data } = $props();
 	const p = $derived(data.pleje);
@@ -35,7 +36,7 @@
 	<section class="gruppe">
 		<ul class="liste">
 			<li>
-				<button class="zeile" type="button" aria-haspopup="dialog" onclick={() => (pleje_offen = true)}>
+				<button class="zeile" type="button" onclick={() => (pleje_offen = true)}>
 					<div class="inhalt">
 						<div class="haupt">Pleje</div>
 						{#if p.url}<div class="neben">{ohne_schema(p.link ?? p.url)}</div>{/if}
@@ -47,7 +48,7 @@
 				</button>
 			</li>
 			{#if p.stand === 'verbunden' && p.styr}
-				<li><div class="zeile"><span class="haupt">Styr</span><span class="wert">über Pleje</span></div></li>
+				<li><div class="zeile" {...EIN_SATZ}><span class="haupt">Styr</span> <span class="wert">über Pleje</span></div></li>
 			{/if}
 		</ul>
 		<p class="fuss">
@@ -67,7 +68,7 @@
 	<section class="gruppe">
 		<ul class="liste">
 			<li>
-				<div class="zeile">
+				<div class="zeile" {...EIN_SATZ}>
 					<div class="inhalt">
 						<div class="haupt">Home Assistant</div>
 						{#if ha.link}<div class="neben">{ohne_schema(ha.link)}</div>{/if}
@@ -85,7 +86,7 @@
 						</a>
 					</li>
 				{:else}
-					<li><div class="zeile"><span class="haupt">Ersatzweg</span><span class="wert">{ha.ersatzweg ? 'an' : 'aus'}</span></div></li>
+					<li><div class="zeile" {...EIN_SATZ}><span class="haupt">Ersatzweg</span> <span class="wert">{ha.ersatzweg ? 'an' : 'aus'}</span></div></li>
 				{/if}
 				<li><button class="zeile knopf zerstoerend" type="button" onclick={() => (ha_trennen = true)}>Verbindung trennen</button></li>
 			{:else}

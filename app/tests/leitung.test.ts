@@ -87,10 +87,31 @@ describe('Leitung', () => {
 		expect(gemeldet).toHaveBeenCalledTimes(2);
 	});
 
-	it('nimmt an, dass etwas war, wenn ein Proxy die erste Zeile zurückhält oder sie unlesbar ist', async () => {
+	it('steht erst, wenn Vink gesagt hat, wo es steht: Öffnen kann sie auch ein Proxy, der dann alles zurückhält', async () => {
 		letzte().steht();
+		letzte().kommt('puls', 1);
+		letzte().kommt('stand', {});
+		expect([steht.mock.calls, gemeldet.mock.calls]).toEqual([[], []]);
 		await geht(1100);
-		expect(gemeldet.mock.calls).toEqual([[null, true]]);
+		// Ab hier fragt die Seite selbst nach.
+		expect([steht.mock.calls, gemeldet.mock.calls]).toEqual([[[false]], [[null, false]]]);
+		await geht(15_000);
+		expect(Quelle.alle).toHaveLength(2);
+		letzte().verbunden();
+		expect(steht).toHaveBeenLastCalledWith(true);
+	});
+
+	it('und hält er jede zurück, versucht sie es immer seltener', async () => {
+		const wann: number[] = [];
+		for (let s = 0, n = 0; s < 200; s++) {
+			if (Quelle.alle.length > n) (n = Quelle.alle.length), wann.push(s), letzte().steht();
+			await geht(1000);
+		}
+		expect(wann).toEqual([0, 16, 33, 52, 75, 106, 151, 196]);
+	});
+
+	it('steht sie, heißt eine unlesbare Änderung: Es war etwas', () => {
+		letzte().verbunden();
 		letzte().kommt('aenderung', {});
 		expect(gemeldet).toHaveBeenLastCalledWith(null, false);
 	});

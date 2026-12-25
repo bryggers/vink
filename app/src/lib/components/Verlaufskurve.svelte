@@ -5,15 +5,16 @@
 	 * getönt. Darunter der Zeitbereich als Segment.
 	 *
 	 * Eigenes SVG ohne Bibliothek, wie der Tagesstreifen. Für VoiceOver
-	 * ein Bild mit einer Zusammenfassung in Worten; Farbe trägt nichts
-	 * allein (Schwelle beschriftet, Tönung zusätzlich durch die senkrechte
-	 * Linie am Beginn).
+	 * ein Bild mit einem Satz (`kurve_satz`), Zahl und Schwelle darüber
+	 * stehen schon darin; Farbe trägt nichts allein (Schwelle beschriftet,
+	 * Tönung zusätzlich durch die senkrechte Linie am Beginn).
 	 */
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { TZ } from '$app/env/public';
+	import { ansagen } from '#lib/ansage';
 	import { wert_text } from '#lib/ausdruck';
-	import { BEREICHE_ZEIT, ZEITBEREICHE, type Kurve, type Zeitbereich } from '#lib/kurve';
+	import { BEREICHE_ZEIT, kurve_satz, ZEITBEREICHE, type Kurve, type Zeitbereich } from '#lib/kurve';
 	import { keine_verbindung } from '#lib/netz';
 	import { uhrzeit, tag_schluessel } from '#lib/zeit';
 
@@ -75,9 +76,13 @@
 			// „Keine Werte“ wäre gelogen: Niemand hat geantwortet.
 			bereich = vorher;
 			keine_verbindung();
-		}
+		} else if (!weg) ansagen(leer || !k ? OHNE_WERTE : kurve_satz(k, !ende));
 		laedt = false;
 	}
+	const OHNE_WERTE = 'Für diesen Zeitraum gibt es keine Werte.';
+	/** Ist die Seite inzwischen zu, will niemand mehr hören, was die Kurve zeigt. */
+	let weg = false;
+	onDestroy(() => (weg = true));
 
 	let breite = $state(340);
 	const HOEHE = 150;
@@ -180,34 +185,22 @@
 	}
 	const achsen = $derived(k ? [k.von, (k.von + k.bis) / 2, k.bis] : []);
 
-	const vorlesen = $derived.by(() => {
-		if (!k || werte.length === 0) return 'Verlauf ohne Werte';
-		const erst = werte[0];
-		const hoechst = Math.max(...werte);
-		const teile = [
-			`Verlauf über ${BEREICHE_ZEIT[bereich].vorlesen}: von ${wert_text(erst, k.art, k.einheit)} auf ${wert_text(letzter?.v ?? erst, k.art, k.einheit)}`,
-			`höchster Wert ${wert_text(hoechst, k.art, k.einheit)}`
-		];
-		if (k.schwelle !== null) teile.push(`Schwelle ${wert_text(k.schwelle, k.art, k.einheit)}`);
-		const satz = teile.join(', ');
-		return satz.endsWith('.') ? satz : `${satz}.`;
-	});
 </script>
 
 <div class="kurve" class:laedt aria-busy={!k} bind:clientHeight={hoehe}>
 	{#if !k}
-		<p class="jetzt"><span class="zahl">&nbsp;</span></p>
+		<p class="jetzt" aria-hidden="true"><span class="zahl">&nbsp;</span></p>
 	{:else if letzter}
-		<p class="jetzt" in:fade={{ duration: 200 }}>
+		<p class="jetzt" aria-hidden="true" in:fade={{ duration: 200 }}>
 			<span class="zahl">{wert_text(letzter.v, k.art, k.einheit)}</span>
 			<span class="dazu">{ist_jetzt ? 'jetzt' : 'zuletzt'}{#if k.schwelle !== null}&nbsp;· Schwelle {wert_text(k.schwelle, k.art, k.einheit)}{/if}</span>
 		</p>
 	{/if}
 	<div class="flaeche" bind:clientWidth={breite}>
 		{#if leer}
-			<p class="keine">Für diesen Zeitraum gibt es keine Werte.</p>
+			<p class="keine">{OHNE_WERTE}</p>
 		{:else if k}
-			<svg width={breite} height={HOEHE} viewBox="0 0 {breite} {HOEHE}" role="img" aria-label={vorlesen} style:font-size="{achsenschrift}px" in:fade={{ duration: 200 }}>
+			<svg width={breite} height={HOEHE} viewBox="0 0 {breite} {HOEHE}" role="img" aria-label={kurve_satz(k, !ende)} style:font-size="{achsenschrift}px" in:fade={{ duration: 200 }}>
 				{#if ton}
 					<rect x={ton.x} y={RAND.oben} width={ton.breite} height={h} fill={farbe} opacity="0.1" />
 					{#if ton.beginn_sichtbar}

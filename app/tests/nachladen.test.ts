@@ -4,7 +4,7 @@
  * mehr weiß, und eine Änderung, die niemand holt.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { gewissheit, type Frische, type Lage, type Stand } from '#lib/frische';
+import { bestaetigt, gewissheit, type Frische, type Lage, type Stand } from '#lib/frische';
 import { abrufe_begleiten, aktualisieren, einsetzen, nachlader, nachladen, still_laden, weiterzaehlen, type Nachlader } from '#lib/nachladen';
 import { wechsel_absichern } from '#lib/seitenwechsel';
 
@@ -337,6 +337,75 @@ describe('Entwarnen nur mit Beleg', () => {
 	});
 });
 
+describe('Kommt auf diesem Gerät eine Mitteilung an', () => {
+	it('entwarnt die Seite sofort nicht mehr, wenn ihr fehlt, wovon sie spricht, auch ohne Leitung', async () => {
+		l.leitung(false);
+		server.nummer++;
+		l.gepusht(stand());
+		expect(entwarnt()).toBe(false);
+		await geht(300);
+		expect([seite!.nummer, entwarnt()]).toEqual([41, true]);
+	});
+
+	it('gilt auch keine Antwort mehr, nach der schon vorher gefragt war', async () => {
+		l.ruhen();
+		l.aufwachen();
+		await geht(200);
+		server.nummer++;
+		l.gepusht(null);
+		await geht(100); // hier wäre die erste da
+		expect(entwarnt()).toBe(false);
+		await geht(200);
+		expect([seite!.nummer, entwarnt()]).toEqual([41, true]);
+	});
+
+	it('geschieht nichts, wenn sie es schon zeigt oder ruht', async () => {
+		l.gepusht(stand());
+		expect([entwarnt(), abrufe]).toEqual([true, []]);
+		l.ruhen();
+		l.gepusht(null);
+		await geht(1000);
+		expect(abrufe).toEqual([]);
+	});
+});
+
+describe('Die Zahl am App-Symbol', () => {
+	/** Wie beim Öffnen: Die Daten kamen mit dem HTML, gefragt hat die Seite selbst noch nichts. */
+	const oeffnen = () => {
+		l.ruhen();
+		rahmen = seite = { ...stand(), gefragt: 0 };
+		l = nachlader({ gezeigt: () => [rahmen, seite], laden, sagen: (x) => (zuletzt = x) });
+	};
+	const fest = () => entwarnt() && bestaetigt(rahmen, zuletzt);
+
+	it('gilt erst, wenn die Leitung sagt, dass seit dem HTML nichts geschah', () => {
+		oeffnen();
+		expect([entwarnt(), fest()]).toEqual([true, false]);
+		l.gemeldet(stand(), true);
+		expect(fest()).toBe(true);
+	});
+
+	it('nicht, wenn etwas geschah, während das HTML unterwegs war: erst mit der nächsten Antwort', async () => {
+		oeffnen();
+		server.nummer++;
+		l.gemeldet(stand(), true);
+		expect(fest()).toBe(false);
+		await geht(299);
+		expect(fest()).toBe(false);
+		await geht(1);
+		expect(fest()).toBe(true);
+	});
+
+	it('auch ohne Leitung, sobald die Seite selbst gefragt hat', async () => {
+		oeffnen();
+		l.gemeldet(null);
+		l.leitung(false);
+		expect(fest()).toBe(false);
+		await geht(1000);
+		expect(fest()).toBe(true);
+	});
+});
+
 describe('Nach der eigenen Aktion', () => {
 	/** Wie lange `nachladen` wartet. */
 	async function gewartet() {
@@ -426,11 +495,14 @@ describe('Solange die Leitung nicht steht', () => {
 });
 
 describe('Herunterziehen', () => {
+	/** Steht am Ende alles neu da? Davon hängt ab, was VoiceOver sagt. */
+	let frisch: boolean | null;
 	/** Wann ist der Kringel fertig? */
 	async function ziehen() {
 		const anfang = Date.now();
 		let nach = -1;
-		void aktualisieren().then(() => (nach = Date.now() - anfang));
+		frisch = null;
+		void aktualisieren().then((ja) => ((nach = Date.now() - anfang), (frisch = ja)));
 		await geht(0);
 		return () => nach;
 	}
@@ -442,7 +514,7 @@ describe('Herunterziehen', () => {
 		const nach = await ziehen();
 		expect(entwarnt()).toBe(true); // Zweifel macht das Ziehen keinen
 		await geht(2000);
-		expect(nach()).toBe(300);
+		expect([nach(), frisch]).toEqual([300, true]);
 		aendern();
 		await geht(2000);
 		expect(abrufe.map((a) => a.alles)).toEqual([true, false]);
@@ -465,13 +537,13 @@ describe('Herunterziehen', () => {
 		await geht(4900);
 		expect([nach(), entwarnt()]).toEqual([-1, true]);
 		await geht(200);
-		expect([nach(), entwarnt(), zuletzt.ratlos]).toEqual([5000, false, true]);
+		expect([nach(), frisch, entwarnt(), zuletzt.ratlos]).toEqual([5000, false, false, true]);
 		// Das nächste Ziehen fragt sichtbar neu, und das, was fehlte, holt es auch.
 		server.weg = false;
 		const noch_einmal = await ziehen();
 		expect(zuletzt.ratlos).toBe(false);
 		await geht(400);
-		expect([noch_einmal(), entwarnt(), abrufe.at(-1)!.alles]).toEqual([300, true, true]);
+		expect([noch_einmal(), frisch, entwarnt(), abrufe.at(-1)!.alles]).toEqual([300, true, true, true]);
 	});
 });
 

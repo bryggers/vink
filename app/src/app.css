@@ -265,6 +265,9 @@
 	   Auslauf statt einer Haarlinie. */
 	--kopfgrund: color-mix(in srgb, var(--flaeche-tief) 90%, transparent);
 	--rand-auslauf: 14px;
+	/* Unschärfe über der Leiste unten, in zwei Stufen. Hier, weil auch das Bild eines Seitenwechsels sie braucht. */
+	--rand-fein: linear-gradient(to bottom, transparent, #000 30%);
+	--rand-weich: linear-gradient(to bottom, transparent 18%, #000 60%);
 	/* Tab-Kapsel am iPhone: 58 px hoch, Radius 29. Mit dem Abstand zum
 	   unteren Rand wird sie konzentrisch zur Bildschirmecke. Über dem
 	   Home-Indikator 18 px (34 − 16), ohne ihn 16 px. */
@@ -350,11 +353,23 @@ a[href^='/'] img {
 	bottom: calc(-1 * var(--rand-auslauf));
 	left: -100vw;
 	right: -100vw;
-	background: var(--kopfgrund);
-	-webkit-backdrop-filter: saturate(150%) blur(12px);
-	backdrop-filter: saturate(150%) blur(12px);
+}
+
+/* Unschärfe und Farbe getrennt: Während die Seite schiebt, fehlt nur die Unschärfe, und nur sie blendet danach ein (Seite.svelte). */
+.leisten-grund::before,
+.leisten-grund::after {
+	content: '';
+	position: absolute;
+	inset: 0;
 	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--rand-auslauf) - 6px), transparent);
 	mask-image: linear-gradient(to bottom, #000 calc(100% - var(--rand-auslauf) - 6px), transparent);
+}
+.leisten-grund::before {
+	-webkit-backdrop-filter: saturate(150%) blur(12px);
+	backdrop-filter: saturate(150%) blur(12px);
+}
+.leisten-grund::after {
+	background: var(--kopfgrund);
 }
 
 /*
@@ -409,10 +424,12 @@ a[href^='/'] img {
      (WebKit-Bug 175497, Stand Safari 27); auf iPhone und iPad greift
      deshalb zusätzlich „Kontrast erhöhen“ (prefers-contrast: more). */
 @media (min-width: 768px) and (min-height: 500px), (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-	.leisten-grund {
+	.leisten-grund::before {
+		display: none;
+	}
+
+	.leisten-grund::after {
 		background: var(--flaeche-tief);
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
 		-webkit-mask-image: none;
 		mask-image: none;
 		box-shadow: 0 0.5px 0 var(--linie);
@@ -510,7 +527,7 @@ button {
 
 /* Unter dem Finger werden Zeilen grau (siehe dort), alle übrigen Knöpfe blasser,
    überall gleich stark. Was hier ausgenommen ist, wird selbst grau. */
-button:active:not(:disabled, .zeile, .kern, .blatt-zeile, .blatt-knopfzeile, .segmente > *, .gruppe-knoepfe > *, [role='menuitem'], [role='checkbox'], .wahl > *, .ausdruck),
+button:active:not(:disabled, [aria-disabled='true'], .zeile, .kern, .blatt-zeile, .blatt-knopfzeile, .segmente > *, .gruppe-knoepfe > *, [role='menuitem'], [role='checkbox'], .wahl > *, .ausdruck),
 a:is(.zurueck, .voll, .ton, .haupt, .neben, .knopf-voll, .mehr, .verweis):active,
 p a:active {
 	opacity: 0.6;
@@ -561,7 +578,7 @@ label.spuerbar.fleck {
 	border-radius: 50%;
 }
 
-:disabled > label.spuerbar {
+:is(:disabled, [aria-disabled='true']) > label.spuerbar {
 	pointer-events: none;
 }
 
@@ -586,6 +603,11 @@ label.spuerbar.fleck {
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
+}
+
+/* Wo eine Ansage steht (lib/ansage.ts). Am Ende der Seite machte sie sie sonst einen Punkt länger. */
+.ansage {
+	top: 0;
 }
 
 /* --- Gruppierte Listen (lists-and-tables.md, Stil „inset grouped“) --- */
@@ -726,7 +748,7 @@ button.zeile:active,
    Liste ab. Am iPhone greift beides nicht (kein Hover, kein Fokusring). */
 @media (hover: hover) and (pointer: fine) {
 	a.zeile:hover,
-	button.zeile:not(:disabled):hover {
+	button.zeile:not(:disabled, [aria-disabled='true']):hover {
 		background: color-mix(in srgb, var(--text) 4%, transparent);
 	}
 }
@@ -783,7 +805,7 @@ button.zeile:active,
 	color: var(--schwere-kritisch); /* --zerstoerend ist die Fläche, als Schrift im Dunkeln zu schwach */
 }
 
-.zeile.knopf:disabled {
+.zeile.knopf:is(:disabled, [aria-disabled='true']) {
 	color: var(--ruhend-inhalt);
 }
 
@@ -1293,19 +1315,20 @@ html.einstellungen-offen body {
 @media (prefers-reduced-motion: no-preference) {
 	/* Der Rahmen bleibt stehen: Leiste, Unschärfe darunter und ein Hinweis mit „Rückgängig“. Nur
 	   während es schiebt, das Einklappen der Seitenleiste (iPad, Mac) ist auch ein Übergang. */
-	html[data-richtung] .navigation {
+	html[data-richtung]:not(.einstellungen-offen) .navigation {
 		view-transition-name: leiste;
 	}
-	html[data-richtung] .rand-unten {
+	html[data-richtung]:not(.einstellungen-offen) .rand-unten {
 		view-transition-name: leistenrand;
+	}
+	html[data-richtung]:not(.einstellungen-offen) .rand-unten.fein {
+		view-transition-name: rand-fein;
+	}
+	html[data-richtung]:not(.einstellungen-offen) .rand-unten.weich {
+		view-transition-name: rand-weich;
 	}
 	html[data-richtung] .platz:popover-open {
 		view-transition-name: hinweis;
-	}
-	/* Im Standbild fehlt die Unschärfe über der Leiste. Danach blendet sie ein, sonst spränge der Text dort auf einmal von scharf auf weich. */
-	html:not([data-richtung]) .rand-unten::before,
-	html:not([data-richtung]) .rand-unten::after {
-		animation: rand-kommt 0.3s ease-out;
 	}
 	/* Oben bleiben die beiden Ecken auch stehen: „‹ …“ und die Knöpfe rechts blenden an ihrem Platz über, nur der Inhalt schiebt. */
 	html[data-richtung] .leiste > .ecke:nth-of-type(1) {
@@ -1317,18 +1340,50 @@ html.einstellungen-offen body {
 	/* So und nicht anders: Mit bewegter Gruppe wandert die Leiste in Safari weg, ohne das alte Bild darin verschwindet sie. */
 	::view-transition-group(leiste),
 	::view-transition-group(leistenrand),
+	::view-transition-group(rand-fein),
+	::view-transition-group(rand-weich),
 	::view-transition-group(hinweis),
 	::view-transition-group(ecke-links),
 	::view-transition-group(ecke-rechts) {
 		animation-name: none;
 	}
-	/* Ein Standbild kennt keine Unschärfe dahinter, seine Hülle schon. Ab 768 px ist die Leiste deckend. */
+	/* Ein Standbild kennt keine Unschärfe dahinter, seine Hülle schon. Ab 768 px ist die Leiste deckend.
+	   Und wer einen Namen trägt, zeigt Kindern nicht mehr, was hinter ihm liegt: Eine Unschärfe braucht deshalb
+	   ihren eigenen Namen. Lag sie im Rand, war der Text an der Leiste schon scharf, ehe sich etwas bewegte. */
 	@media (max-width: 767.98px), (max-height: 499.98px) {
 		::view-transition-group(leiste) {
 			border-radius: 999px;
 			-webkit-backdrop-filter: blur(16px) saturate(170%);
 			backdrop-filter: blur(16px) saturate(170%);
 		}
+		::view-transition-group(rand-fein) {
+			-webkit-backdrop-filter: blur(3px);
+			backdrop-filter: blur(3px);
+			-webkit-mask-image: var(--rand-fein);
+			mask-image: var(--rand-fein);
+		}
+		::view-transition-group(rand-weich) {
+			-webkit-backdrop-filter: blur(12px);
+			backdrop-filter: blur(12px);
+			-webkit-mask-image: var(--rand-weich);
+			mask-image: var(--rand-weich);
+		}
+	}
+
+	/* Hat nur eine der beiden Seiten einen Rahmen, blendet er samt seiner Unschärfe. Sonst stünde die bis zuletzt als Fleck auf der
+	   anderen. Unter den Einstellungen liegt er im Dunkeln und gehört zu ihrer Seite: Dort trägt er keinen Namen. */
+	html[data-rahmen-neu]::view-transition-group(leiste),
+	html[data-rahmen-neu]::view-transition-group(leistenrand),
+	html[data-rahmen-neu]::view-transition-group(rand-fein),
+	html[data-rahmen-neu]::view-transition-group(rand-weich) {
+		animation: blende 0.38s both;
+	}
+	html:is(.einstellungen-offen, :not(:has(.navigation)))::view-transition-group(leiste),
+	html:is(.einstellungen-offen, :not(:has(.navigation)))::view-transition-group(leistenrand),
+	html:is(.einstellungen-offen, :not(:has(.navigation)))::view-transition-group(rand-fein),
+	html:is(.einstellungen-offen, :not(:has(.navigation)))::view-transition-group(rand-weich) {
+		/* Nicht `blende` mit `reverse`: Das erbten die Aufnahmen darin, und die Symbole blendeten ein statt aus. */
+		animation: blende-weg 0.38s both;
 	}
 
 	html[data-richtung]::view-transition-old(root),
@@ -1355,8 +1410,13 @@ html.einstellungen-offen body {
 	}
 }
 
-@keyframes rand-kommt {
+@keyframes blende {
 	from {
+		opacity: 0;
+	}
+}
+@keyframes blende-weg {
+	to {
 		opacity: 0;
 	}
 }

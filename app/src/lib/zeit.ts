@@ -77,18 +77,23 @@ export function dauer(ms: number): string {
 	return h % 24 ? `${t}\u00a0Tg. ${h % 24}\u00a0Std.` : `${t}\u00a0Tg.`;
 }
 
-/** Dauer ausgeschrieben für Vorlesen: „2 Stunden 13 Minuten“. */
-export function dauer_vorlesen(ms: number): string {
-	// Einzahl für „1“: „1 Stunde 5 Minuten“, nicht „1 Stunden“.
-	return schlicht(dauer(ms))
-		.replace(/\b1 Sek\./, '1 Sekunde')
-		.replace(/\b1 Min\./, '1 Minute')
-		.replace(/\b1 Std\./, '1 Stunde')
-		.replace(/\b1 Tg\./, '1 Tag')
-		.replace('Sek.', 'Sekunden')
-		.replace('Min.', 'Minuten')
-		.replace('Std.', 'Stunden')
-		.replace('Tg.', 'Tage');
+const EINHEITEN: Record<string, [eine: string, viele: string]> = { Sek: ['Sekunde', 'Sekunden'], Min: ['Minute', 'Minuten'], Std: ['Stunde', 'Stunden'], Tg: ['Tag', 'Tage'] };
+const WOCHENTAGE: Record<string, string> = { Mo: 'Montag', Di: 'Dienstag', Mi: 'Mittwoch', Do: 'Donnerstag', Fr: 'Freitag', Sa: 'Samstag', So: 'Sonntag' };
+const MONATE: Record<string, string> = { Jan: 'Januar', Feb: 'Februar', Apr: 'April', Aug: 'August', Sept: 'September', Okt: 'Oktober', Nov: 'November', Dez: 'Dezember' };
+
+/**
+ * Derselbe Text für die Vorlesestimme. „9 Min.“ läse sie als „neun Min“, „3 Tg.“ als „drei T G“ und
+ * „Mo., 15. Dez.“ auch nicht besser. Auf dem Schirm steht weiter die kurze Fassung (components/Kurz.svelte).
+ */
+export function ausgeschrieben(text: string): string {
+	return schlicht(text)
+		.replace(/(\b(?:seit|vor|in) )?(\d+(?:,\d+)?) (Sek|Min|Std|Tg)\./gi, (_, davor: string = '', n: string, kurz: string) => {
+			const [eine, viele] = EINHEITEN[kurz[0].toUpperCase() + kurz.slice(1).toLowerCase()];
+			return `${davor}${n} ${n === '1' ? eine : davor && viele === 'Tage' ? 'Tagen' : viele}`;
+		})
+		// Safari schreibt „Mo. 15. Dez.“, Node und Chrome „Mo., 15. Dez.“.
+		.replace(/\b(Mo|Di|Mi|Do|Fr|Sa|So)\.,? (?=\d)/g, (_, tag: string) => `${WOCHENTAGE[tag]}, `)
+		.replace(/(\d\.) (Jan|Feb|Apr|Aug|Sept|Okt|Nov|Dez)\./g, (_, tag: string, monat: string) => `${tag} ${MONATE[monat]}`);
 }
 
 /** „vor 5 Min.“, „gerade eben“ */
