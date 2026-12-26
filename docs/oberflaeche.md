@@ -129,10 +129,10 @@ Was man dabei leicht wieder kaputtmacht:
   Alarms, sonst aus einem Label für Gerätenamen (`benannt` in `lib/alarm.ts`). Steht er
   nirgends, bleibt es bei der Überschrift.
 - **Unter „Stumm“ steht dieselbe Zeile wie auf „Aktiv“,** gekürzt auf zwei, bei großer Schrift
-  ganz, und auch noch, wenn der Alarm vorbei ist. Labels sagen oft nur dem Programm etwas, das
-  sie schreibt. Sie stehen dort nur, wenn die Schaltung mehr als einen Alarm meint, ein anderer
-  derselben Regel bis auf den Messwert dasselbe sagt, der Alarm keine Beschreibung hat oder Vink
-  ihn nicht kennt.
+  ganz. Ist der Alarm vorbei, steht „Zuletzt:“ davor, denn „Der Strom ist weg“ stimmt dann
+  nicht mehr. Labels sagen oft nur dem Programm etwas, das sie schreibt. Sie stehen dort nur,
+  wenn die Schaltung mehr als einen Alarm meint, ein anderer derselben Regel bis auf den Messwert
+  dasselbe sagt, der Alarm keine Beschreibung hat oder Vink ihn nicht kennt.
 - **„Regel stummschalten“ nimmt Kritisches aus,** wenn die Regel keine feste Schwere nennt.
   Es ganz stumm zu schalten ist ein eigener Knopf darunter, und beide sagen vorher, welche
   Regeln es sonst noch trifft.

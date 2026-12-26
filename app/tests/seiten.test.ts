@@ -185,9 +185,13 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		await funk('Uralt', labels, { fingerabdruck: 'bad', beginn: in_h(-900), zustand: 'behoben', ende: in_h(-800) });
 		const flur = await funk('Bewegungsmelder Flur');
 		await schalten(bad, 'dieser');
-		await vorbei(bad);
 		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), 'Fensterkontakt Bad']]);
+		await vorbei(bad);
+		expect(await unter_stumm()).toEqual([[summary, `Zuletzt: ${zeile('Fensterkontakt Bad')}`, 'Fensterkontakt Bad']]);
 		await vorbei(flur);
+		expect(await unter_stumm()).toEqual([[summary, `Zuletzt: ${zeile('Fensterkontakt Bad')}`, summary]]);
+		// Fängt er wieder an, stimmt der Satz wieder.
+		await db.update(alarm).set({ zustand: 'feuert', ende: null }).where(eq(alarm.id, bad));
 		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), summary]]);
 	});
 
@@ -197,7 +201,7 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		const bad = await funk('Fensterkontakt Bad', labels, { absender: 'schluessel:2', fingerabdruck: 'schluessel:2:a' });
 		await schalten(bad, 'dieser');
 		await vorbei(bad);
-		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), summary]]);
+		expect(await unter_stumm()).toEqual([[summary, `Zuletzt: ${zeile('Fensterkontakt Bad')}`, summary]]);
 	});
 
 	it.each([zeile('Fensterkontakt Bad'), 'Fensterkontakt Bad antwortet gar nicht mehr.'])('auch wenn dasselbe Gerät schon einmal kritisch war: „%s“', async (description) => {
@@ -206,7 +210,7 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		const bad = await funk('Fensterkontakt Bad', { ...labels, severity: 'warning' });
 		await schalten(bad, 'dieser');
 		await vorbei(bad);
-		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), summary]]);
+		expect(await unter_stumm()).toEqual([[summary, `Zuletzt: ${zeile('Fensterkontakt Bad')}`, summary]]);
 	});
 
 	it('sind zwei stumm und beide vorbei, heißt jeder weiter wie sein Gerät', async () => {
@@ -254,7 +258,7 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		await schalten(bad, 'dieser');
 		await schalten(flur, 'dieser');
 		await vorbei(bad);
-		expect((await unter_stumm()).map(([, z]) => z).sort()).toEqual([zeile('Bewegungsmelder Flur'), zeile('Fensterkontakt Bad')]);
+		expect((await unter_stumm()).map(([, z]) => z).sort()).toEqual([zeile('Bewegungsmelder Flur'), `Zuletzt: ${zeile('Fensterkontakt Bad')}`]);
 	});
 
 	it('nicht, wenn sie alle seiner Art meint oder mehr treffen könnte als ihn', async () => {
@@ -283,7 +287,7 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		// Diese endet zuletzt und steht deshalb unten.
 		const [mehrere, ...beide] = (await unter_stumm()).reverse();
 		expect(mehrere).toEqual(['Mehrere Alarme', null, 'Mehrere Alarme']);
-		expect(beide.map(([, z]) => z).sort()).toEqual([zeile('Fensterkontakt Bad'), null]);
+		expect(beide.map(([, z]) => z).sort()).toEqual([`Zuletzt: ${zeile('Fensterkontakt Bad')}`, null]);
 		expect(beide.map(([titel]) => titel)).toEqual([summary, summary]);
 		await db.delete(alarm);
 		expect((await unter_stumm()).map(([titel]) => titel)).toEqual(['FunkStumm', 'FunkStumm', 'Mehrere Alarme']);

@@ -88,8 +88,8 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			kommentar: s.comment,
 			titel,
 			heisst: einer ? benannt(einer, neben(einer)) : titel,
-			// Dieselben Worte wie auf „Aktiv“, denn Labels sagen oft nur dem Programm etwas, das sie schreibt.
-			zeile: (einer && gesagt.get(worte(einer))?.size === 1 && beschreibung(einer)) || null,
+			// Dieselben Worte wie auf „Aktiv“, denn Labels sagen oft nur dem Programm etwas, das sie schreibt. Nach dem Ende stimmen sie nicht mehr: „Zuletzt: Der Strom ist weg“.
+			zeile: einer && beschreibung(einer) && gesagt.get(worte(einer))?.size === 1 ? `${getroffen.length ? '' : 'Zuletzt: '}${beschreibung(einer)}` : null,
 			wartung,
 			geplant: false,
 			// Über die Schnittstelle kann eine Wartung auch Kritisches stummschalten.

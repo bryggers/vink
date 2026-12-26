@@ -2,6 +2,10 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.4.5 (2026-12-26)
+
+- Ist ein stummer Alarm vorbei und die Stummschaltung gilt noch, steht unter „Stumm“ „Zuletzt:“ vor seiner Zeile. Bisher las sie sich, als wäre es noch so: „Der Strom ist weg, usv1 läuft auf Akku.“
+
 ## 0.4.4 (2026-12-26)
 
 - Unter „Stumm“ steht jetzt dieselbe Zeile wie auf „Aktiv“, etwa „Fensterkontakt Bad 5 %“. Bisher standen dort die Labels, bei manchen Quellen also nur eine Kennung. Ist der Alarm vorbei und die Stummschaltung gilt noch, bleibt es dabei. Sagen zwei Alarme einer Regel bis auf den Messwert dasselbe, stehen dort weiter die Labels.
