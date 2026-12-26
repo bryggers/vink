@@ -41,7 +41,11 @@ describe('Ein Alarm von mehreren heißt wie sein Gerät', () => {
 		['ohne „Auf“', { host: 'web' }, 'Auf web ist die Platte voll.', 'web'],
 		['ohne den Satz davor', { ups: 'usv1' }, 'Der Strom ist weg, usv1 läuft auf Akku.', 'usv1'],
 		['steht es weit hinten, allein', { host: 'web' }, 'Die letzte vollständige und geprüfte Sicherung von web ist drei Tage alt.', 'web'],
-		['auch auf Englisch', { instance: 'nas:9100' }, 'Filesystem on /dev/sda1 at nas:9100 has only 3 % left.', 'Filesystem on /dev/sda1 at nas:9100']
+		['auch auf Englisch', { instance: 'nas:9100' }, 'Filesystem on /dev/sda1 at nas:9100 has only 3 % left.', 'Filesystem on /dev/sda1 at nas:9100'],
+		['ohne den Messwert davor', { service: 'node' }, '12.5% of the metrics/node targets in monitoring are down.', 'metrics/node'],
+		['ohne halbe Klammer', { raum: 'Bad' }, 'Fenster (Bad, oben) ist offen.', 'Bad'],
+		['ohne Auszeichnung', { host: 'web' }, '**web** antwortet nicht.', 'web'],
+		['und ohne HTML', { host: 'web' }, 'Der Server <b>web</b> antwortet nicht.', 'Der Server web']
 	])('%s', (_, labels, text, name) => expect(neben(labels, text)).toBe(name));
 
 	it('ein Label, das auch der andere hat, unterscheidet nichts', () => {
@@ -65,6 +69,31 @@ describe('Ein Alarm von mehreren heißt wie sein Gerät', () => {
 		// „Bad“ steckt in „Badlicht“, ist es aber nicht. Ebenso „web“ in „web-2“.
 		expect(neben({ area: 'Bad' }, 'Badlicht antwortet nicht.')).toBe('Badlicht antwortet nicht');
 		expect(neben({ gruppe: 'web' }, 'web-2 antwortet nicht.')).toBe('web-2 antwortet nicht');
+	});
+
+	it('sagen zwei dasselbe, ist es kein Name: Dann bleibt die Überschrift', () => {
+		const paar = (text: (h: string) => string, schluessel = 'host') => ['nas', 'web'].map((h) => alarm({ [schluessel]: h }, text(h), 'Last ist hoch'));
+		for (const text of [() => 'Die Auslastung liegt über 90 %.', (h: string) => `CPU load is ${h === 'nas' ? 94 : 97}%`, (h: string) => `Container CPU utilization is above 80%\n  VALUE = 91\n  LABELS = map[host:${h}]`]) {
+			const [a, b] = paar(text);
+			expect([benannt(a, [b]), benannt(b, [a])]).toEqual(['Last ist hoch', 'Last ist hoch']);
+		}
+		// Ein Label für Gerätenamen sagt es trotzdem.
+		const [a, b] = paar(() => 'Die Auslastung liegt über 90 %.', 'device');
+		expect([benannt(a, [b]), benannt(b, [a])]).toEqual(['nas', 'web']);
+	});
+
+	it('ein Label für den Zustand ist kein Name', () => {
+		expect(neben({ state: 'offline' }, 'Drucker im Arbeitszimmer ist seit heute früh nicht mehr da: offline.')).toBe('Drucker im Arbeitszimmer ist seit heute …');
+	});
+
+	it('bleibt von der Zeile nichts übrig, steht die Überschrift da und nie ein leerer Name', () => {
+		for (const text of ['…', '!!!', '(94 %)', '-5 %', '„“', '**']) expect(neben({ nr: '7' }, text), text).toBe('Funkgerät meldet sich nicht');
+	});
+
+	it('eine endlose Zeile hält nichts auf', () => {
+		const beginn = performance.now();
+		for (const z of [' ', '-', '9', '(']) neben({ nr: '7' }, `x${z.repeat(200_000)}x`);
+		expect(performance.now() - beginn).toBeLessThan(500);
 	});
 
 	it('steht das Gerät nicht in der Zeile, aber in einem Label, zählt das', () => {

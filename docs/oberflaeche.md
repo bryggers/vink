@@ -126,10 +126,13 @@ Was man dabei leicht wieder kaputtmacht:
 - **Einer von mehreren heißt wie sein Gerät.** Stehen unter einer Überschrift mehrere Alarme
   und jemand schaltet einen davon stumm, heißt es „Fensterkontakt Bad“ stumm bis 16:20. Mit
   der Überschrift läse es sich, als wären alle stumm. Den Namen nimmt Vink aus der Zeile des
-  Alarms (`benannt` in `lib/alarm.ts`).
-- **Unter „Stumm“ steht dieselbe Zeile wie auf „Aktiv“,** auch wenn der Alarm inzwischen vorbei
-  ist. Labels stehen dort nur, wenn die Schaltung mehr als einen Alarm meint oder er keine
-  Beschreibung hat: Manche sagen nur dem Programm etwas, das sie schreibt.
+  Alarms, sonst aus einem Label für Gerätenamen (`benannt` in `lib/alarm.ts`). Steht er
+  nirgends, bleibt es bei der Überschrift.
+- **Unter „Stumm“ steht dieselbe Zeile wie auf „Aktiv“,** gekürzt auf zwei, bei großer Schrift
+  ganz, und auch noch, wenn der Alarm vorbei ist. Labels sagen oft nur dem Programm etwas, das
+  sie schreibt. Sie stehen dort nur, wenn die Schaltung mehr als einen Alarm meint, ein anderer
+  derselben Regel bis auf den Messwert dasselbe sagt, der Alarm keine Beschreibung hat oder Vink
+  ihn nicht kennt.
 - **„Regel stummschalten“ nimmt Kritisches aus,** wenn die Regel keine feste Schwere nennt.
   Es ganz stumm zu schalten ist ein eigener Knopf darunter, und beide sagen vorher, welche
   Regeln es sonst noch trifft.

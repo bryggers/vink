@@ -476,9 +476,17 @@ export async function einzeln(id: number): Promise<Alarm | null> {
 	return a ?? null;
 }
 
-/** Von jedem Alarm mit einem dieser Namen das letzte Mal, auch wenn er vorbei ist. */
+/**
+ * Von jedem Alarm mit einem dieser Namen das letzte Mal, auch wenn er vorbei ist,
+ * aus den letzten 90 Tagen. Derselbe heißt: dieselben Labels, egal, wer ihn schickt.
+ */
 export function je_alarm_zuletzt(namen: string[]): Promise<Alarm[]> {
-	return db.selectDistinctOn([alarm.fingerabdruck]).from(alarm).where(inArray(alarm.name, namen)).orderBy(alarm.fingerabdruck, desc(alarm.beginn));
+	const ab = new Date(Date.now() - 90 * 86400_000);
+	return db
+		.selectDistinctOn([alarm.labels])
+		.from(alarm)
+		.where(and(inArray(alarm.name, namen), or(isNull(alarm.ende), gt(alarm.ende, ab))))
+		.orderBy(alarm.labels, desc(alarm.beginn));
 }
 
 /** Frühere Male desselben Alarms (gleicher Fingerabdruck). */

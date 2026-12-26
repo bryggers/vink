@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { bereiche_fuer_wartung } from '#lib/bereiche';
-import { benannt, beschreibung, LEISE_LABELS, ueberschrift } from '#lib/alarm';
+import { benannt, beschreibung, LEISE_LABELS, ohne_messwert, ueberschrift } from '#lib/alarm';
 import { WARTUNG_DAUERN, WARTUNG_KOMMENTAR } from '#lib/stumm';
 import {
 	abgleicher_fuer,
@@ -52,17 +52,32 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 	// Ist der Alarm vorbei, gilt die Schaltung noch weiter. Dann heißt sie, wie er zuletzt hieß.
 	const vorbei = einzeln.filter((s) => treffer(s, feuernd).length === 0).flatMap((s) => name_aus(s) ?? []);
 	const zuletzt = vorbei.length ? await je_alarm_zuletzt(vorbei) : [];
+	const lage = new Map(
+		einzeln.map((s) => {
+			const getroffen = treffer(s, feuernd);
+			const bekannt = getroffen.length || !name_aus(s) ? getroffen : treffer(s, zuletzt);
+			// So entsteht sie an einem einzelnen Alarm: Sie nennt alle seine Labels. Nennt sie nur den Namen, meint sie alle.
+			const nur_einer = s.matchers.length > 1 && bekannt.length === 1 && Object.keys(bekannt[0].labels).every((k) => s.matchers.some((m) => m.name === k && !m.isRegex && m.isEqual !== false));
+			return [s.id, { getroffen, bekannt, einer: nur_einer ? bekannt[0] : null }];
+		})
+	);
+	// Wer gemeint ist, sagen Name und Labels ohne die Schwere: Dasselbe Gerät als Warnung und als kritisch ist kein zweites.
+	const wer = new Map([...zuletzt, ...feuernd].map((a) => [a, JSON.stringify([a.name, ...Object.entries(a.labels).filter(([k]) => !LEISE_LABELS.has(k)).sort()])]));
+	const einzelne = [...feuernd, ...[...lage.values()].flatMap((l) => l.einer ?? [])];
+	const neben = (a: (typeof feuernd)[number]) => einzelne.filter((x) => wer.get(x) !== wer.get(a));
+	// Sagen zwei Alarme einer Regel dasselbe, etwa „Startet ständig neu“, unterscheiden sie nur die Labels.
+	const worte = (a: (typeof feuernd)[number]) => `${a.name}\n${ohne_messwert(a)}`;
+	const gesagt = new Map<string, Set<string>>();
+	for (const [a, w] of wer) gesagt.set(worte(a), (gesagt.get(worte(a)) ?? new Set()).add(w));
 
 	const schaltungen = einzeln.map((s) => {
-		const getroffen = treffer(s, feuernd);
+		const { getroffen, bekannt, einer } = lage.get(s.id)!;
 		const name = name_aus(s);
-		const bekannt = getroffen.length || !name ? getroffen : treffer(s, zuletzt);
 		const wartung = s.comment === WARTUNG_KOMMENTAR;
 		const umfang = umfang_lesen([s.matchers], umfeld);
-		// Überschrift wie in der Mitteilung, wenn ein Alarm sie kennt.
-		const titel = wartung ? 'Wartung' : bekannt.length ? ueberschrift(bekannt[0]) : (name ?? 'Mehrere Alarme');
-		// So entsteht sie an einem einzelnen Alarm: Sie nennt alle seine Labels.
-		const einer = bekannt.length === 1 && Object.keys(bekannt[0].labels).every((k) => s.matchers.some((m) => m.name === k && !m.isRegex && m.isEqual !== false)) ? bekannt[0] : null;
+		// Überschrift wie in der Mitteilung. Nennt die Regel darin das Gerät, trägt jeder Alarm eine andere, und keine gilt für alle.
+		const [ueberschrift_aller, ...weitere] = new Set(bekannt.map(ueberschrift));
+		const titel = wartung ? 'Wartung' : ueberschrift_aller && !weitere.length ? ueberschrift_aller : (name ?? 'Mehrere Alarme');
 		return {
 			id: s.id,
 			ids: [s.id],
@@ -72,9 +87,9 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			von: name_von(s.createdBy),
 			kommentar: s.comment,
 			titel,
-			heisst: einer ? benannt(einer, feuernd.filter((a) => a !== einer)) : titel,
-			// Dieselben Worte wie auf „Aktiv“. Labels sagen oft nur dem Programm etwas, das sie schreibt.
-			zeile: (einer && beschreibung(einer)) || null,
+			heisst: einer ? benannt(einer, neben(einer)) : titel,
+			// Dieselben Worte wie auf „Aktiv“, denn Labels sagen oft nur dem Programm etwas, das sie schreibt.
+			zeile: (einer && gesagt.get(worte(einer))?.size === 1 && beschreibung(einer)) || null,
 			wartung,
 			geplant: false,
 			// Über die Schnittstelle kann eine Wartung auch Kritisches stummschalten.

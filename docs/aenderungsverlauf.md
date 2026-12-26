@@ -4,11 +4,12 @@ Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
 ## 0.4.4 (2026-12-26)
 
-- Unter „Stumm“ steht jetzt dieselbe Zeile wie auf „Aktiv“, etwa „Fensterkontakt Bad 5 %“. Bisher standen dort die Labels, bei manchen Quellen also nur eine Kennung. Ist der Alarm vorbei und die Stummschaltung gilt noch, bleibt es dabei.
+- Unter „Stumm“ steht jetzt dieselbe Zeile wie auf „Aktiv“, etwa „Fensterkontakt Bad 5 %“. Bisher standen dort die Labels, bei manchen Quellen also nur eine Kennung. Ist der Alarm vorbei und die Stummschaltung gilt noch, bleibt es dabei. Sagen zwei Alarme einer Regel bis auf den Messwert dasselbe, stehen dort weiter die Labels.
+- Meint eine Stummschaltung Alarme mit verschiedenen Überschriften, steht dort der Name der Regel oder „Mehrere Alarme“. Bisher war es die Überschrift des ersten.
 
 ## 0.4.3 (2026-12-26)
 
-- Wer einen von mehreren gleichen Alarmen stummschaltet, liest jetzt, welchen: „Fensterkontakt Bad“ stumm bis 16:20. Bisher stand dort die Überschrift der Regel, als wären alle stumm. Ebenso beim Verlängern und Aufheben.
+- Wer einen von mehreren gleichen Alarmen stummschaltet, liest jetzt, welchen: „Fensterkontakt Bad“ stumm bis 16:20. Bisher stand dort die Überschrift der Regel, als wären alle stumm. Ebenso beim Verlängern und Aufheben. Schreibt die Quelle das Gerät nicht dazu, bleibt es bei der Überschrift.
 
 ## 0.4.2 (2026-12-26)
 

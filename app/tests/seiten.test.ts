@@ -191,9 +191,70 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), summary]]);
 	});
 
-	it('ohne Beschreibung bleiben die Labels stehen', async () => {
-		await schalten(await funk('Fensterkontakt Bad', undefined, { annotationen: { summary } }), 'dieser');
+	it('auch wenn ihn inzwischen ein anderer Schlüssel meldet', async () => {
+		const labels = { device: 'Fensterkontakt Bad' };
+		await funk('Fensterkontakt Bad', labels, { absender: 'schluessel:1', fingerabdruck: 'schluessel:1:a', beginn: in_h(-90), zustand: 'behoben', ende: in_h(-80) });
+		const bad = await funk('Fensterkontakt Bad', labels, { absender: 'schluessel:2', fingerabdruck: 'schluessel:2:a' });
+		await schalten(bad, 'dieser');
+		await vorbei(bad);
+		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), summary]]);
+	});
+
+	it.each([zeile('Fensterkontakt Bad'), 'Fensterkontakt Bad antwortet gar nicht mehr.'])('auch wenn dasselbe Gerät schon einmal kritisch war: „%s“', async (description) => {
+		const labels = { instanz: '9f574e065cef1589' };
+		await funk('Fensterkontakt Bad', { ...labels, severity: 'critical' }, { schwere: 'critical', annotationen: { summary, description }, zustand: 'behoben', beginn: in_h(-90), ende: in_h(-80) });
+		const bad = await funk('Fensterkontakt Bad', { ...labels, severity: 'warning' });
+		await schalten(bad, 'dieser');
+		await vorbei(bad);
+		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), summary]]);
+	});
+
+	it('sind zwei stumm und beide vorbei, heißt jeder weiter wie sein Gerät', async () => {
+		for (const d of ['Fensterkontakt Bad', 'Bewegungsmelder Flur']) {
+			const id = await funk(d);
+			await schalten(id, 'dieser');
+			await vorbei(id);
+		}
+		expect((await unter_stumm()).map(([, , heisst]) => heisst).sort()).toEqual(['Bewegungsmelder Flur', 'Fensterkontakt Bad']);
+	});
+
+	it('sagen zwei dasselbe, unterscheiden sie die Labels', async () => {
+		const neustarts = { annotationen: { summary: 'Container startet ständig neu', description: 'Mehr als fünf Neustarts in einer Stunde.' } };
+		const [web, dbs] = [await funk('', { name: 'web' }, neustarts), await funk('', { name: 'db' }, neustarts)];
+		await schalten(web, 'dieser');
+		// Sagt es nur eine andere Regel, ist die Überschrift schon verschieden.
+		await funk('', { host: 'nas' }, { name: 'Neustarts', annotationen: { ...neustarts.annotationen, summary: 'Server startet ständig neu' } });
+		await db.update(alarm).set({ zustand: 'behoben', ende: in_h(0) }).where(eq(alarm.id, dbs));
+		expect((await unter_stumm())[0][1]).toBe('Mehr als fünf Neustarts in einer Stunde.');
+		await db.update(alarm).set({ zustand: 'feuert', ende: null }).where(eq(alarm.id, dbs));
+		await schalten(dbs, 'dieser');
+		const ohne_zeile = ['Container startet ständig neu', null, 'Container startet ständig neu'];
+		expect(await unter_stumm()).toEqual([ohne_zeile, ohne_zeile]);
+		await vorbei(web);
+		await vorbei(dbs);
+		expect(await unter_stumm()).toEqual([ohne_zeile, ohne_zeile]);
+	});
+
+	it('trägt der Alarm nur seinen Namen, meint die Schaltung alle seiner Art', async () => {
+		const id = await funk('Etwas', {}, { labels: { alertname: 'FunkStumm' } });
+		await schalten(id, 'dieser');
 		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
+	});
+
+	it('ohne Beschreibung bleiben die Labels stehen', async () => {
+		const bad = await funk('Fensterkontakt Bad', undefined, { annotationen: { summary } });
+		await schalten(bad, 'dieser');
+		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
+		await vorbei(bad);
+		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
+	});
+
+	it('ist von zweien einer vorbei, zählt der andere nicht doppelt', async () => {
+		const [bad, flur] = [await funk('Fensterkontakt Bad'), await funk('Bewegungsmelder Flur')];
+		await schalten(bad, 'dieser');
+		await schalten(flur, 'dieser');
+		await vorbei(bad);
+		expect((await unter_stumm()).map(([, z]) => z).sort()).toEqual([zeile('Bewegungsmelder Flur'), zeile('Fensterkontakt Bad')]);
 	});
 
 	it('nicht, wenn sie alle seiner Art meint oder mehr treffen könnte als ihn', async () => {
@@ -209,7 +270,7 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
 		await db.delete(stummschaltung);
 		// Diese trifft gerade nur einen und träfe doch mehr.
-		await db.insert(stummschaltung).values({ abgleicher: [gleich('device', 'Fensterkontakt Bad')], beginn: in_h(-1), ende: in_h(1), von: 'ben', kommentar: 'Fenster wird gestrichen' });
+		await db.insert(stummschaltung).values({ abgleicher: [gleich('alertname', 'FunkStumm'), gleich('device', 'Fensterkontakt Bad')], beginn: in_h(-1), ende: in_h(1), von: 'ben', kommentar: 'Fenster wird gestrichen' });
 		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
 	});
 
@@ -226,6 +287,27 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		expect(beide.map(([titel]) => titel)).toEqual([summary, summary]);
 		await db.delete(alarm);
 		expect((await unter_stumm()).map(([titel]) => titel)).toEqual(['FunkStumm', 'FunkStumm', 'Mehrere Alarme']);
+	});
+
+	it('nennt die Regel das Gerät schon in der Überschrift, gilt keine davon für alle', async () => {
+		const weg = (host: string, mehr: Partial<typeof alarm.$inferInsert> = {}) => funk('', { host }, { annotationen: { summary: `Server ${host} ist weg` }, ...mehr });
+		const nas = await weg('nas');
+		await schalten(nas, 'alle');
+		expect(await unter_stumm()).toEqual([['Server nas ist weg', null, 'Server nas ist weg']]);
+		await vorbei(nas);
+		expect(await unter_stumm()).toEqual([['Server nas ist weg', null, 'Server nas ist weg']]);
+		// Einer von vor einem halben Jahr zählt nicht mehr, einer von neulich schon.
+		await weg('alt', { zustand: 'behoben', beginn: in_h(-4400), ende: in_h(-4390) });
+		expect((await unter_stumm())[0][0]).toBe('Server nas ist weg');
+		await weg('web', { zustand: 'behoben', beginn: in_h(-440), ende: in_h(-430) });
+		expect(await unter_stumm()).toEqual([['FunkStumm', null, 'FunkStumm']]);
+		// Ist nur einer aktiv, seine. Bei zweien wieder keine.
+		const backup = await weg('backup');
+		expect((await unter_stumm())[0][0]).toBe('Server backup ist weg');
+		await weg('drucker');
+		expect((await unter_stumm())[0][0]).toBe('FunkStumm');
+		await vorbei(backup);
+		expect((await unter_stumm())[0][0]).toBe('Server drucker ist weg');
 	});
 });
 

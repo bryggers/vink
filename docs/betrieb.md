@@ -13,6 +13,18 @@ Vorher sichern. Migrationen laufen beim Start, vor dem Server; scheitert
 eine, startet Vink nicht und lässt die Datenbank, wie sie war. Was sich
 geändert hat, steht im [Änderungsverlauf](aenderungsverlauf.md).
 
+`git pull` holt den Stand von `main`, auch zwischen zwei
+[Releases](https://github.com/bryggers/vink/releases). Wer lieber bei denen
+bleibt, nimmt stattdessen die Nummer, hier die von 0.4.4:
+
+```sh
+git fetch --tags
+git checkout v0.4.4
+docker compose up -d --build vink
+```
+
+Danach geht `git pull` erst wieder nach `git checkout main`.
+
 ## Sicherung
 
 Wichtig sind zwei Dinge: die Datenbank und `/geheim` mit dem
