@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { bereiche_fuer_wartung } from '#lib/bereiche';
-import { LEISE_LABELS } from '#lib/alarm';
+import { benannt, LEISE_LABELS, ueberschrift } from '#lib/alarm';
 import { WARTUNG_DAUERN, WARTUNG_KOMMENTAR } from '#lib/stumm';
 import {
 	abgleicher_fuer,
@@ -52,6 +52,10 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 		const name = s.matchers.find((m) => m.name === 'alertname' && !m.isRegex && m.isEqual !== false)?.value;
 		const wartung = s.comment === WARTUNG_KOMMENTAR;
 		const umfang = umfang_lesen([s.matchers], umfeld);
+		// Überschrift wie in der Mitteilung, wenn ein feuernder Alarm sie kennt.
+		const titel = wartung ? 'Wartung' : getroffen.length ? ueberschrift(getroffen[0]) : (name ?? 'Mehrere Alarme');
+		// So entsteht sie an einem einzelnen Alarm: Sie nennt alle seine Labels.
+		const nur_einer = getroffen.length === 1 && Object.keys(getroffen[0].labels).every((k) => s.matchers.some((m) => m.name === k && !m.isRegex && m.isEqual !== false));
 		return {
 			id: s.id,
 			ids: [s.id],
@@ -60,8 +64,8 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			bis: s.endsAt,
 			von: name_von(s.createdBy),
 			kommentar: s.comment,
-			// Überschrift wie in der Mitteilung, wenn ein feuernder Alarm sie kennt.
-			titel: wartung ? 'Wartung' : (getroffen[0]?.annotationen.summary ?? name ?? 'Mehrere Alarme'),
+			titel,
+			heisst: nur_einer ? benannt(getroffen[0], feuernd.filter((a) => a !== getroffen[0])) : titel,
 			wartung,
 			geplant: false,
 			// Über die Schnittstelle kann eine Wartung auch Kritisches stummschalten.
@@ -92,6 +96,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			von: name_von(gruppe[0].createdBy),
 			kommentar: gruppe[0].comment,
 			titel: k.anlass,
+			heisst: k.anlass,
 			wartung: false,
 			geplant: true,
 			auch_kritisches: umfang.kritisch,

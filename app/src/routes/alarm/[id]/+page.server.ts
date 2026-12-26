@@ -1,10 +1,11 @@
 import { error, fail } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
+import { benannt } from '#lib/alarm';
 import { zerlegen } from '#lib/ausdruck';
 import { regel_finden, regel_pfad } from '#lib/regeln';
 import { bis } from '#lib/stumm';
-import { ALERTMANAGER, beenden, einzeln, frueher, haeufigkeit, je_tag } from '#lib/server/alarme';
+import { aktive, ALERTMANAGER, beenden, einzeln, frueher, haeufigkeit, je_tag } from '#lib/server/alarme';
 import { am_verbunden } from '#lib/server/alertmanager';
 import { alarm } from '#lib/server/db/schema';
 import { am_alarm_erledigen, erledigtes_zuruecknehmen, ist_was } from '#lib/server/erledigen';
@@ -36,7 +37,8 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 	const a = await einzeln(id_lesen(params.id));
 	if (!a) error(404, 'Diesen Alarm gibt es nicht mehr.');
 
-	const [vorher, mal, tage, stumm, werk, verbunden, messwerte, name_von, pleje] = await Promise.all([
+	const [feuernd, vorher, mal, tage, stumm, werk, verbunden, messwerte, name_von, pleje] = await Promise.all([
+		aktive(),
 		frueher(a.fingerabdruck, a.id),
 		haeufigkeit(a.name),
 		je_tag(30, a.name),
@@ -64,6 +66,7 @@ export const load: PageServerLoad = async ({ params, depends, locals }) => {
 			id: a.id,
 			mal: a.mal,
 			name: a.name,
+			heisst: benannt(a, feuernd.filter((x) => x.id !== a.id)),
 			schwere: a.schwere,
 			zustand: a.zustand,
 			unterdrueckt: a.unterdrueckt,

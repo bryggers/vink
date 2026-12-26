@@ -1,4 +1,5 @@
 /** Was die Alarmseite und „Regeln“ zu sehen bekommen (`load` der Seiten). */
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '#lib/server/db';
 import { alarm, benutzer, stummschaltung } from '#lib/server/db/schema';
@@ -134,6 +135,61 @@ describe('Die Alarmseite', () => {
 
 	it.each(['abc', '0', '-1', '1.5', '999999999999', '99999'])('gibt es nicht: %s', async (id) => {
 		expect((await laden(id)).wurf).toMatchObject({ status: 404 });
+	});
+});
+
+describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als wären alle gemeint', () => {
+	const summary = 'Funkgerät meldet sich nicht';
+	const funk = async (device: string, labels: Record<string, string> = { device }) =>
+		(
+			await db
+				.insert(alarm)
+				.values({ fingerabdruck: `g${++nr}`, name: 'FunkStumm', schwere: 'warning', absender: 'probe', labels: { alertname: 'FunkStumm', alertgroup: 'funk', ...labels }, annotationen: { summary, description: `${device} ist seit 3 Stunden stumm.` }, beginn: in_h(-nr / 60), zustand: 'feuert' })
+				.returning()
+		)[0].id;
+	const schalten = async (id: number, umfang: 'dieser' | 'alle') => {
+		const formular = new FormData();
+		formular.set('dauer', '1h');
+		formular.set('umfang', umfang);
+		await alarm_aktionen.stummschalten({ params: { id: String(id) }, request: { formData: async () => formular }, locals: {} } as never);
+	};
+	const am_alarm = async (id: number) => ((await alarm_laden(ereignis({ id: String(id) }))) as unknown as { alarm: { heisst: string } }).alarm.heisst;
+	const unter_stumm = async () => ((await stumm_laden(ereignis())) as unknown as { schaltungen: { titel: string; heisst: string }[] }).schaltungen.map((s) => [s.titel, s.heisst]);
+
+	it('am Alarm, solange daneben noch einer aktiv ist, ob laut oder stumm', async () => {
+		const bad = await funk('Fensterkontakt Bad');
+		expect(await am_alarm(bad)).toBe(summary);
+		const flur = await funk('Bewegungsmelder Flur');
+		expect([await am_alarm(bad), await am_alarm(flur)]).toEqual(['Fensterkontakt Bad', 'Bewegungsmelder Flur']);
+		await db.update(alarm).set({ unterdrueckt: true }).where(eq(alarm.id, flur));
+		expect(await am_alarm(bad)).toBe('Fensterkontakt Bad');
+		await db.update(alarm).set({ zustand: 'behoben', ende: in_h(0) }).where(eq(alarm.id, flur));
+		expect(await am_alarm(bad)).toBe(summary);
+	});
+
+	it('unter „Stumm“, wenn die Schaltung nur ihn meint', async () => {
+		const bad = await funk('Fensterkontakt Bad');
+		await schalten(bad, 'dieser');
+		expect(await unter_stumm()).toEqual([[summary, summary]]);
+		await funk('Bewegungsmelder Flur');
+		expect(await unter_stumm()).toEqual([[summary, 'Fensterkontakt Bad']]);
+	});
+
+	it('nicht, wenn sie alle seiner Art meint oder mehr treffen könnte als ihn', async () => {
+		const ohne_label = await funk('Etwas', {});
+		const bad = await funk('Fensterkontakt Bad');
+		await funk('Etwas anderes', {});
+		await schalten(bad, 'alle');
+		expect(await unter_stumm()).toEqual([[summary, summary]]);
+		await db.delete(stummschaltung);
+		const gleich = (name: string, value: string) => ({ name, value, isRegex: false });
+		// Hat ein Alarm kein eigenes Label, sind mit ihm alle stumm.
+		await schalten(ohne_label, 'dieser');
+		expect(await unter_stumm()).toEqual([[summary, summary]]);
+		await db.delete(stummschaltung);
+		// Diese trifft gerade nur einen und träfe doch mehr.
+		await db.insert(stummschaltung).values({ abgleicher: [gleich('device', 'Fensterkontakt Bad')], beginn: in_h(-1), ende: in_h(1), von: 'ben', kommentar: 'Fenster wird gestrichen' });
+		expect(await unter_stumm()).toEqual([[summary, summary]]);
 	});
 });
 

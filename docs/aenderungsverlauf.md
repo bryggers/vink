@@ -2,6 +2,10 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.4.3 (2026-12-26)
+
+- Wer einen von mehreren gleichen Alarmen stummschaltet, liest jetzt, welchen: „Fensterkontakt Bad“ stumm bis 16:20. Bisher stand dort die Überschrift der Regel, als wären alle stumm. Ebenso beim Verlängern und Aufheben.
+
 ## 0.4.2 (2026-12-26)
 
 **Fällt eine Quelle aus, kommen die anderen trotzdem an, und Vink entwarnt nicht zu früh:**

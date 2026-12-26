@@ -43,7 +43,7 @@
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
 	import Ungewiss from '#lib/components/Ungewiss.svelte';
 	import { zeile_aktiv } from '#lib/aktiv';
-	import { ueberschrift, zeile } from '#lib/alarm';
+	import { benannt, ueberschrift, zeile } from '#lib/alarm';
 	import { EIN_SATZ } from '#lib/vorlesen';
 	import { dauer, gruss, tage_seit, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
 	import { SCHWERE, schwere } from '#lib/schwere';
@@ -187,8 +187,7 @@
 	}
 
 	async function stumm_machen(a: Alarm, ids: number[], titel: string, dauer_wert: string, umfang: 'dieser' | 'alle') {
-		// Über der Gruppe steht die Überschrift des ersten. Gemeint ist vielleicht ein anderer.
-		const was = umfang === 'alle' ? `Alle „${titel}“` : `„${ueberschrift(a)}“`;
+		const was = umfang === 'alle' ? `Alle „${titel}“` : `„${benannt(a, data.alarme.filter((x) => x.id !== a.id))}“`;
 		const r = await aktion<{ stumm_id: string | null; bis: string }>('/aktiv?/stumm', {
 			id: String(a.id),
 			mal: String(a.mal),

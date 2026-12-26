@@ -123,6 +123,10 @@ Was man dabei leicht wieder kaputtmacht:
 - **Aufheben verspricht nur, was stimmt.** Hat Ben denselben Alarm auch stummgeschaltet,
   heißt es nach Annas „Aufheben“ nicht „meldet sich wieder“, sondern „Stummschaltung für …
   aufgehoben“, und die Rückfrage davor sagt es auch.
+- **Einer von mehreren heißt wie sein Gerät.** Stehen unter einer Überschrift mehrere Alarme
+  und jemand schaltet einen davon stumm, heißt es „Fensterkontakt Bad“ stumm bis 16:20. Mit
+  der Überschrift läse es sich, als wären alle stumm. Den Namen nimmt Vink aus der Zeile des
+  Alarms (`benannt` in `lib/alarm.ts`).
 - **„Regel stummschalten“ nimmt Kritisches aus,** wenn die Regel keine feste Schwere nennt.
   Es ganz stumm zu schalten ist ein eigener Knopf darunter, und beide sagen vorher, welche
   Regeln es sonst noch trifft.

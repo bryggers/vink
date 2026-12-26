@@ -10,6 +10,7 @@
  *    heißt. Diese Kennungen sind eindeutig, da kann nichts verwechselt werden.
  * 4. Der Name des Geräts, aber nur in Labels, die Geräte benennen.
  */
+import { NAMENS_LABELS } from './alarm';
 
 /** Eine Batterie aus `GET /api/v1/batterien` von Pleje, soweit Vink sie braucht. */
 export type Batterie = {
@@ -47,9 +48,6 @@ export type Aufgabe = {
 };
 
 type Labels = Record<string, string>;
-
-/** Labels, in denen üblicherweise der Name eines Geräts steht. */
-const NAMENS_LABELS = ['device', 'device_name', 'friendly_name', 'geraet', 'geraetename'];
 
 const glatt = (s: string) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('de');
 

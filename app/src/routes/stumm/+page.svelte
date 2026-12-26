@@ -55,7 +55,7 @@
 		satz: () => (!data.erreichbar ? '' : data.schaltungen.length ? `${data.schaltungen.length} ${data.schaltungen.length === 1 ? 'Stummschaltung' : 'Stummschaltungen'}.` : 'Nichts stumm.')
 	});
 	type Schaltung = (typeof data.schaltungen)[number];
-	type Aufzuheben = Pick<Schaltung, 'ids' | 'titel' | 'beginn' | 'bis' | 'zustand' | 'wartung' | 'geplant' | 'bleibt_stumm'>;
+	type Aufzuheben = Pick<Schaltung, 'ids' | 'heisst' | 'beginn' | 'bis' | 'zustand' | 'wartung' | 'geplant' | 'bleibt_stumm'>;
 	let frage = $state<Aufzuheben | null>(null);
 	let frage_offen = $state(false);
 	// Die Uhr läuft weiter, damit Ring und „noch …“ stimmen.
@@ -81,7 +81,7 @@
 		const r = await aktion<{ bis: string }>('/stumm?/verlaengern', { id: s.ids.join(','), bis: new Date(Date.parse(s.bis) + um).toISOString() });
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
 		await nachladen();
-		hinweis_zeigen({ text: `„${s.titel}“ stumm bis ${zeitpunkt(r.daten.bis, new Date())}` });
+		hinweis_zeigen({ text: `„${s.heisst}“ stumm bis ${zeitpunkt(r.daten.bis, new Date())}` });
 	}
 
 	async function laut_machen(s: Aufzuheben) {
@@ -91,10 +91,10 @@
 		const { ids, noch_stumm } = r.daten;
 		hinweis_zeigen({
 			text:
-				s.zustand === 'pending' ? `„${s.titel}“ abgesagt`
-				: !noch_stumm ? `„${s.titel}“ meldet sich wieder`
-				: s.wartung || s.geplant ? `„${s.titel}“ aufgehoben`
-				: `Stummschaltung für „${s.titel}“ aufgehoben`,
+				s.zustand === 'pending' ? `„${s.heisst}“ abgesagt`
+				: !noch_stumm ? `„${s.heisst}“ meldet sich wieder`
+				: s.wartung || s.geplant ? `„${s.heisst}“ aufgehoben`
+				: `Stummschaltung für „${s.heisst}“ aufgehoben`,
 			rueckgaengig: async () => {
 				const z = await aktion('/stumm?/wiederherstellen', { id: ids, bis: s.bis, ab: s.beginn });
 				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
@@ -264,7 +264,7 @@
 									<button
 										class="text-knopf"
 										type="button"
-										aria-label="Absagen: {s.titel}"
+										aria-label="Absagen: {s.heisst}"
 										onclick={() => {
 											frage = s;
 											frage_offen = true;
@@ -291,7 +291,7 @@
 							doppelt="rechts"
 							links={{
 								beschriftung: '+1\u00a0Std.',
-								vorlesen: `Eine Stunde länger stumm: ${s.titel}`,
+								vorlesen: `Eine Stunde länger stumm: ${s.heisst}`,
 								farbe: 'var(--stumm)',
 								ausfuehren: () => verlaengern(s)
 							}}
@@ -329,7 +329,7 @@
 							<button
 								class="text-knopf"
 								type="button"
-								aria-label="Aufheben: {s.titel}"
+								aria-label="Aufheben: {s.heisst}"
 								onclick={() => {
 									frage = s;
 									frage_offen = true;
@@ -366,10 +366,10 @@
 	offen={frage_offen}
 	nachricht={frage
 		? frage.zustand === 'pending'
-			? `„${frage.titel}“ findet nicht statt. Alarme melden sich zur geplanten Zeit wie sonst.`
+			? `„${frage.heisst}“ findet nicht statt. Alarme melden sich zur geplanten Zeit wie sonst.`
 			: frage.bleibt_stumm
 				? 'Eine andere Stummschaltung gilt danach weiter.'
-				: `„${frage.titel}“ meldet sich danach wieder.`
+				: `„${frage.heisst}“ meldet sich danach wieder.`
 		: undefined}
 	aktionen={[
 		{

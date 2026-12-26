@@ -125,13 +125,13 @@
 	 * man danach nicht mehr hier, steht unten im Hinweis, was daraus wurde.
 	 * Solange es läuft, tut ein zweiter Tipp nichts.
 	 */
-	const absenden = (was: keyof typeof GETAN) => async (e: SubmitEvent) => {
+	const absenden = (was: keyof typeof GETAN, nur_diesen = true) => async (e: SubmitEvent) => {
 		e.preventDefault();
 		if (sendet || (was === 'stummschalten' && !blatt.offen)) return;
 		const [{ id }, fuer] = [a, dieses];
 		unterwegs = [...unterwegs, id];
 		fehler = null;
-		const titel = `„${ueberschrift(a)}“`;
+		const titel = `„${nur_diesen ? a.heisst : ueberschrift(a)}“`;
 		const hier = () => page.url.pathname === `/alarm/${id}` && !navigating.to;
 		const f = e.target as HTMLFormElement;
 		const r = await aktion<{ bis?: string }>(f.action, Object.fromEntries(new FormData(f, e.submitter)) as Record<string, string>);
@@ -313,7 +313,7 @@
 				<ul class="liste">
 					{#each data.stumm as s (s.id)}
 						<li>
-							<form method="POST" action="/alarm/{a.id}?/aufheben" onsubmit={absenden('aufheben')}>
+							<form method="POST" action="/alarm/{a.id}?/aufheben" onsubmit={absenden('aufheben', umfasst(s) === 'Nur diesen')}>
 								<input type="hidden" name="id" value={s.id} />
 								<div class="zeile">
 									<span class="symbol-stumm"><Symbol name="stumm" gefuellt groesse="1.4em" /></span>
@@ -423,7 +423,7 @@
 			<button type="button" aria-pressed={umfang === 'alle'} onclick={() => (umfang = 'alle')}>Alle dieser Art</button>
 		</div>
 	</div>
-	<form method="POST" action="/alarm/{a.id}?/stummschalten" class="wahl" onsubmit={absenden('stummschalten')}>
+	<form method="POST" action="/alarm/{a.id}?/stummschalten" class="wahl" onsubmit={absenden('stummschalten', umfang === 'dieser')}>
 		<input type="hidden" name="umfang" value={umfang} />
 		<input type="hidden" name="mal" value={a.mal} />
 		{#each DAUERN as d (d.wert)}
