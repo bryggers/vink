@@ -234,8 +234,8 @@ es lieber einmal zu viel. Und erinnert der Absender eigens, klingelt es immer, a
 
 Auch die Zusammenfassung am Morgen behält ihre `nr`, bis eine Antwort kommt, längstens bis Mitternacht.
 Bleibt die Antwort aus, liegt sie vermutlich schon da. Dann schickt Vink sie immer seltener noch einmal,
-am Ende etwa alle fünfzehn Minuten (`push.ts › liegt_wohl_da`). Kam keine Verbindung zustande oder kann
-der Push-Dienst gerade nicht, versucht es Vink weiter jede Minute.
+am Ende etwa alle fünfzehn Minuten (`push.ts › liegt_wohl_da`). Steht fest, dass keine Verbindung
+zustande kam, oder kann der Push-Dienst gerade nicht, versucht es Vink weiter jede Minute.
 
 Das alles steht nur im Speicher. Startet Vink neu, fehlt einem Gerät, was gerade bei ihm lag und ein
 anderes schon hatte. Was noch niemand hat, steht in der Datenbank und kommt nach. Beim Beenden wartet

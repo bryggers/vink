@@ -15,11 +15,11 @@ geändert hat, steht im [Änderungsverlauf](aenderungsverlauf.md).
 
 `git pull` holt den Stand von `main`, auch zwischen zwei
 [Releases](https://github.com/bryggers/vink/releases). Wer lieber bei denen
-bleibt, nimmt stattdessen die Nummer, hier die von 0.4.4:
+bleibt, nimmt stattdessen die Nummer, hier die von 0.4.6:
 
 ```sh
 git fetch --tags
-git checkout v0.4.4
+git checkout v0.4.6
 docker compose up -d --build vink
 ```
 
