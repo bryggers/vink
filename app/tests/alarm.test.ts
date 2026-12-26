@@ -1,12 +1,21 @@
 /** Wie ein einzelner Alarm heißt, wenn unter seiner Überschrift mehrere stehen (lib/alarm.ts). */
 import { describe, expect, it } from 'vitest';
-import { benannt, type AlarmAnzeige } from '#lib/alarm';
+import { benannt, beschreibung, zeile, type AlarmAnzeige } from '#lib/alarm';
 
 const alarm = (labels: Record<string, string>, description = '', summary = 'Funkgerät meldet sich nicht'): AlarmAnzeige => ({
 	name: 'Probe',
 	labels: { alertname: 'Probe', severity: 'warning', alertgroup: 'proben', ...labels },
 	annotationen: { summary, ...(description && { description }) }
 });
+it('Was dazu geschrieben steht, kommt aus `description` oder `message`, sonst sagen es die Labels', () => {
+	const worte = (annotationen: Record<string, string>) => [beschreibung, zeile].map((f) => f({ ...alarm({ device: 'Fenster Bad' }), annotationen }));
+	expect([worte({ description: ' Offen. ', message: 'Zu.' }), worte({ description: ' ', message: 'Zu.' }), worte({ summary: 'Fenster' })]).toEqual([
+		['Offen.', 'Offen.'],
+		['Zu.', 'Zu.'],
+		['', 'alertgroup=proben, device=Fenster Bad']
+	]);
+});
+
 /** Steht neben einem zweiten derselben Art. */
 const neben = (labels: Record<string, string>, text: string, zweiter: Record<string, string> = {}) => benannt(alarm(labels, text), [alarm({ device: 'Bewegungsmelder Flur', area: 'Flur', ...zweiter }, 'Bewegungsmelder Flur ist seit 2 Tagen stumm.')]);
 

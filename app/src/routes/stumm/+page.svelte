@@ -33,6 +33,7 @@
 	import { aktualisieren, nachladen, nachsehen } from '#lib/nachladen';
 	import { alle, laufende_zeit } from '#lib/uhr.svelte';
 	import { kalendertag } from '#lib/kalender';
+	import { fest } from '#lib/umbruch';
 	import { uhrzeit, tag_schluessel, tag_name } from '#lib/zeit';
 	import Seite from '#lib/components/Seite.svelte';
 	import Leer from '#lib/components/Leer.svelte';
@@ -189,8 +190,8 @@
 		});
 	}
 
-	const zusatz = (s: { wartung?: boolean; umfang: string | null; alle: boolean; abgleicher: { name: string; wert: string; zeichen: string }[] }) =>
-		s.umfang ? s.umfang : s.wartung ? 'Alles außer Kritischem' : s.alle ? 'Alle dieser Art' : s.abgleicher.filter((m) => m.name !== 'alertname').map((m) => (m.zeichen === '=' ? m.wert : `${m.name}${m.zeichen}${m.wert}`)).join('\u00a0· ');
+	const zusatz = (s: Pick<Schaltung, 'zeile' | 'wartung' | 'umfang' | 'alle' | 'abgleicher'>) =>
+		s.zeile ? fest(s.zeile) : s.umfang ? s.umfang : s.wartung ? 'Alles außer Kritischem' : s.alle ? 'Alle dieser Art' : s.abgleicher.filter((m) => m.name !== 'alertname').map((m) => (m.zeichen === '=' ? m.wert : `${m.name}${m.zeichen}${m.wert}`)).join('\u00a0· ');
 </script>
 
 <svelte:head><title>Stumm – Vink</title></svelte:head>
@@ -318,7 +319,7 @@
 							</span>
 							<div class="inhalt" {...EIN_SATZ}>
 								<div class="haupt">{s.titel}</div>
-								{#if zusatz(s)}<div class="neben">{zusatz(s)}</div>{/if}
+								{#if zusatz(s)}<div class="neben" class:worte={s.zeile}>{zusatz(s)}</div>{/if}
 								<div class="neben">
 									<Kurz text="{s.zustand === 'pending' ? `Ab ${zeitpunkt(s.beginn, jetzt)} bis` : 'Bis'} {zeitpunkt(s.bis, jetzt)}&nbsp;· noch&nbsp;{dauer(new Date(s.bis).getTime() - jetzt.getTime())}" />
 								</div>
@@ -348,7 +349,7 @@
 <Kontextmenue
 	offen={menue !== null}
 	anker={menue?.anker ?? null}
-	titel={menue?.s.titel}
+	titel={menue?.s.zeile ?? menue?.s.titel}
 	eintraege={menue_eintraege}
 	onschliessen={() => (menue = null)}
 />
@@ -459,6 +460,22 @@
 
 	.klein {
 		font-size: var(--fussnote);
+	}
+
+	/* Ganz steht es auf „Aktiv“. Bei größerer Schrift auch hier: Sonst bliebe vom Namen nur der Anfang. */
+	.worte {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+
+	@container style(--ab-xl: 1px) {
+		.worte {
+			-webkit-line-clamp: none;
+			line-clamp: none;
+		}
 	}
 
 	/* Aktionen in der Liste wie in iOS links mit Symbol, nicht mittig. */

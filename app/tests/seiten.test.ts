@@ -140,13 +140,15 @@ describe('Die Alarmseite', () => {
 
 describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als wären alle gemeint', () => {
 	const summary = 'Funkgerät meldet sich nicht';
-	const funk = async (device: string, labels: Record<string, string> = { device }) =>
+	const zeile = (device: string) => `${device} ist seit 3 Stunden stumm.`;
+	const funk = async (device: string, labels: Record<string, string> = { device }, mehr: Partial<typeof alarm.$inferInsert> = {}) =>
 		(
 			await db
 				.insert(alarm)
-				.values({ fingerabdruck: `g${++nr}`, name: 'FunkStumm', schwere: 'warning', absender: 'probe', labels: { alertname: 'FunkStumm', alertgroup: 'funk', ...labels }, annotationen: { summary, description: `${device} ist seit 3 Stunden stumm.` }, beginn: in_h(-nr / 60), zustand: 'feuert' })
+				.values({ fingerabdruck: `g${++nr}`, name: 'FunkStumm', schwere: 'warning', absender: 'probe', labels: { alertname: 'FunkStumm', alertgroup: 'funk', ...labels }, annotationen: { summary, description: zeile(device) }, beginn: in_h(-nr / 60), zustand: 'feuert', ...mehr })
 				.returning()
 		)[0].id;
+	const vorbei = (id: number) => db.update(alarm).set({ zustand: 'behoben', ende: in_h(0) }).where(eq(alarm.id, id));
 	const schalten = async (id: number, umfang: 'dieser' | 'alle') => {
 		const formular = new FormData();
 		formular.set('dauer', '1h');
@@ -154,7 +156,8 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		await alarm_aktionen.stummschalten({ params: { id: String(id) }, request: { formData: async () => formular }, locals: {} } as never);
 	};
 	const am_alarm = async (id: number) => ((await alarm_laden(ereignis({ id: String(id) }))) as unknown as { alarm: { heisst: string } }).alarm.heisst;
-	const unter_stumm = async () => ((await stumm_laden(ereignis())) as unknown as { schaltungen: { titel: string; heisst: string }[] }).schaltungen.map((s) => [s.titel, s.heisst]);
+	/** Je Schaltung: Überschrift, was darunter steht, und wie sie im Hinweis heißt. */
+	const unter_stumm = async () => ((await stumm_laden(ereignis())) as unknown as { schaltungen: { titel: string; zeile: string | null; heisst: string }[] }).schaltungen.map((s) => [s.titel, s.zeile, s.heisst]);
 
 	it('am Alarm, solange daneben noch einer aktiv ist, ob laut oder stumm', async () => {
 		const bad = await funk('Fensterkontakt Bad');
@@ -163,16 +166,34 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		expect([await am_alarm(bad), await am_alarm(flur)]).toEqual(['Fensterkontakt Bad', 'Bewegungsmelder Flur']);
 		await db.update(alarm).set({ unterdrueckt: true }).where(eq(alarm.id, flur));
 		expect(await am_alarm(bad)).toBe('Fensterkontakt Bad');
-		await db.update(alarm).set({ zustand: 'behoben', ende: in_h(0) }).where(eq(alarm.id, flur));
+		await vorbei(flur);
 		expect(await am_alarm(bad)).toBe(summary);
 	});
 
 	it('unter „Stumm“, wenn die Schaltung nur ihn meint', async () => {
 		const bad = await funk('Fensterkontakt Bad');
 		await schalten(bad, 'dieser');
-		expect(await unter_stumm()).toEqual([[summary, summary]]);
+		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), summary]]);
 		await funk('Bewegungsmelder Flur');
-		expect(await unter_stumm()).toEqual([[summary, 'Fensterkontakt Bad']]);
+		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), 'Fensterkontakt Bad']]);
+	});
+
+	it('auch noch, wenn er vorbei ist und die Schaltung weiter gilt: so, wie er zuletzt hieß', async () => {
+		const labels = { device: 'Fensterkontakt Bad' };
+		await funk('Alt', labels, { fingerabdruck: 'bad', beginn: in_h(-90), zustand: 'behoben', ende: in_h(-80) });
+		const bad = await funk('Fensterkontakt Bad', labels, { fingerabdruck: 'bad', beginn: in_h(-5) });
+		await funk('Uralt', labels, { fingerabdruck: 'bad', beginn: in_h(-900), zustand: 'behoben', ende: in_h(-800) });
+		const flur = await funk('Bewegungsmelder Flur');
+		await schalten(bad, 'dieser');
+		await vorbei(bad);
+		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), 'Fensterkontakt Bad']]);
+		await vorbei(flur);
+		expect(await unter_stumm()).toEqual([[summary, zeile('Fensterkontakt Bad'), summary]]);
+	});
+
+	it('ohne Beschreibung bleiben die Labels stehen', async () => {
+		await schalten(await funk('Fensterkontakt Bad', undefined, { annotationen: { summary } }), 'dieser');
+		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
 	});
 
 	it('nicht, wenn sie alle seiner Art meint oder mehr treffen könnte als ihn', async () => {
@@ -180,16 +201,31 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		const bad = await funk('Fensterkontakt Bad');
 		await funk('Etwas anderes', {});
 		await schalten(bad, 'alle');
-		expect(await unter_stumm()).toEqual([[summary, summary]]);
+		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
 		await db.delete(stummschaltung);
 		const gleich = (name: string, value: string) => ({ name, value, isRegex: false });
 		// Hat ein Alarm kein eigenes Label, sind mit ihm alle stumm.
 		await schalten(ohne_label, 'dieser');
-		expect(await unter_stumm()).toEqual([[summary, summary]]);
+		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
 		await db.delete(stummschaltung);
 		// Diese trifft gerade nur einen und träfe doch mehr.
 		await db.insert(stummschaltung).values({ abgleicher: [gleich('device', 'Fensterkontakt Bad')], beginn: in_h(-1), ende: in_h(1), von: 'ben', kommentar: 'Fenster wird gestrichen' });
-		expect(await unter_stumm()).toEqual([[summary, summary]]);
+		expect(await unter_stumm()).toEqual([[summary, null, summary]]);
+	});
+
+	it('und feuert keiner mehr, bleibt wenigstens die Überschrift. Wer keinen Alarm beim Namen nennt, hat auch dann keine', async () => {
+		const bad = await funk('Fensterkontakt Bad', { device: 'Fensterkontakt Bad', room: 'Bad' });
+		await schalten(bad, 'dieser');
+		await schalten(bad, 'alle');
+		await db.insert(stummschaltung).values({ abgleicher: [{ name: 'room', value: 'Bad', isRegex: false }], beginn: in_h(-1), ende: in_h(5), von: 'ben', kommentar: 'Bad wird gestrichen' });
+		await vorbei(bad);
+		// Diese endet zuletzt und steht deshalb unten.
+		const [mehrere, ...beide] = (await unter_stumm()).reverse();
+		expect(mehrere).toEqual(['Mehrere Alarme', null, 'Mehrere Alarme']);
+		expect(beide.map(([, z]) => z).sort()).toEqual([zeile('Fensterkontakt Bad'), null]);
+		expect(beide.map(([titel]) => titel)).toEqual([summary, summary]);
+		await db.delete(alarm);
+		expect((await unter_stumm()).map(([titel]) => titel)).toEqual(['FunkStumm', 'FunkStumm', 'Mehrere Alarme']);
 	});
 });
 

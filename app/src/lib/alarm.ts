@@ -16,9 +16,12 @@ export function ueberschrift(a: AlarmAnzeige): string {
 	return a.annotationen.summary?.trim() || a.annotationen.title?.trim() || a.name;
 }
 
-/** Die konkrete Zeile: `description` (oder `message`), sonst die Labels, die etwas sagen. */
+/** Was die Quelle selbst dazu schreibt: `description` (oder `message`). */
+export const beschreibung = (a: AlarmAnzeige): string => a.annotationen.description?.trim() || a.annotationen.message?.trim() || '';
+
+/** Die konkrete Zeile: die Beschreibung, sonst die Labels, die etwas sagen. */
 export function zeile(a: AlarmAnzeige): string {
-	const d = a.annotationen.description?.trim() || a.annotationen.message?.trim();
+	const d = beschreibung(a);
 	if (d) return d;
 	const rest = Object.entries(a.labels)
 		.filter(([k]) => !LEISE_LABELS.has(k))

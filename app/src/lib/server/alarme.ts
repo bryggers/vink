@@ -476,6 +476,11 @@ export async function einzeln(id: number): Promise<Alarm | null> {
 	return a ?? null;
 }
 
+/** Von jedem Alarm mit einem dieser Namen das letzte Mal, auch wenn er vorbei ist. */
+export function je_alarm_zuletzt(namen: string[]): Promise<Alarm[]> {
+	return db.selectDistinctOn([alarm.fingerabdruck]).from(alarm).where(inArray(alarm.name, namen)).orderBy(alarm.fingerabdruck, desc(alarm.beginn));
+}
+
 /** Frühere Male desselben Alarms (gleicher Fingerabdruck). */
 export function frueher(fingerabdruck: string, ohne: number): Promise<Alarm[]> {
 	return db

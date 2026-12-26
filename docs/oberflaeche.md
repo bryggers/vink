@@ -127,6 +127,9 @@ Was man dabei leicht wieder kaputtmacht:
   und jemand schaltet einen davon stumm, heißt es „Fensterkontakt Bad“ stumm bis 16:20. Mit
   der Überschrift läse es sich, als wären alle stumm. Den Namen nimmt Vink aus der Zeile des
   Alarms (`benannt` in `lib/alarm.ts`).
+- **Unter „Stumm“ steht dieselbe Zeile wie auf „Aktiv“,** auch wenn der Alarm inzwischen vorbei
+  ist. Labels stehen dort nur, wenn die Schaltung mehr als einen Alarm meint oder er keine
+  Beschreibung hat: Manche sagen nur dem Programm etwas, das sie schreibt.
 - **„Regel stummschalten“ nimmt Kritisches aus,** wenn die Regel keine feste Schwere nennt.
   Es ganz stumm zu schalten ist ein eigener Knopf darunter, und beide sagen vorher, welche
   Regeln es sonst noch trifft.

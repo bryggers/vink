@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { bereiche_fuer_wartung } from '#lib/bereiche';
-import { benannt, LEISE_LABELS, ueberschrift } from '#lib/alarm';
+import { benannt, beschreibung, LEISE_LABELS, ueberschrift } from '#lib/alarm';
 import { WARTUNG_DAUERN, WARTUNG_KOMMENTAR } from '#lib/stumm';
 import {
 	abgleicher_fuer,
@@ -13,7 +13,7 @@ import {
 	umfang_lesen,
 	umfang_text
 } from '#lib/wartung';
-import { aktive } from '#lib/server/alarme';
+import { aktive, je_alarm_zuletzt } from '#lib/server/alarme';
 import { gescheitert } from '#lib/server/fehler';
 import { anzeigenamen } from '#lib/server/personen';
 import { aufheben, bleibt_stumm, passt, stummschalten, stummschaltungen, Unklar } from '#lib/server/stummschaltungen';
@@ -47,15 +47,22 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 		else einzeln.push(s);
 	}
 
+	const treffer = (s: (typeof offen)[number], alarme: typeof feuernd) => alarme.filter((a) => passt(s.matchers, a.labels));
+	const name_aus = (s: (typeof offen)[number]) => s.matchers.find((m) => m.name === 'alertname' && !m.isRegex && m.isEqual !== false)?.value;
+	// Ist der Alarm vorbei, gilt die Schaltung noch weiter. Dann heißt sie, wie er zuletzt hieß.
+	const vorbei = einzeln.filter((s) => treffer(s, feuernd).length === 0).flatMap((s) => name_aus(s) ?? []);
+	const zuletzt = vorbei.length ? await je_alarm_zuletzt(vorbei) : [];
+
 	const schaltungen = einzeln.map((s) => {
-		const getroffen = feuernd.filter((a) => passt(s.matchers, a.labels));
-		const name = s.matchers.find((m) => m.name === 'alertname' && !m.isRegex && m.isEqual !== false)?.value;
+		const getroffen = treffer(s, feuernd);
+		const name = name_aus(s);
+		const bekannt = getroffen.length || !name ? getroffen : treffer(s, zuletzt);
 		const wartung = s.comment === WARTUNG_KOMMENTAR;
 		const umfang = umfang_lesen([s.matchers], umfeld);
-		// Überschrift wie in der Mitteilung, wenn ein feuernder Alarm sie kennt.
-		const titel = wartung ? 'Wartung' : getroffen.length ? ueberschrift(getroffen[0]) : (name ?? 'Mehrere Alarme');
+		// Überschrift wie in der Mitteilung, wenn ein Alarm sie kennt.
+		const titel = wartung ? 'Wartung' : bekannt.length ? ueberschrift(bekannt[0]) : (name ?? 'Mehrere Alarme');
 		// So entsteht sie an einem einzelnen Alarm: Sie nennt alle seine Labels.
-		const nur_einer = getroffen.length === 1 && Object.keys(getroffen[0].labels).every((k) => s.matchers.some((m) => m.name === k && !m.isRegex && m.isEqual !== false));
+		const einer = bekannt.length === 1 && Object.keys(bekannt[0].labels).every((k) => s.matchers.some((m) => m.name === k && !m.isRegex && m.isEqual !== false)) ? bekannt[0] : null;
 		return {
 			id: s.id,
 			ids: [s.id],
@@ -65,7 +72,9 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			von: name_von(s.createdBy),
 			kommentar: s.comment,
 			titel,
-			heisst: nur_einer ? benannt(getroffen[0], feuernd.filter((a) => a !== getroffen[0])) : titel,
+			heisst: einer ? benannt(einer, feuernd.filter((a) => a !== einer)) : titel,
+			// Dieselben Worte wie auf „Aktiv“. Labels sagen oft nur dem Programm etwas, das sie schreibt.
+			zeile: (einer && beschreibung(einer)) || null,
 			wartung,
 			geplant: false,
 			// Über die Schnittstelle kann eine Wartung auch Kritisches stummschalten.
@@ -97,6 +106,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			kommentar: gruppe[0].comment,
 			titel: k.anlass,
 			heisst: k.anlass,
+			zeile: null,
 			wartung: false,
 			geplant: true,
 			auch_kritisches: umfang.kritisch,
