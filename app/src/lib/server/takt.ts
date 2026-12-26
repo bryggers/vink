@@ -4,6 +4,7 @@ import { alles_hinaus, takt } from './eingang';
 import { metriken_schicken } from './metriken';
 import { batterien_bereithalten } from './pleje';
 import { nachtruhe_pruefen, schlangen_aufloesen } from './push';
+import { regeln_pruefen, regeln_schweigen } from './regeln';
 import { nachsehen } from './stummschaltungen';
 import { verbund_nachholen } from './verbund';
 import { nachziehen } from './wartung';
@@ -42,12 +43,18 @@ async function abgleich() {
 	if (!abgleich_stand()?.ok) einmal('abgleich', abgleichen, 3 * SEKUNDE);
 }
 
+async function regeln() {
+	await regeln_pruefen();
+	if (regeln_schweigen()) einmal('regeln', regeln_pruefen, 3 * SEKUNDE);
+}
+
 export function starten() {
 	if (laufend.size) return;
 	for (const t of halter.__vink_takt ?? []) clearTimeout(t);
 	halter.__vink_takt = laufend;
 	// Gleich als Erstes: Bis Alertmanager geantwortet hat, steht überall „Prüfe Alarme …“.
 	regelmaessig('abgleich', abgleich, MINUTE, 100);
+	regelmaessig('regeln', regeln, MINUTE, 100);
 	regelmaessig('nachsehen', async () => (await nachsehen()) && nachziehen(), SEKUNDE);
 	// Getrennt: Wartet das Melden auf einen Push-Dienst, stimmt „Aktiv“ trotzdem.
 	regelmaessig('melden', () => takt({ nachholen: true }), MINUTE, 4000);

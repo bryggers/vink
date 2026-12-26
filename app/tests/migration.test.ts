@@ -109,3 +109,20 @@ describe('Migration 0009', () => {
 		await pg.close();
 	});
 });
+
+describe('Migration 0010', () => {
+	it('bringt nur eine Spalte mit: Von keinem alten Alarm heißt es, er habe still geendet, und eine ältere Fassung schreibt weiter', async () => {
+		const pg = new PGlite();
+		for (const d of dateien.filter((d) => d < '0010')) await einspielen(pg, d);
+		await pg.exec(`insert into alarm (fingerabdruck, name, zustand, unterdrueckt, beginn, ende, labels, annotationen) values
+			('a', 'Stumm', 'feuert', true, now(), null, '{}', '{}'), ('b', 'Vorbei', 'behoben', false, now(), now(), '{}', '{}')`);
+		const vorher = (await pg.query(`select * from alarm order by id`)).rows as object[];
+
+		await einspielen(pg, dateien.find((d) => d.startsWith('0010'))!);
+
+		expect((await pg.query(`select * from alarm order by id`)).rows).toEqual(vorher.map((z) => ({ ...z, still_geendet: false })));
+		await pg.exec(`insert into alarm (fingerabdruck, name, zustand, beginn, labels, annotationen) values ('c', 'Neu', 'feuert', now(), '{}', '{}')`);
+		expect((await pg.query(`select count(*)::int as n from alarm where not still_geendet`)).rows).toEqual([{ n: 3 }]);
+		await pg.close();
+	});
+});

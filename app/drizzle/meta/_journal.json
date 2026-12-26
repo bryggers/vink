@@ -71,6 +71,13 @@
       "when": 1798199520661,
       "tag": "0009_auftrag",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798229463581,
+      "tag": "0010_still_geendet",
+      "breakpoints": true
     }
   ]
 }

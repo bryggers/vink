@@ -1,0 +1,1 @@
+ALTER TABLE "alarm" ADD COLUMN "still_geendet" boolean DEFAULT false NOT NULL;

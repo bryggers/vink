@@ -58,7 +58,7 @@
 		<div class="band warnung">
 			<SchwereSymbol schwere="warning" groesse="1.3em" ohne_wort />
 			<p>
-				Die Quelle der Regeln antwortet nicht. Ansehen geht gerade nicht, Alarme kommen trotzdem an.
+				Die Quelle der Regeln antwortet nicht. Ansehen geht gerade nicht.
 				<a href="/einstellungen/quellen">Verbindung prüfen</a>
 			</p>
 		</div>

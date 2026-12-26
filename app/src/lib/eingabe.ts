@@ -44,7 +44,7 @@ export const eingabe: Action<HTMLElement> = (bereich) => {
 		}
 		const knopf = [...f.form.elements].find((k): k is HTMLButtonElement => k instanceof HTMLButtonElement && k.type === 'submit');
 		// Ein grauer Knopf hieße: Es fehlt noch etwas, oder es läuft schon.
-		if (knopf?.disabled) f.blur();
+		if (knopf?.disabled || knopf?.ariaDisabled === 'true') f.blur();
 		else f.form.requestSubmit(knopf);
 	};
 

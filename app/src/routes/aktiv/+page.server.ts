@@ -9,7 +9,7 @@ import { laufende_wartung, nachziehen, zuruecknehmen } from '#lib/server/wartung
 import { geraete_zahl, push_bereit } from '#lib/server/push';
 import { eigene_bereiche } from '#lib/server/bereiche';
 import { batterie_zusaetze } from '#lib/server/pleje';
-import { regelwerk_wenn_da } from '#lib/server/regeln';
+import { regeln_schweigen, regelwerk_wenn_da } from '#lib/server/regeln';
 import { schluessel_liste } from '#lib/server/api_schluessel';
 import { ersatz_name, zugang } from '#lib/server/verbindungen';
 import { EINGANG_SCHLUESSEL } from '$app/env/private';
@@ -21,6 +21,7 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 	depends('app:alarme');
 	// Vor den Alarmen: Kommt der erste Abgleich dazwischen, bestätigte er sonst eine Liste, die er nicht kennt.
 	const abgleich = abgleich_stand();
+	const ungeprueft = regeln_schweigen();
 	const [alarme, geraete, r, behoben, stumm] = await Promise.all([
 		aktive(),
 		geraete_zahl(),
@@ -98,6 +99,7 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 			aufzeichnung_seit: r.aufzeichnung_seit?.toISOString() ?? null
 		},
 		abgleich,
+		ungeprueft,
 		geraete,
 		push_bereit: push_bereit(),
 		jetzt: new Date().toISOString()

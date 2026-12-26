@@ -29,6 +29,10 @@ export class Verstummt extends AbrufFehler {
 }
 
 const verstummt = new Map<string, number>();
+/** Wer zuletzt gar nichts sagte, gleich wie lange Vink wartete, und wann das war. Jede Antwort streicht ihn. */
+const schweigend = new Map<string, number>();
+/** Schwieg er beim letzten Mal? Etwas länger als eine Minute gilt das: So oft fragt der Abgleich, und der merkt, wenn er wieder antwortet. */
+export const schwieg_eben = (wen: string) => Date.now() - (schweigend.get(wen) ?? 0) < 90_000;
 /**
  * Wie lange Vink auf jemanden wartet. Hat er eben erst die volle Zeit
  * geschwiegen, eine Minute lang nur ein Viertel davon: Bei einer Störung kommen
@@ -37,11 +41,16 @@ const verstummt = new Map<string, number>();
  */
 export async function mit_geduld<T>(wen: string, ms: number, tun: (ms: number) => Promise<T>): Promise<T> {
 	const knapp = Date.now() - (verstummt.get(wen) ?? 0) < 60_000;
+	let stumm = false;
 	try {
 		return await tun(knapp ? ms / 4 : ms);
 	} catch (f) {
-		if (!knapp && f instanceof Verstummt) verstummt.set(wen, Date.now());
+		stumm = f instanceof Verstummt;
+		if (stumm && !knapp) verstummt.set(wen, Date.now());
 		throw f;
+	} finally {
+		if (stumm) schweigend.set(wen, Date.now());
+		else schweigend.delete(wen);
 	}
 }
 

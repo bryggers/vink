@@ -56,6 +56,20 @@ describe('Reihen', () => {
 });
 
 describe('Eine Schlange', () => {
+	it('wen sie vorlässt, der kommt vor allem dran, was nicht eilt. Untereinander bleibt es bei der Reihe', async () => {
+		const s = schlange<Posten & { name: string }>();
+		const folge: string[] = [];
+		const a = offen<void>();
+		const an = (name: string, eilt = false) => s.anstellen({ name, eilt, tun: async () => (name === 'a' && (await a.p), folge.push(name), 'ja') });
+		for (const name of ['a', 'b', 'c', 'd']) an(name);
+		an('E', true);
+		s.vorlassen((x) => x.name === 'c');
+		a.fertig();
+		await kurz();
+		await kurz();
+		expect(folge).toEqual(['a', 'c', 'E', 'b', 'd']);
+	});
+
 	/** Stellt eins nach dem anderen an, jedes mit seinem Ausgang. Nichts davon bleibt liegen. */
 	const mit = (...ausgaenge: Ausgang[]) => {
 		const s = schlange();
@@ -256,6 +270,17 @@ describe('Was einer Gegenstelle fehlt', () => {
 		expect(da).toEqual(['a1', 'a2']);
 	});
 
+	it.each([['und es nicht selbst sagt', undefined, ['xbb']], ['aber schon selbst sagt', ['xa'], []]])('auch wenn es hier etwas verdrängt hat, das noch fehlt, %s', async (_, mit, soll) => {
+		const s = neue();
+		s.anstellen(brief('xa'), true);
+		const neuer = s.anstellen(brief('xbb', { mit }));
+		await sekunden(1);
+		neuer.behalten(false);
+		geht = true;
+		await sekunden(10);
+		expect([da, s.besetzt()]).toEqual([soll, false]);
+	});
+
 	it('und wird es zu viel, geht auch das mit weg, wohinter es gehört: Sonst käme nur noch der Alarm an und nie sein Ende', async () => {
 		const s = paare();
 		s.anstellen(brief('a1', { eilt: true }), true);
@@ -320,6 +345,259 @@ describe('Was einer Gegenstelle fehlt', () => {
 		da = [];
 		await Promise.all(Array.from({ length: 200 }, (_, i) => s.anstellen(brief(`n${i}`)).ausgang));
 		expect(da).toHaveLength(200);
+	});
+
+	describe('und gerade will es dort niemand hören', () => {
+		/** Ruht, solange `still` gilt. */
+		let still = new Set<string>();
+		beforeEach(() => void ([still, geht] = [new Set(), true]));
+		const leise = (name: string, mehr: Partial<Brief> = {}) => {
+			const b = brief(name, mehr);
+			return { ...b, tun: async (...a: Parameters<Brief['tun']>): Promise<Ausgang> => (still.has(name) ? (versuche.push(`${(Date.now() - start) / 1000} ${name} ruht`), 'ruht') : b.tun(...a)) };
+		};
+
+		it('ruht es, bis jemand die Schlange weckt, und hält so lange nichts auf', async () => {
+			const s = neue();
+			still.add('a');
+			expect(await s.anstellen(leise('a'), true).ausgang).toBe('ruht');
+			expect(s.besetzt()).toBe(false);
+			expect(await s.anstellen(leise('b')).ausgang).toBe('ja');
+			await sekunden(3600);
+			expect(versuche).toEqual(['0 a ruht', '0 b']);
+			s.wecken();
+			await sekunden(1);
+			expect(versuche.slice(2)).toEqual(['3600 a ruht']);
+			still.clear();
+			s.wecken();
+			await sekunden(1);
+			expect([da, versuche.length]).toEqual([['b', 'a'], 4]);
+			s.wecken();
+			await sekunden(1);
+			expect(versuche).toHaveLength(4);
+		});
+
+		it('ist die Gegenstelle gestört, versucht auch das Wecken es nicht vor der Zeit', async () => {
+			const s = neue();
+			still.add('a');
+			s.anstellen(leise('a'), true);
+			geht = false;
+			s.anstellen(leise('b'), true);
+			await sekunden(1);
+			s.wecken();
+			await sekunden(1);
+			expect(versuche).toEqual(['0 a ruht', '0 b']);
+			geht = true;
+			still.clear();
+			await sekunden(10);
+			expect(da).toEqual(['a', 'b']);
+		});
+
+		it('kommt etwas mit derselben Marke, sieht sie zuerst dort nach: Die Reihenfolge bleibt', async () => {
+			const s = neue();
+			still.add('a').add('b');
+			s.anstellen(leise('a', { marke: 'm' }), true);
+			s.anstellen(leise('b', { marke: 'n' }), true);
+			await sekunden(1);
+			still.clear();
+			expect(await s.anstellen(leise('c', { marke: 'm', eilt: true })).ausgang).toBe('ja');
+			expect(da).toEqual(['a', 'c']);
+		});
+
+		it('sagt es schon, was hinter ihm liegt, fällt das weg', async () => {
+			const s = neue();
+			still.add('a');
+			s.anstellen(leise('a', { mit: ['c'] }), true);
+			geht = false;
+			s.anstellen(leise('c'), true);
+			s.anstellen(leise('d'), true);
+			await sekunden(1);
+			s.wecken();
+			geht = true;
+			await sekunden(10);
+			expect(da).toEqual(['d']);
+			still.clear();
+			s.wecken();
+			await sekunden(1);
+			expect(da).toEqual(['d', 'a']);
+		});
+
+		it.each<[Ausgang, string[]]>([
+			['leer', ['x2']],
+			['entfaellt', []]
+		])('bleibt vom Neueren nichts übrig, gilt wieder, was es ersetzt hatte, auch über andere. Braucht es nur niemand mehr, nicht: %s', async (ausgang, soll) => {
+			const s = neue();
+			geht = false;
+			for (const n of ['x1', 'x2']) s.anstellen(brief(n), true);
+			for (const n of ['x3', 'x4']) s.anstellen(brief(n, { tun: async (spaet) => (spaet && geht ? ausgang : 'schweigt') }), true);
+			// Und wie der Takt immer wieder dasselbe.
+			for (let i = 0; i < 80; i++) s.anstellen(brief('x5', { tun: async (spaet) => (spaet && geht ? ausgang : 'schweigt') }), true);
+			await sekunden(1);
+			geht = true;
+			await sekunden(30);
+			expect(da).toEqual(soll);
+			expect(s.besetzt()).toBe(false);
+		});
+
+		/** Beim zweiten Versuch steht in „xlang“ nur noch „x“. */
+		const kuerzer = (name: string, mehr: Partial<Brief> = {}) => {
+			const b: Brief = brief(name, { ...mehr, tun: async (spaet, noch_noetig) => (spaet && (b.name = 'x'), spaet && !noch_noetig() ? 'entfaellt' : geht ? 'ja' : 'schweigt') });
+			return b;
+		};
+
+		it('kam das Neuere an, aber ohne das, was es ersetzt hatte, kommt das wieder dran', async () => {
+			const s = neue();
+			geht = false;
+			s.anstellen(brief('xa'), true);
+			s.anstellen(kuerzer('xlang'), true);
+			await sekunden(1);
+			geht = true;
+			await sekunden(10);
+			expect(da).toEqual(['xlang', 'xa']);
+		});
+
+		it('auch wenn ein anderes es ersetzt hatte, das nur mitkommt oder mitruht', async () => {
+			for (const ruht of [false, true]) {
+				const s = neue();
+				[da, geht] = [[], false];
+				s.anstellen(brief('a'), true);
+				s.anstellen(brief('b1'), true);
+				s.anstellen(brief('b12'), true);
+				await sekunden(1);
+				geht = true;
+				if (ruht) still.add('a');
+				// „a“ sagt auch „b12“, aber „b1“ stand nur dort.
+				const a = leise('a', { mit: ['b12'], eilt: true });
+				s.anstellen(a, true);
+				await sekunden(30);
+				if (ruht) expect(da, 'ruht').toEqual([]);
+				still.clear();
+				s.wecken();
+				await sekunden(1);
+				expect(da, `ruht: ${ruht}`).toEqual(ruht ? ['a', 'b1'] : ['a', 'b12', 'b1']);
+			}
+		});
+
+		it('sagt ein Neueres jetzt doch dasselbe, kommt nur das', async () => {
+			const s = neue();
+			geht = false;
+			s.anstellen(kuerzer('xlang'), true);
+			s.anstellen(brief('xy'), true);
+			await sekunden(1);
+			geht = true;
+			await sekunden(10);
+			expect(da).toEqual(['xy']);
+			expect(s.besetzt()).toBe(false);
+		});
+
+		it('auch wenn es der Gegenstelle gar nicht erst geschickt wurde oder sie es ablehnt', async () => {
+			for (const ausgang of ['nein', 'entfaellt'] as const) {
+				const s = neue();
+				[da, geht] = [[], false];
+				s.anstellen(brief('xa'), true);
+				const lang: Brief = brief('xlang', { tun: async (spaet) => (spaet ? ((lang.name = 'x'), ausgang) : 'schweigt') });
+				s.anstellen(lang, true);
+				await sekunden(1);
+				geht = true;
+				await sekunden(10);
+				expect(da, ausgang).toEqual(['xa']);
+			}
+		});
+
+		it('auch wenn es nur mitruhte und das andere später doch nichts davon sagt', async () => {
+			const s = neue();
+			geht = false;
+			still.add('a');
+			s.anstellen(brief('a', { mit: ['c'], tun: async () => (still.has('a') ? 'ruht' : 'leer') }), true);
+			s.anstellen(brief('c'), true);
+			await sekunden(1);
+			s.wecken();
+			geht = true;
+			await sekunden(30);
+			expect(da).toEqual([]);
+			still.clear();
+			s.wecken();
+			await sekunden(1);
+			expect(da).toEqual(['c']);
+		});
+
+		it('außer es kam inzwischen auf einem anderen Weg an', async () => {
+			const s = neue();
+			geht = false;
+			const xa = s.anstellen(brief('xa'));
+			await sekunden(1);
+			xa.behalten(true);
+			s.anstellen(brief('xlang', { tun: async (spaet) => (spaet ? 'leer' : 'schweigt') }), true);
+			await sekunden(1);
+			xa.behalten(false);
+			geht = true;
+			await sekunden(60);
+			expect([da, s.besetzt()]).toEqual([[], false]);
+		});
+
+		it('und schläft dann nicht mehr: Fragte sie gerade danach, als das Neuere kam, stünde sonst das Spätere davor', async () => {
+			const s = neue();
+			geht = false;
+			const antwort = offen<Ausgang>();
+			s.anstellen(brief('xa', { tun: async () => (geht ? 'ja' : Date.now() - start < 5000 ? 'schweigt' : antwort.p) }), true);
+			s.anstellen(brief('x'), true);
+			await sekunden(6);
+			s.anstellen(brief('xbb', { tun: async (spaet) => (spaet ? 'leer' : 'schweigt') }), true);
+			antwort.fertig('ruht');
+			geht = true;
+			await sekunden(30);
+			expect(da).toEqual(['xa', 'x']);
+		});
+
+		it('was gerade unterwegs ist, ersetzt nichts Neueres: Kommt es an, kommt es nicht noch einmal zurück', async () => {
+			const s = neue();
+			geht = false;
+			const antwort = offen<Ausgang>();
+			s.anstellen(brief('xa', { tun: async (spaet) => (spaet ? antwort.p : 'schweigt') }), true);
+			await sekunden(6);
+			s.anstellen(brief('xbb', { tun: async (spaet) => (spaet ? 'leer' : 'schweigt') }), true);
+			antwort.fertig('ja');
+			await sekunden(30);
+			expect(da).toEqual(['xa']);
+		});
+
+		it('was sie nachlegt, steht da, wo das stand, zu dem es gehört', async () => {
+			const s = neue();
+			geht = false;
+			s.anstellen(leise('a', { tun: async () => (geht ? (s.nachlegen(leise('c')), 'ja') : 'schweigt') }), true);
+			s.anstellen(leise('b'), true);
+			still.add('b');
+			await sekunden(1);
+			geht = true;
+			await sekunden(10);
+			expect(da).toEqual(['a']);
+			still.clear();
+			s.wecken();
+			await sekunden(1);
+			expect(da).toEqual(['a', 'c', 'b']);
+		});
+
+		it('was sie nachlegt, ruht erst einmal, und niemand wartet darauf', async () => {
+			const s = neue();
+			s.anstellen(leise('a', { tun: async () => (s.nachlegen(leise('b')), 'ja') }));
+			await sekunden(60);
+			expect([da, versuche, s.besetzt()]).toEqual([['a'], [], false]);
+			s.wecken();
+			await sekunden(1);
+			expect([da, versuche]).toEqual([['a', 'b'], ['60 b spät']]);
+		});
+	});
+
+	it('aufgelöst versucht sie auch nicht mehr, was ersetzt war, wenn der letzte Versuch erst danach ausgeht', async () => {
+		const s = neue();
+		const antwort = offen<Ausgang>();
+		s.anstellen(brief('x1'), true);
+		s.anstellen(brief('x2', { tun: async (spaet) => (spaet ? antwort.p : 'schweigt') }), true);
+		await sekunden(6);
+		s.aufloesen();
+		[geht, versuche] = [true, []];
+		antwort.fertig('leer');
+		await sekunden(3600);
+		expect(versuche).toEqual([]);
 	});
 
 	it('aufgelöst versucht sie nichts mehr, und niemand wartet auf sie', async () => {

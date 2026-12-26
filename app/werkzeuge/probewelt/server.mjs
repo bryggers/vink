@@ -20,6 +20,8 @@ const SCHLUESSEL = process.env.EINGANG_SCHLUESSEL ?? 'lokal-schluessel';
 const ART = process.env.ART === 'prometheus' ? 'prometheus' : 'vmalert';
 
 const vor = (min) => new Date(Date.now() - min * 60_000).toISOString();
+/** So lange läuft Alertmanager hier schon. Einmal gerechnet: Nennt er bei jeder Frage einen anderen Beginn, hält Vink ihn für neu gestartet. */
+const LAEUFT_SEIT = vor(3 * 24 * 60);
 const regel = (name, severity) => {
 	for (const g of GRUPPEN) for (const r of g.regeln) if (r.name === name && r.labels.severity === severity) return { g, r };
 	throw new Error(`Regel ${name}/${severity} fehlt`);
@@ -134,7 +136,7 @@ createServer(async (req, res) => {
 		res.end(JSON.stringify(x));
 	};
 	const p = url.pathname;
-	if (p === '/api/v2/status') return json({ cluster: { status: 'ready' }, versionInfo: { version: '0.32.0' } });
+	if (p === '/api/v2/status') return json({ cluster: { status: 'ready' }, uptime: LAEUFT_SEIT, versionInfo: { version: '0.32.0' } });
 	if (p === '/api/v2/alerts') {
 		const laufend = [...stumm.values()].filter((s) => zustand(s) === 'active');
 		return json(

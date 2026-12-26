@@ -249,6 +249,14 @@ describe('Was ein Gerät haben will', () => {
 		expect(geraet_will(g({ umfang: 'kritisch', entwarnungen: false }), ENDE_KRITISCH)).toBe('nein');
 	});
 
+	it('Kritisches, das längst vorbei ist, weckt niemanden und kommt am Morgen selbst: Die Zusammenfassung sagt, nichts davon sei kritisch gewesen', () => {
+		const [abends, nachts] = [um('2026-12-18T20:59:59Z'), um('2026-12-18T21:00:00Z')];
+		const VORBEI = { ...KRITISCH, vorbei: true };
+		expect([geraet_will(nacht, VORBEI, abends), geraet_will(nacht, VORBEI, nachts)]).toEqual(['ja', 'morgen']);
+		expect(geraet_will(nacht, { ...WARNUNG, vorbei: true }, nachts)).toBe('ruhe');
+		expect(geraet_will(g({ ...nacht, umfang: 'kritisch', entwarnungen: false }), VORBEI, abends)).toBe('ja');
+	});
+
 	it.each([
 		['20:59', '2026-12-18T19:59:00Z', 'ja'],
 		['21:59', '2026-12-18T20:59:59Z', 'ja'],
@@ -409,7 +417,7 @@ describe('Niemand ist zu erreichen', () => {
 
 	it('endet der Alarm vorher, kommt er trotzdem noch, und danach die Entwarnung', async () => {
 		await geraet('iphone');
-		stoerung(3);
+		stoerung(1);
 		vi.useFakeTimers({ toFake: ['Date'], now: START });
 		await stand({ schwere: 'critical' });
 		await stand();
@@ -419,6 +427,20 @@ describe('Niemand ist zu erreichen', () => {
 			{ titel: 'Behoben: Platte', schwere: 'behoben', pfad: '/alarm/1', aktiv: 0 }
 		]);
 		expect(await verlauf()).toEqual(['Platte: 1 Gerät(e)', 'Behoben: Platte: 1 Gerät(e)']);
+	});
+
+	it('ist er länger vorbei, sagt eine Mitteilung beides, und sie drängt nicht mehr', async () => {
+		await geraet('iphone');
+		stoerung(3);
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		await stand({ schwere: 'critical' });
+		vi.setSystemTime(START + 60_000);
+		await stand();
+		for (let m = 2; m <= 20; m++) await minute(START, m);
+		expect(post).toMatchObject([{ titel: 'Vorbei: Platte', text: 'nas ist voll · 13:00 bis 13:01', schwere: 'behoben', pfad: '/alarm/1', aktiv: 0 }]);
+		expect(sendNotification.mock.calls.at(-1)![2].urgency).toBe('normal');
+		expect(await verlauf()).toEqual(['Vorbei: Platte: 1 Gerät(e)']);
+		expect((await db.select().from(alarm)).map((a) => [a.gemeldetAm !== null, a.entwarnungOffen])).toEqual([[true, false]]);
 	});
 
 	it('auch eine Entwarnung kommt nach, außer es feuert schon wieder', async () => {
@@ -432,7 +454,10 @@ describe('Niemand ist zu erreichen', () => {
 		expect(post.map((p) => p.titel)).toEqual(['A', 'B', 'B', 'Behoben: A']);
 	});
 
-	it.each([['eine Entwarnung', 0], ['ein Alarm, den noch niemand kennt', 1]])('auch nach Tagen kommt noch %s: Sonst stünde auf dem Handy, was längst vorbei ist, oder nie etwas', async (_, vor_dem_alarm) => {
+	it.each([
+		['eine Entwarnung', 0, ['Platte: nas ist voll', 'Behoben: Platte: nas ist voll']],
+		['ein Alarm, den noch niemand kennt', 1, ['Vorbei: Platte: nas ist voll · So., 20. Dez., 13:00']]
+	])('auch nach Tagen kommt noch %s: Sonst stünde auf dem Handy, was längst vorbei ist, oder nie etwas', async (_, vor_dem_alarm, soll) => {
 		await geraet('iphone');
 		vi.useFakeTimers({ toFake: ['Date'], now: START });
 		if (vor_dem_alarm) stoerung(1);
@@ -440,7 +465,7 @@ describe('Niemand ist zu erreichen', () => {
 		if (!vor_dem_alarm) stoerung(1);
 		await stand();
 		await minute(START, 3 * 24 * 60);
-		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Behoben: Platte']);
+		expect(post.map((p) => `${p.titel}: ${p.text}`)).toEqual(soll);
 	});
 
 	const schicken = (e: AmEingang) =>
@@ -498,7 +523,8 @@ describe('Niemand ist zu erreichen', () => {
 		expect(await aktive()).toEqual([]);
 		stoerung(0);
 		for (let m = 2; m <= 15; m++) await minute(START, m);
-		expect(post.map((p) => p.titel)).toEqual(['Platte', 'Behoben: Platte']);
+		// Beide Zeiten nennt der Absender.
+		expect(post.map((p) => `${p.titel}: ${p.text}`)).toEqual(['Vorbei: Platte: nas ist voll · 11:00 bis 12:00']);
 	});
 
 	it('endet er während der Störung und beginnt wieder, bleibt der Absender auf dem Laufenden: Nach einer Ablehnung hielte er ihn für schon gemeldet', async () => {
@@ -683,6 +709,25 @@ it('der Zeitgeber holt nach, was niemanden erreicht hat', async () => {
 	for (let i = 0; i < 500 && post.length === 0; i++) await new Promise((f) => setImmediate(f));
 	await stoppen();
 	expect(post.map((p) => p.titel)).toEqual(['Platte']);
+});
+
+it('der Zeitgeber fragt jede Minute auch die Quelle der Regeln, und schweigt sie, gleich noch einmal', async () => {
+	let gefragt = 0;
+	const g = await gegenstelle(() => (gefragt++, { status: 502 }));
+	await verbinden('regeln', g.url);
+	vi.spyOn(console, 'warn').mockImplementation(() => {});
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], now: Date.now() });
+	starten();
+	/** So oft hat er nach dieser Zeit gefragt. */
+	const nach = async (ms: number, erwartet: number) => {
+		await vi.advanceTimersByTimeAsync(ms);
+		for (let i = 0; i < 2000 && gefragt < erwartet; i++) await new Promise((f) => setImmediate(f));
+		for (let i = 0; i < 100; i++) await new Promise((f) => setImmediate(f));
+		return gefragt;
+	};
+	expect([await nach(200, 1), await nach(3100, 2), await nach(30_000, 2), await nach(27_000, 3)]).toEqual([1, 2, 2, 3]);
+	await stoppen();
+	await g.zu();
 });
 
 it('beim Beenden schreibt Vink noch auf, was der Takt gerade verschickt', async () => {
@@ -1020,7 +1065,7 @@ describe('Jede Mitteilung genau einmal', () => {
 		await db.delete(stummschaltung);
 		const [a] = await aktive();
 		for (let i = 0; i < 12; i++) {
-			await db.update(alarm).set({ zustand: 'feuert', ende: null, gemeldetAm: null, unterdrueckt: false });
+			await db.update(alarm).set({ zustand: 'feuert', mal: i + 1, ende: null, gemeldetAm: null, unterdrueckt: false });
 			post = [];
 			const lauf = takt();
 			for (let j = 0; j < i; j++) await db.select().from(stummschaltung);

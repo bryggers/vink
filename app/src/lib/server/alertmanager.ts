@@ -3,7 +3,7 @@
  * lesen, anlegen und aufheben.
  */
 import type { Abgleicher } from '#lib/wartung';
-import { AbrufFehler, json_abrufen, mit_geduld } from './abruf';
+import { AbrufFehler, json_abrufen, mit_geduld, schwieg_eben } from './abruf';
 import { zugang } from './verbindungen';
 
 export type AmAktiv = {
@@ -30,6 +30,12 @@ export type Stummschaltung = {
 
 export async function am_verbunden(): Promise<boolean> {
 	return (await zugang('alertmanager')) !== null;
+}
+
+/** Antwortete er eben nicht, und hat er sich seitdem nicht gemeldet? */
+export async function am_schweigt(): Promise<boolean> {
+	const z = await zugang('alertmanager');
+	return z !== null && schwieg_eben(z.url);
 }
 
 async function holen<T>(pfad: string, init?: { method: string; body?: string }, hoechstens?: number): Promise<T> {

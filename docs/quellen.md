@@ -119,7 +119,9 @@ aber nicht.
 **Einstellungen › Quellen › Regeln**, zum Beispiel `http://vmalert:8880` oder
 `http://prometheus:9090`. Das bringt den Tab „Regeln“, „Bahnt sich an“ und das
 Stummschalten ganzer Regeln. Vink liest hier nur, Regeln ändern bleibt Sache
-der Regeldateien.
+der Regeldateien. Es fragt jede Minute nach: Antwortet die Quelle nicht, prüft
+vielleicht niemand mehr, ob etwas los ist. „Aktiv“ sagt dann „Stand unbekannt“
+statt „Alles ruhig“, und darüber, warum.
 
 Unter „Im Browser“ gehört die Adresse derselben Oberfläche, wie du sie
 öffnest. Daraus wird im Alarm „In vmalert ansehen“.

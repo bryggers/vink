@@ -17,6 +17,7 @@ import { aktive_alarme, am_gestartet, am_verbunden, type AmAktiv } from './alert
 import { db } from './db';
 import { alarm, auftrag, meldung, stummschaltung, type Alarm } from './db/schema';
 import { melden } from './live';
+import { regeln_schweigen, regeln_zuletzt } from './regeln';
 import { laufende_oder_gemerkte, stumm_durch, type Stummschaltung } from './stummschaltungen';
 import { speicherbar, texte, type AmAlarm } from './text';
 import { bei_wechsel } from './verbindungen';
@@ -52,7 +53,7 @@ export function fingerabdruck_bilden(absender: string, labels: Record<string, st
 
 /** Länger ist keiner, der von Alertmanager oder Grafana kommt; und länger passt er in keinen Index. */
 const ABDRUCK_LAENGE = 200;
-function fingerabdruck_von(a: Pick<AmAlarm, 'fingerprint'>, absender: string, labels: Record<string, string>): string {
+export function fingerabdruck_von(a: Pick<AmAlarm, 'fingerprint'>, absender: string, labels: Record<string, string>): string {
 	const eigener = speicherbar(a.fingerprint ?? '');
 	if (!eigener) return fingerabdruck_bilden(absender, labels);
 	const kurz = eigener.length > ABDRUCK_LAENGE ? createHash('sha256').update(eigener).digest('hex') : eigener;
@@ -82,12 +83,14 @@ const HINAUSGEGANGEN_AM = sql<Date | null>`case when ${alarm.meldungen} > 0 then
  * Ein Alarm endet, ohne dass sein Absender es Vink eigens sagt. War er laut und ging
  * noch nie hinaus, muss Vink ihn noch melden und danach, dass er vorbei ist
  * (eingang.ts). War er stumm, bleibt auch das still: Dann ist `gemeldet_am` leer und
- * nichts offen.
+ * nichts offen. Hat ihn Vink an Stelle von Alertmanager gemeldet (`ende_selbst_sagen`),
+ * sagt es auch sein Ende.
  */
 const ENDET = {
 	zustand: 'behoben',
 	unterdrueckt: false,
-	entwarnungOffen: sql<boolean>`${alarm.gemeldetAm} is null and not ${alarm.unterdrueckt}`,
+	stillGeendet: sql<boolean>`${alarm.unterdrueckt}`,
+	entwarnungOffen: sql<boolean>`(${alarm.gemeldetAm} is null or ${alarm.entwarnungOffen}) and not ${alarm.unterdrueckt}`,
 	gemeldetAm: sql<Date | null>`case when ${alarm.unterdrueckt} then ${HINAUSGEGANGEN_AM} else ${alarm.gemeldetAm} end`
 };
 
@@ -141,11 +144,11 @@ export async function eintragen(a: AmAlarm, absender = ALERTMANAGER, { liste, en
 	const mit_davor_gemeldet = ende !== null && !entwarnen && (await steht_noch(fingerabdruck, ende));
 	const gemeldet_am = liste || mit_davor_gemeldet ? sql`${alarm.gemeldetAm}` : HINAUSGEGANGEN_AM;
 	/** Endet er damit: Was muss Vink noch sagen? */
-	const noch_offen = entwarnen ? sql`true` : sql`${gemeldet_am} is null and not ${alarm.unterdrueckt}`;
+	const noch_offen = entwarnen ? sql`true` : sql`(${gemeldet_am} is null or ${alarm.entwarnungOffen}) and not ${alarm.unterdrueckt}`;
 	if (laeuft && (ende ? laeuft.beginn <= ende : !beginn || beginn <= laeuft.beginn)) {
 		await db
 			.update(alarm)
-			.set({ ...werte, gemeldetAm: gemeldet_am, entwarnungOffen: ende ? noch_offen : false })
+			.set({ ...werte, gemeldetAm: gemeldet_am, ...(ende ? { entwarnungOffen: noch_offen } : {}) })
 			.where(and(eq(alarm.id, laeuft.id), liste && derselbe, darf));
 		return laeuft.id;
 	}
@@ -182,7 +185,8 @@ export async function eintragen(a: AmAlarm, absender = ALERTMANAGER, { liste, en
 						...werte,
 						mal: sql`${alarm.mal} + case when ${alarm.zustand} = 'behoben' then 1 else 0 end`,
 						gemeldetAm: liste ? gemeldet_am : sql`case when ${alarm.zustand} = 'behoben' then null else ${gemeldet_am} end`,
-						entwarnungOffen: false
+						entwarnungOffen: false,
+						stillGeendet: false
 					},
 			setWhere: darf
 		})
@@ -212,14 +216,24 @@ export async function davor_gemeldet(male: Mal[]) {
 	await db.update(alarm).set({ ...jetzt_gemeldet(), entwarnungOffen: false }).where(and(eq(alarm.entwarnungOffen, true), isNull(alarm.gemeldetAm), spaeter));
 }
 
-/** Dass diese vorbei sind, muss niemand mehr sagen. */
+/**
+ * Das Ende von diesen sagt Alertmanager nicht (noch einmal), also tut es Vink. Was feuert, hat Vink an
+ * seiner Stelle gemeldet, weil er nicht antwortete, und er weiß nichts davon, bis er es selbst noch einmal
+ * schickt. Was vorbei ist, dessen Ende kam, als derselbe schon wieder feuerte.
+ */
+export async function ende_selbst_sagen(male: Mal[], zustand: Alarm['zustand'] = 'feuert') {
+	if (male.length > 0) await db.update(alarm).set({ entwarnungOffen: true }).where(and(genau_diese(male), eq(alarm.zustand, zustand)));
+}
+
+/** Dass diese vorbei sind, muss Vink nicht mehr sagen. */
 export async function als_entwarnt(male: Mal[]) {
 	if (male.length > 0) await db.update(alarm).set({ entwarnungOffen: false }).where(and(genau_diese(male), eq(alarm.entwarnungOffen, true)));
 }
 
-/** Rückt zurecht, was nicht zusammenpasst, etwa nach einem Ausflug auf eine ältere Fassung: Eine Entwarnung braucht einen, der vorbei ist, und was vorbei ist, ein Ende. */
+/** Rückt zurecht, was nicht zusammenpasst, etwa nach einem Ausflug auf eine ältere Fassung: Eine Entwarnung braucht einen, der vorbei ist (außer `ende_selbst_sagen`), und was vorbei ist, ein Ende. */
 export async function zurechtruecken() {
-	await db.update(alarm).set({ entwarnungOffen: false }).where(and(eq(alarm.entwarnungOffen, true), ne(alarm.zustand, 'behoben')));
+	const nicht_vorgemerkt = (await am_verbunden()) ? or(ne(alarm.absender, ALERTMANAGER), isNull(alarm.gemeldetAm)) : undefined;
+	await db.update(alarm).set({ entwarnungOffen: false }).where(and(eq(alarm.entwarnungOffen, true), ne(alarm.zustand, 'behoben'), nicht_vorgemerkt));
 	await db.update(alarm).set({ ende: sql`greatest(${alarm.beginn}, ${alarm.zuletztGesehenAm})` }).where(and(eq(alarm.zustand, 'behoben'), isNull(alarm.ende)));
 }
 
@@ -267,10 +281,15 @@ let letzter_abgleich: Abgleich | null = null;
 let gesichert: Date | null = null;
 /** Letzter Abgleich mit Alertmanager; `null`, wenn keiner verbunden ist oder noch keiner lief. */
 export const abgleich_stand = () => letzter_abgleich;
-/** Weiß Vink, was gerade feuert? Mit Alertmanager erst, wenn der geantwortet hat und lange genug läuft. Gleich nach einem Neustart steht in der Datenbank nur, was vorher war. */
-export const zahl_gilt = async () => !(await am_verbunden()) || (letzter_abgleich?.ok === true && !letzter_abgleich.anlauf);
+/** Weiß Vink, was gerade feuert? Mit Alertmanager erst, wenn der geantwortet hat und lange genug läuft. Gleich nach einem Neustart steht in der Datenbank nur, was vorher war. Und nicht, solange die Quelle der Regeln schweigt. */
+export const zahl_gilt = async () => !regeln_schweigen() && (!(await am_verbunden()) || (letzter_abgleich?.ok === true && !letzter_abgleich.anlauf));
 /** Und von wann das ist. Ohne Alertmanager weiß es Vink immer selbst. */
-export const gesichert_um = async (): Promise<Date | null> => ((await am_verbunden()) ? gesichert : new Date());
+export async function gesichert_um(): Promise<Date | null> {
+	const abgeglichen = (await am_verbunden()) ? gesichert : new Date();
+	if (!regeln_schweigen()) return abgeglichen;
+	const geprueft = regeln_zuletzt();
+	return abgeglichen && geprueft && (geprueft < abgeglichen ? geprueft : abgeglichen);
+}
 
 /** Abgleiche laufen auch nebeneinander, jede Aktion stößt einen an. `begonnen` zählt sie, `ausgewertet` ist der jüngste, der etwas ergab. */
 let begonnen = 0;
@@ -562,7 +581,7 @@ export async function aufraeumen() {
 export async function beenden(wo: Parameters<typeof and>[0], { still = false } = {}) {
 	const weg = await db
 		.update(alarm)
-		.set({ ...ENDET, ende: new Date(), ...(still ? { entwarnungOffen: false } : {}) })
+		.set({ ...ENDET, ende: new Date(), ...(still ? { entwarnungOffen: false, stillGeendet: true } : {}) })
 		.where(and(eq(alarm.zustand, 'feuert'), wo))
 		.returning({ id: alarm.id });
 	if (weg.length) melden();

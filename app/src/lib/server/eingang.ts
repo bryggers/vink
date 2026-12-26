@@ -20,12 +20,13 @@
  * nicht ins Leere.
  */
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { UEBERNAHME_AM } from '$app/env/private';
 import { normale_schwere } from '#lib/schwere';
 import { ist_uuid } from '#lib/uuid';
+import { zeitraum } from '#lib/zeit';
 import { abrufen, mit_geduld, Verstummt } from './abruf';
-import { ALERTMANAGER, als_entwarnt, als_gemeldet, davor_gemeldet, eintragen, fingerabdruck_bilden, ignoriert, selbst_betreut, stumm_nachziehen, zahl_aktiv, zahl_gilt, zurechtruecken } from './alarme';
+import { abgleich_stand, ALERTMANAGER, als_entwarnt, als_gemeldet, davor_gemeldet, ende_selbst_sagen, eintragen, fingerabdruck_bilden, fingerabdruck_von, ignoriert, selbst_betreut, stumm_nachziehen, zahl_aktiv, zahl_gilt, zurechtruecken } from './alarme';
 import { am_verbunden } from './alertmanager';
 import { schluessel_da, verstummen } from './api_schluessel';
 import { db } from './db';
@@ -34,10 +35,11 @@ import { EingabeFehler } from './fehler';
 import { melden } from './live';
 import { zaehlen } from './metriken';
 import { batterie_zusaetze } from './pleje';
-import { an_alle, empfaenger, ruhe_merken, sagt_alles, schlangen_aufloesen, type Aussage } from './push';
-import { reihe, reihen, schlange } from './reihen';
+import { alarm_steht, an_alle, eilig, empfaenger, ruhe_merken, sagt_alles, schlangen_aufloesen, schlangen_vorlassen, schlangen_wecken, steht_in, type Aussage, type Brief, type Rest } from './push';
+import { regeln_schweigen, regeln_zuletzt } from './regeln';
+import { reihe, reihen, schlange, type Posten } from './reihen';
 import { laufende_oder_gemerkte, stumm_durch } from './stummschaltungen';
-import { gemeinsam, marke, speicherbar, text_bauen, texte, type AmAlarm, type AmEingang } from './text';
+import { gemeinsam, marke, speicherbar, text_bauen, texte, type AmAlarm, type AmEingang, type Text } from './text';
 import { ersatz_name, zugang } from './verbindungen';
 
 /** Alles vom selben Absender mit demselben Namen. Auf dem Handy steht davon nur die letzte Mitteilung. */
@@ -70,9 +72,27 @@ export async function alles_hinaus() {
 	} while (nebenbei.size > 0);
 }
 
-const zum_ersatz = schlange();
+const zum_ersatz = schlange<Posten & { arten: string[] }>();
+
+/** Arten, zu denen etwas Kritisches ansteht und noch nicht dran war. */
+const draengende = new Set<string[]>();
+const draengt = (arten: string[]) => [...draengende].some((x) => x.some((a) => arten.includes(a)));
+/**
+ * Reiht ein, was zu diesen Arten hinaus soll. Ist es kritisch, eilt auch, was von derselben
+ * Art davor noch wartet: Sonst stünde ein Brand hinter einer Warnung, die selbst hinter
+ * hundert anderen steht.
+ */
+function anstehen<T>(arten: string[], kritisch: boolean, tun: () => Promise<T>): Promise<T> {
+	if (kritisch) {
+		draengende.add(arten);
+		zum_ersatz.vorlassen((x) => x.arten.some((a) => arten.includes(a)));
+		schlangen_vorlassen(arten);
+	}
+	return hinaus.dran(arten, () => (draengende.delete(arten), tun()));
+}
+
 /** `null`: Es ist keiner eingerichtet. */
-async function ersatz(roh: string, eilt: boolean): Promise<boolean | null> {
+async function ersatz(roh: string, eilt: boolean, arten: string[]): Promise<boolean | null> {
 	const z = await zugang('ersatz');
 	if (!z) return null;
 	const tun = async () => {
@@ -86,27 +106,27 @@ async function ersatz(roh: string, eilt: boolean): Promise<boolean | null> {
 			return fehler instanceof Verstummt ? 'schweigt' : 'nein';
 		}
 	};
-	return (await zum_ersatz.anstellen({ eilt, tun }, false).ausgang) === 'ja';
+	return (await zum_ersatz.anstellen({ eilt: eilt || draengt(arten), arten, tun }, false).ausgang) === 'ja';
 }
 
 /**
  * Was jemand haben wollte und was bei niemandem ankam, weder auf einem Gerät
  * noch über den Ersatzweg. Es kommt wieder dran: Bei einem Webhook versucht es
  * der Absender noch einmal (503), sonst der Takt. Alle Versuche teilen sich
- * eine Zeile im Verlauf und auf dem Gerät eine `nr`. Im Speicher genügt: Nach
+ * eine Zeile im Verlauf und die `id` (push.ts). Im Speicher genügt: Nach
  * einem Neustart gibt es höchstens eine Zeile mehr.
  */
-const fehlschlaege = new Map<string, { versuche: number; wieder_ab: number; meldung: number; push: string }>();
-/** Ein Alarm in einer Mitteilung, und seine Zeile, wie sie jetzt ist. Ließ er sich nicht eintragen, fehlt sie. */
-type Teil = { a: AmAlarm; z?: Alarm };
+const fehlschlaege = new Map<string, { versuche: number; wieder_ab: number; meldung: number; id: string; vorbei: boolean }>();
+/** Ein Alarm in einer Mitteilung, und seine Zeile, wie sie jetzt ist. Ließ er sich nicht eintragen, fehlt sie. Dann steht in `wer`, welcher es ist. */
+type Teil = { a: AmAlarm; z?: Alarm; wer?: string };
 const zeilen_von = (teile: Teil[]) => teile.flatMap(({ z }) => z ?? []);
 const aussagen = (teile: Teil[]): Aussage[] =>
-	teile.map(({ a, z }) => ({
-		wer: z?.fingerabdruck ?? (a.fingerprint || JSON.stringify(a.labels)),
+	teile.map(({ a, z, wer }) => ({
+		wer: z?.fingerabdruck ?? wer ?? '',
 		feuert: a.status === 'firing',
 		kritisch: normale_schwere(a.labels.severity) === 'critical',
-		// Geht dieselbe Zeile wieder auf, behält sie ihren Beginn und zählt weiter.
-		mal: z ? z.beginn.getTime() * 1000 + z.mal : 0
+		// Geht dieselbe Zeile wieder auf, behält sie ihren Beginn und zählt weiter. Ohne Zeile zählt, wann er begann: Sonst gälte jedes frühere Mal als später.
+		mal: z ? z.beginn.getTime() * 1000 + z.mal : (Date.parse(a.startsAt) || 0) * 1000
 	}));
 /** Dieselbe Mitteilung ist eine, die dasselbe sagt. */
 const kennung = (teile: Teil[]) =>
@@ -151,79 +171,216 @@ type Zustellung = {
 };
 const NICHTS: Zustellung = { zugestellt: 0, ersatz: false, still: false, stumm: false, gescheitert: false };
 
-/** Feuert von dieser Alarmart noch etwas, das in der Mitteilung nicht vorkommt? Dann bleibt dessen Mitteilung liegen, im Zweifel auch. */
+/** Feuert von dieser Alarmart noch etwas, das in der Mitteilung nicht vorkommt? Dann bleibt dessen Mitteilung liegen, im Zweifel auch. Zu dem, was Vink nur aus der Liste von Alertmanager kennt, gibt es keine. */
 async function feuert_daneben(absender: string, name: string, ids: number[]): Promise<true | undefined> {
 	const weitere = await db
 		.select({ id: alarm.id })
 		.from(alarm)
-		.where(and(eq(alarm.zustand, 'feuert'), eq(alarm.absender, absender), eq(alarm.name, name), notInArray(alarm.id, ids)))
+		.where(and(eq(alarm.zustand, 'feuert'), eq(alarm.absender, absender), eq(alarm.name, name), or(isNull(alarm.gemeldetAm), gt(alarm.meldungen, 0)), notInArray(alarm.id, ids)))
 		.limit(1)
 		.catch(() => [null]);
 	return weitere.length > 0 || undefined;
 }
 
-/** Schickt eine Gruppe an die Geräte, notfalls über den Ersatzweg, und schreibt es auf. `teile`: die Alarme in `e`, in derselben Reihenfolge. */
-async function zustellen(e: AmEingang, absender: string, teile: Teil[], roh: string, weg: 'laut' | 'still' | 'stumm' = 'laut'): Promise<Zustellung> {
-	const welche = kennung(teile);
-	const sagt = aussagen(teile);
+const marke_von = (e: AmEingang, absender: string) => marke(e, absender === ALERTMANAGER ? '' : absender);
+/** Ein Brief und seine Textteile, für den Verlauf und wer zuhört. */
+type Verfasst = Brief & { t: Text };
+/** „Vorbei: …“: der Alarm und sein Ende in einem. */
+const ist_vorbei = ({ m, anlass }: Brief) => m.schwere === 'behoben' && !anlass.entwarnung;
+
+/** Steht in Pleje, welche Zelle ein Gerät braucht, kommt das gleich mit. So lange wartet ein Alarm höchstens darauf, und nur beim ersten Versuch: Was danach bei einem Gerät liegt, hielte sonst einzeln alles auf. */
+const ZUSATZ_MS = 1500;
+
+/** Schreibt, was auf dem Handy steht. `teile`: die Alarme in `e`, in derselben Reihenfolge. `verpasst`: Alles darin ist vorbei, und dort stand davon noch nichts. */
+async function verfassen(e: AmEingang, absender: string, teile: Teil[], { laut = true, verpasst = false, geduld = ZUSATZ_MS } = {}): Promise<Verfasst> {
+	const zusaetze = verpasst ? e.alerts.map((a) => ([a.startsAt, a.endsAt].includes(NIE) ? null : zeitraum(a.startsAt, a.endsAt))) : laut && e.status === 'firing' ? await batterie_zusaetze(e.alerts, geduld) : [];
+	const t = text_bauen(e, zusaetze, verpasst ? 'Vorbei' : 'Behoben');
 	const zeilen = zeilen_von(teile);
-	const schon = weg === 'laut' ? zugestellt_eben(sagt) : undefined;
-	if (schon) return schon;
-	// Steht in Pleje, welche Zelle ein Gerät braucht, kommt das gleich mit. Darauf wartet ein Alarm höchstens anderthalb Sekunden.
-	const t = text_bauen(e, weg === 'laut' && e.status === 'firing' ? await batterie_zusaetze(e.alerts, 1500) : []);
 	const ids = zeilen.map((z) => z.id);
 	const vorbei = zeilen.length > 0 && zeilen.every((z) => z.zustand === 'behoben');
 	// Ein einzelner Alarm öffnet direkt seine Seite, mehrere die Übersicht, auf der sie stehen.
 	const pfad = ids.length === 1 && e.alerts.length === 1 ? `/alarm/${ids[0]}` : t.entwarnung || vorbei ? '/verlauf' : '/aktiv';
-	const bisher = fehlschlaege.get(welche);
+	const daneben = laut ? await feuert_daneben(absender, t.name, ids) : undefined;
+	return {
+		t,
+		m: { titel: t.titel, text: t.text, pfad, marke: marke_von(e, absender), schwere: t.entwarnung ? 'behoben' : t.schwere, daneben },
+		anlass: { kritisch: t.schwere === 'critical', entwarnung: t.entwarnung },
+		sagt: aussagen(teile)
+	};
+}
 
-	// Vor dem Verschicken: Ein Licht soll nicht warten, bis der Push-Dienst geantwortet hat. Und nicht bei jedem Versuch wieder blinken.
-	if (weg === 'laut' && !bisher) {
+/**
+ * So lange nach seinem Ende gilt ein Alarm, der verspätet ankommt, noch als frisch. So lange
+ * braucht auch einer, den nichts aufhält: Alertmanager sammelt eine halbe Minute, und
+ * Abgleich und Takt kommen jede Minute.
+ */
+const FRISCH_MS = 2 * MINUTE;
+/**
+ * Endete er nur, weil die Quelle der Regeln schweigt? Dann schickt sie Alertmanager nicht mehr, was
+ * feuert, und er lässt es ablaufen. Das dauert Minuten: Endete er, gleich nachdem sie zuletzt antwortete,
+ * oder schon davor, stimmt es.
+ */
+const unbelegt = (z: Alarm) => z.absender === ALERTMANAGER && regeln_schweigen() && (z.ende ?? z.zuletztGesehenAm).getTime() > (regeln_zuletzt()?.getTime() ?? 0) + MINUTE;
+
+/**
+ * Dieselbe Mitteilung, nur später: Was gilt davon noch?
+ *
+ * - Was feuert, steht darin, und was noch keine zwei Minuten vorbei ist, auch: Das erfährt
+ *   ein Gerät, das nichts aufhält, ja ebenso.
+ * - Was länger vorbei ist, heißt „davon behoben“ wie in jeder Mitteilung. Ist sonst nichts
+ *   übrig, heißt es „Vorbei: …“ und sagt, wann es war. Das drängt nicht mehr.
+ * - Was gerade stumm ist, bleibt weg und kommt, sobald es wieder laut ist (`stumm`), wenn das
+ *   Gerät es nicht schon kennt. Endete es stumm, will davon niemand mehr hören.
+ * - Belegt niemand, dass er vorbei ist (`unbelegt`), bleibt er ein Alarm, und war er stumm, ruht er
+ *   weiter. Schickt Alertmanager dazu „vorbei“, und der Alarm stand dort nie, kommt erst er und dann
+ *   das (`stumm`).
+ *
+ * Feuert ein Alarm schon wieder von Neuem, geht es um das neue Mal. Ist auch das noch nicht
+ * gemeldet, kommt es gleich selbst, und so lange wartet das alte. „Behoben“ vom vorigen Mal
+ * wartet immer, bis auch das neue vorbei ist.
+ *
+ * `kennt`: Was dort schon zu lesen war. Dann zählt nur, was daran neu ist: Zu einem bekannten
+ * Alarm genügt „Behoben“, und was noch immer feuert, klingelt nur noch einmal, wenn jemand
+ * eigens daran erinnern wollte. Stand der Alarm dort nie, sagt „Behoben“ nichts: Dann heißt auch
+ * das „Vorbei: …“. `ganz`: Es fehlt nichts, weil es stumm ist.
+ */
+async function auffrischen(e: AmEingang, absender: string, teile: Teil[], kennt: Aussage[] = [], geduld = 0): Promise<{ brief?: Verfasst; stumm?: Rest; ganz: boolean }> {
+	const zeilen = zeilen_von(teile);
+	const heutige = await db
+		.select()
+		.from(alarm)
+		.where(or(inArray(alarm.id, zeilen.map((z) => z.id)), and(eq(alarm.zustand, 'feuert'), inArray(alarm.fingerabdruck, zeilen.map((z) => z.fingerabdruck)))));
+	const als = (z: Alarm, status: AmAlarm['status']): Teil => ({ a: als_am(z, status), z });
+	const bekannt = steht_in(kennt);
+	const steht_dort = (t: Teil) => alarm_steht(kennt)(aussagen([t])[0]);
+	/** `verpasst`: länger vorbei und noch nicht bekannt. `behoben`: Nur das Ende ist neu. */
+	let [aktiv, verpasst, behoben, stumm]: Teil[][] = [[], [], [], []];
+	let ganz = true;
+	const ruhen = (t: Teil) => {
+		ganz = false;
+		if (!bekannt(aussagen([t])[0])) stumm.push(t);
+	};
+	for (const t of teile) {
+		const { a, z } = t;
+		const [sagt] = aussagen([t]);
+		/** Stand er als Alarm darin, oder nur, dass er vorbei ist? */
+		const als_alarm = a.status === 'firing';
+		if (!z) {
+			(als_alarm ? aktiv : behoben).push(t);
+			continue;
+		}
+		const feuert = heutige.find((x) => x.zustand === 'feuert' && x.fingerabdruck === z.fingerabdruck);
+		const da = heutige.find((x) => x.id === z.id);
+		if (feuert) {
+			const dasselbe = feuert.id === z.id && feuert.mal === z.mal;
+			const ungemeldet = als_alarm && feuert.gemeldetAm === null;
+			if (als_alarm && !feuert.unterdrueckt && (dasselbe || !ungemeldet)) aktiv.push(als(feuert, 'firing'));
+			else ruhen(t);
+		} else if (!da || bekannt({ ...sagt, feuert: false })) continue;
+		else if (als_alarm && da.stillGeendet) unbelegt(da) && ruhen(t);
+		else if (unbelegt(da) && (als_alarm || !steht_dort(t))) {
+			aktiv.push(als(da, 'firing'));
+			if (!als_alarm) stumm.push(t);
+		} else if (!als_alarm || bekannt(sagt)) behoben.push(als(da, 'resolved'));
+		else if (Date.now() - (da.ende ?? da.zuletztGesehenAm).getTime() < FRISCH_MS) aktiv.push(als(da, 'firing'));
+		else verpasst.push(als(da, 'resolved'));
+	}
+	// Wer an das vorige Mal erinnerte, meinte nicht das neue.
+	const dasselbe_mal = ({ z }: Teil) => teile.some((t) => t.z?.id === z?.id && t.z?.mal === z?.mal);
+	const erinnerung = aktiv.some(dasselbe_mal) && teile.every(({ a, z }) => a.status !== 'firing' || (z && z.gemeldetAm !== null));
+	if (aussagen(aktiv).every(bekannt) && (verpasst.length > 0 || !erinnerung)) aktiv = [];
+	if (aktiv.length === 0) [verpasst, behoben] = [[...verpasst, ...behoben.filter((t) => !steht_dort(t))], behoben.filter(steht_dort)];
+	const rest = stumm.length ? { sagt: aussagen(stumm), auffrischen: (kennt: Aussage[]) => auffrischen(e, absender, stumm, kennt) } : undefined;
+	const jetzt = [...aktiv, ...verpasst, ...behoben];
+	if (jetzt.length === 0) return { stumm: rest, ganz };
+	const brief = await verfassen(
+		{ ...e, status: aktiv.length ? 'firing' : 'resolved', alerts: jetzt.map(({ a }) => a), commonAnnotations: gemeinsam((aktiv.length ? aktiv : jetzt).map(({ a }) => a.annotations)) },
+		absender,
+		jetzt,
+		{ verpasst: aktiv.length === 0 && verpasst.length > 0, geduld }
+	);
+	// Auch wenn in einer Gruppe mit mehreren Namen jetzt ein anderer vorn steht: Es ist dieselbe.
+	brief.m.marke = marke_von(e, absender);
+	if (verpasst.length > 0) {
+		const war_kritisch = verpasst.some(({ a }) => normale_schwere(a.labels.severity) === 'critical');
+		// Wer nur Kritisches will, soll auch davon noch erfahren. Und das „Behoben“ dazu braucht danach niemand mehr.
+		brief.anlass = { kritisch: brief.anlass.kritisch || war_kritisch, entwarnung: false, vorbei: aktiv.length === 0 || !brief.anlass.kritisch };
+		brief.sagt.push(...aussagen(verpasst.map(({ a, z }) => ({ a: { ...a, status: 'firing' }, z }))));
+	}
+	// Feuert davon nichts mehr, kommt gleich dahinter „Behoben“ und räumt den Alarm wieder weg. Das darf dann niemand für gesagt halten.
+	if (aktiv.length > 0 && aktiv.every(({ z }) => z?.zustand === 'behoben')) brief.sagt = brief.sagt.filter((x) => x.feuert);
+	return { brief, stumm: rest, ganz };
+}
+
+/**
+ * Schickt eine Gruppe an die Geräte, notfalls über den Ersatzweg, und schreibt es auf. `teile`: die Alarme in `e`, in derselben Reihenfolge.
+ * Schickt sie ein Absender zum ersten Mal, geht sie hinaus, wie sie kam, auch wenn darin schon etwas vorbei ist. Später, und wenn sie Vink
+ * selbst hervorholt (`nachgereicht`), zählt, was dann gilt.
+ */
+async function zustellen(e: AmEingang, absender: string, teile: Teil[], roh: string, weg: 'laut' | 'still' | 'stumm' = 'laut', nachgereicht = false): Promise<Zustellung> {
+	const welche = kennung(teile);
+	const davon = aussagen(teile);
+	const zeilen = zeilen_von(teile);
+	const arten = arten_von(e, absender);
+	const stichworte = arten.map(stichwort);
+	const schon = weg === 'laut' ? zugestellt_eben(davon) : undefined;
+	if (schon) return schon;
+	const bisher = fehlschlaege.get(welche);
+	// „Behoben“ geht erst hinaus, wenn jemand den Alarm hat.
+	const gemeldet = teile.filter(({ a, z }) => a.status !== 'firing' || (z && z.gemeldetAm !== null)).map((t): Teil => ({ ...t, a: { ...t.a, status: 'firing' } }));
+	const jetzt = weg === 'laut' && (nachgereicht || bisher) ? await auffrischen(e, absender, teile, aussagen(gemeldet), ZUSATZ_MS) : undefined;
+	// Eben ist etwas davon stumm geworden. Der nächste Anlauf lässt es aus.
+	if (jetzt && !(jetzt.brief && jetzt.ganz)) return { ...NICHTS, gescheitert: true };
+	const { t, ...brief } = jetzt?.brief ?? (await verfassen(e, absender, teile, { laut: weg === 'laut' }));
+	const { anlass, sagt } = brief;
+	const vorbei = ist_vorbei(brief);
+	const weitersagen = (wie: Pick<Text, 'titel' | 'text' | 'entwarnung' | 'feuernd' | 'behoben'>) =>
 		melden({
 			art: 'mitteilung',
-			daten: { art: t.entwarnung ? 'entwarnung' : 'alarm', name: t.name, titel: t.titel, text: t.text, schwere: t.schwere, feuernd: t.feuernd, behoben: t.behoben, alarm_ids: ids }
+			daten: { art: wie.entwarnung ? 'entwarnung' : 'alarm', name: t.name, titel: wie.titel, text: wie.text, schwere: t.schwere, feuernd: wie.feuernd, behoben: wie.behoben, alarm_ids: zeilen.map((z) => z.id) }
 		});
-	}
+	// Vor dem Verschicken: Ein Licht soll nicht warten, bis der Push-Dienst geantwortet hat. Und nicht bei jedem Versuch wieder blinken, nur noch einmal, wenn es inzwischen vorbei ist.
+	if (weg === 'laut' && (!bisher || (vorbei && !bisher.vorbei))) weitersagen(t);
 
 	const ergebnis: Zustellung = { ...NICHTS, still: weg === 'still', stumm: weg === 'stumm' };
-	const anlass = { kritisch: t.schwere === 'critical', entwarnung: t.entwarnung };
-	const push = bisher?.push ?? randomUUID();
-	const daneben = weg === 'laut' ? await feuert_daneben(absender, t.name, ids) : undefined;
+	const id = bisher?.id ?? randomUUID();
 	const an = weg === 'laut' ? await empfaenger(anlass) : null;
 	// Lag dieselbe noch bei einem Gerät und kam dort gerade eben an? Von hier bis zum Anstellen wartet Vink auf nichts mehr.
-	const doch = an && zugestellt_eben(sagt);
+	const doch = an && zugestellt_eben(davon);
 	if (doch) return doch;
 	const r =
 		an &&
-		(await an_alle(
-			an.wollen,
-			{ titel: t.titel, text: t.text, pfad, marke: marke(e, absender === ALERTMANAGER ? '' : absender), schwere: t.entwarnung ? 'behoben' : t.schwere, daneben },
-			anlass,
-			{
-				nr: push,
-				sagt,
-				// Weiß Vink gerade nicht, was Alertmanager noch kennt, nennt es keine Zahl: Eine 0 nähme die am Symbol weg.
-				zahl: async () => ((await zahl_gilt()) ? (await zahl_aktiv()).laut : undefined)
-			}
-		));
+		(await an_alle(an.wollen, brief, {
+			id,
+			neu: teile.some(({ a, z }) => a.status === 'firing' && z?.gemeldetAm === null),
+			auffrischen: (kennt) => auffrischen(e, absender, teile, kennt),
+			arten: stichworte,
+			draengt: draengt(stichworte),
+			// Weiß Vink gerade nicht, was Alertmanager noch kennt, nennt es keine Zahl: Eine 0 nähme die am Symbol weg.
+			zahl: async () => ((await zahl_gilt()) ? (await zahl_aktiv()).laut : undefined)
+		}));
 	/** Hat sie noch kein Gerät: Versuchen sie es weiter? Geht hier etwas schief, fängt der Takt von vorn an. */
 	let behalten = false;
 	try {
 		if (an && r) {
 			danach(r.am_ende);
 			ergebnis.zugestellt = r.zugestellt;
-			if (r.zugestellt === 0 && (an.wollen.length > 0 || an.angemeldet === 0)) {
+			if (r.schlafen) {
+				// Bis zum Morgen steht es noch aus, auch über einen Neustart hinweg.
+				ergebnis.gescheitert = true;
+			} else if (r.zugestellt === 0 && (an.wollen.length > 0 || an.angemeldet === 0)) {
 				if (an.wollen.length > 0) console.warn(`[eingang] Kein Gerät erreicht, nehme den Ersatzweg (${ersatz_name()}).`);
-				const ueber_ersatz = await ersatz(roh, anlass.kritisch && !anlass.entwarnung);
+				const ueber_ersatz = await ersatz(roh, eilig(anlass), stichworte);
 				ergebnis.ersatz = ueber_ersatz === true;
 				// Ist weder ein Gerät noch ein Ersatzweg eingerichtet, gibt es niemanden, den Vink noch erreichen könnte.
 				ergebnis.gescheitert = ueber_ersatz === false || (ueber_ersatz === null && an.wollen.length > 0);
 			}
 			if (!ergebnis.gescheitert) {
 				for (const [k, d] of draussen) if (Date.now() - d.um > DRAUSSEN_MS) draussen.delete(k);
-				draussen.set(welche, { um: Date.now(), sagt, ergebnis });
+				// Der Ersatzweg liest den Alarm, wie er war. „Vorbei: …“ kennt er nicht, also fehlt ihm noch das Ende.
+				draussen.set(welche, { um: Date.now(), sagt: ergebnis.ersatz ? davon : sagt, ergebnis });
 				// Beim nächsten Versuch zählte es sonst noch einmal.
-				await ruhe_merken(an.in_ruhe);
+				await ruhe_merken(an.in_ruhe, id);
 			}
 		}
 
@@ -247,25 +404,26 @@ async function zustellen(e: AmEingang, absender: string, teile: Teil[], roh: str
 			const versuche = (bisher?.versuche ?? 0) + 1;
 			const jetzt = Date.now();
 			for (const [k, f] of fehlschlaege) if (jetzt - f.wieder_ab > 12 * 60 * MINUTE) fehlschlaege.delete(k);
-			fehlschlaege.set(welche, { versuche, wieder_ab: jetzt + pause(versuche), meldung: nr, push });
+			fehlschlaege.set(welche, { versuche, wieder_ab: jetzt + pause(versuche), meldung: nr, id, vorbei });
 		}
 		let unbekannt = ergebnis.gescheitert;
-		r?.spaeter((zugestellt) => {
+		r?.spaeter((zugestellt, dort) => {
+			const gelesen = dort.sagt;
 			const erst_jetzt = unbekannt;
 			unbekannt = false;
 			if (erst_jetzt) {
-				// Jetzt weiß es doch jemand.
-				draussen.set(welche, { um: Date.now(), sagt, ergebnis: { ...ergebnis, gescheitert: false, zugestellt } });
+				// Jetzt weiß es doch jemand. Nannte sie dort schon ein neueres Mal, gilt trotzdem nur ihr eigenes als gesagt: Von dem anderen wissen die übrigen Geräte noch nichts.
+				draussen.set(welche, { um: Date.now(), sagt: davon.flatMap((x) => [x, { ...x, feuert: !x.feuert }]).filter(steht_in(gelesen)), ergebnis: { ...ergebnis, gescheitert: false, zugestellt } });
 				fehlschlaege.delete(welche);
+				if (ist_vorbei(dort) && !vorbei && !anlass.entwarnung) weitersagen({ titel: dort.m.titel, text: dort.m.text ?? '', entwarnung: true, feuernd: 0, behoben: gelesen.filter((x) => !x.feuert).length });
 			}
 			danach(
 				(async () => {
 					await db.update(meldung).set({ zugestellt: sql`greatest(${meldung.zugestellt}, ${zugestellt})` }).where(eq(meldung.id, nr));
 					melden();
 					if (!erst_jetzt) return;
-					await ruhe_merken(an!.in_ruhe);
-					const arten = arten_von(e, absender);
-					await hinaus.dran(arten.map(stichwort), () => nachtragen(welche, absender, zeilen, t.entwarnung));
+					await ruhe_merken(an!.in_ruhe, id);
+					await hinaus.dran(stichworte, () => nachtragen(welche, absender, zeilen, gelesen, anlass.entwarnung));
 					await arten_melden(arten);
 				})()
 			);
@@ -288,21 +446,26 @@ async function zustellen(e: AmEingang, absender: string, teile: Teil[], roh: str
  * Nur ein früheres Mal schickt er nicht mehr. Und „Behoben“ gilt gleich: Beginnt derselbe in
  * dem Moment von vorn, steht davon nichts mehr auf dem Gerät. Wer nur erinnert hat, schickt es
  * auch noch einmal.
+ *
+ * `gelesen`: Was dabei auf dem Gerät stand. War etwas davon gerade stumm, fehlt es darin und steht
+ * weiter aus. Hieß es „Vorbei: …“, ist auch das Ende gesagt.
  */
-async function nachtragen(welche: string, absender: string, zeilen: Alarm[], entwarnung: boolean) {
+async function nachtragen(welche: string, absender: string, zeilen: Alarm[], gelesen: Aussage[], entwarnung: boolean) {
 	const d = draussen.get(welche);
 	// Da kam der nächste Versuch dazwischen.
 	if (!d) return;
+	const steht_da = (z: Alarm, feuert: boolean) => gelesen.some((x) => x.wer === z.fingerabdruck && x.feuert === feuert);
 	if (await selbst_zustaendig(absender)) {
+		const neu = zeilen.filter((z) => z.gemeldetAm === null && steht_da(z, true));
 		// „Behoben“ hakt gleich danach `art_melden` ab.
-		const neu = entwarnung ? [] : zeilen.filter((z) => z.gemeldetAm === null);
 		if (neu.length === 0) return;
 		await als_gemeldet(neu);
+		await als_entwarnt(neu.filter((z) => steht_da(z, false)));
 		draussen.delete(welche);
 	} else if (entwarnung) {
 		await als_gemeldet(zeilen);
 		d.ergebnis.vermerkt = true;
-	} else await davor_gemeldet(zeilen);
+	} else await davor_gemeldet(zeilen.filter((z) => steht_da(z, true)));
 }
 
 /**
@@ -358,12 +521,13 @@ export const absender_von = (e: AmEingang, sonst: string) => (e.version === '4' 
 export async function webhook_annehmen(eingang: AmEingang, roh: string, sonst: string, signal?: AbortSignal) {
 	const absender = absender_von(eingang, sonst);
 	const arten = arten_von(eingang, absender);
-	const eigen = new Set(arten.map(stichwort));
+	const stichworte = arten.map(stichwort);
+	const eigen = new Set(stichworte);
 	const { ergebnis } = await herein(async () => {
 		eigene.add(eigen);
 		const e = await webhook_eintragen(eingang, roh, absender).catch((f) => (eigene.delete(eigen), Promise.reject(f)));
 		return {
-			ergebnis: hinaus.dran([...eigen], async () => {
+			ergebnis: anstehen(stichworte, e.e.alerts.some((a, i) => a.status === 'firing' && normale_schwere(a.labels.severity) === 'critical' && e.hoerbar?.[i] !== false), async () => {
 				const r = await webhook_melden(e, signal).finally(() => eigene.delete(eigen));
 				// Was von diesen Arten sonst noch aussteht, hat inzwischen niemand anders gemeldet.
 				if (!r.gescheitert) for (const art of arten) await art_melden(art).catch((f) => misslungen(art, f));
@@ -376,6 +540,8 @@ export async function webhook_annehmen(eingang: AmEingang, roh: string, sonst: s
 
 /** Muss Vink bei diesem Absender selbst dranbleiben und selbst sagen, dass etwas vorbei ist? Ein verbundener Alertmanager tut das. */
 const selbst_zustaendig = async (absender: string) => absender !== ALERTMANAGER || !(await am_verbunden());
+/** Er antwortet nicht: Dann kommt womöglich auch nicht noch einmal, was Vink abweisen musste. */
+const am_weg = () => abgleich_stand()?.ok === false;
 
 /** Arten, deren Webhook noch selbst hinausgeht, mit seinem eigenen Text. Kommt vorher jemand anders dran, lässt er sie aus. */
 const eigene = new Set<Set<string>>();
@@ -433,7 +599,7 @@ async function webhook_eintragen(eingang: AmEingang, roh: string, absender: stri
 			const laufend = await laufende_oder_gemerkte();
 			await stumm_nachziehen(laufend);
 			const laut = (hoerbar = alerts.map((a) => !stumm_durch(a.labels, laufend ?? [])));
-			await db.update(alarm).set({ entwarnungOffen: false }).where(and(da((i) => !laut[i]), VORBEI_UNGESAGT, notInArray(alarm.id, stand_aus)));
+			await db.update(alarm).set({ entwarnungOffen: false, stillGeendet: true }).where(and(da((i) => !laut[i]), VORBEI_UNGESAGT, notInArray(alarm.id, stand_aus)));
 		}
 		if (absender !== ALERTMANAGER) await schluessel_noch_da(absender);
 	}
@@ -445,14 +611,18 @@ async function webhook_melden({ absender, e, roh, ids, fehler, uebernahme, hoerb
 	const wieder_da = new Set(
 		(await db.select({ von: alarm.fingerabdruck }).from(alarm).where(and(eq(alarm.zustand, 'feuert'), inArray(alarm.fingerabdruck, [...heute.values()].map((z) => z.fingerabdruck))))).map((z) => z.von)
 	);
-	const alle: Teil[] = e.alerts.map((a, i) => ({ a, z: heute.get(ids[i] ?? 0) }));
+	const alle: Teil[] = e.alerts.map((a, i) => ({ a, z: heute.get(ids[i] ?? 0), wer: fingerabdruck_von(a, absender, texte(a.labels)) }));
 	const laut = hoerbar ? alle.filter(({ z }, i) => hoerbar[i] && !z?.unterdrueckt) : alle;
 	const brennt = ({ a, z }: Teil) => a.status === 'firing' && z?.zustand !== 'behoben';
 	/** Vorbei, aber noch nie hinausgegangen. */
 	const verpasst = ({ z }: Teil) => z?.zustand === 'behoben' && z.gemeldetAm === null && z.entwarnungOffen;
 	const alarme = laut.filter((x) => brennt(x) || verpasst(x));
+	/** Das hat Vink schon gemeldet, als Alertmanager nicht antwortete. Jetzt übernimmt er es wieder. */
+	const bekannt = !hoerbar && alarme.every((x) => brennt(x) && x.z?.entwarnungOffen);
 	// Auf dem Handy steht je Art nur das Letzte. „Behoben“ nähme dort weg, was schon wieder feuert. Und wovon niemand weiß, das braucht keine Entwarnung. Ein Ende, das sich nicht eintragen ließ, kommt mit dem nächsten Versuch.
 	const behobene = laut.filter(({ a, z }) => a.status === 'resolved' && z && !wieder_da.has(z.fingerabdruck) && (z.entwarnungOffen || (!hoerbar && z.gemeldetAm !== null)));
+	/** Vorbei, aber derselbe feuert schon wieder. Alertmanager sagt das Ende nicht noch einmal: Vink holt es nach, sobald auch das neue Mal gemeldet oder vorbei ist. */
+	const aufgeschoben = hoerbar ? [] : laut.filter(({ a, z }) => a.status === 'resolved' && z && z.gemeldetAm !== null && wieder_da.has(z.fingerabdruck));
 	/** Weiß der Absender danach noch, was Vink weiß, wenn es ihn abweist? */
 	const abweisbar = !hoerbar || (behobene.length === 0 && alarme.every(({ z }) => z && z.gemeldetAm !== null));
 
@@ -474,7 +644,9 @@ async function webhook_melden({ absender, e, roh, ids, fehler, uebernahme, hoerb
 	let r = NICHTS;
 	// Ist etwas davon laut, aber überholt oder schon gesagt, ist das keine Mitteilung wert, und stummgeschaltet war es auch nicht.
 	if (laut.length === 0 && alle.length > 0) r = await schicken(e.status, alle, 'stumm');
-	if (alarme.length > 0) {
+	if (alarme.length > 0 && behobene.length === 0 && bekannt) {
+		if (weiss_bescheid()) await als_entwarnt(zeilen_von(alarme));
+	} else if (alarme.length > 0) {
 		const als_alarm = ({ a, z }: Teil): Teil => ({ a: { ...a, status: 'firing', endsAt: NIE }, z });
 		const teile = laut.filter((x) => alarme.includes(x) || behobene.includes(x)).map((x) => (x.a.status !== 'firing' && alarme.includes(x) ? als_alarm(x) : x));
 		// Hat es eben niemanden erreicht, ist das der zweite Versuch und keine Übernahme.
@@ -495,6 +667,7 @@ async function webhook_melden({ absender, e, roh, ids, fehler, uebernahme, hoerb
 		}
 		if (!r.gescheitert && weiss_bescheid()) await als_entwarnt(zeilen_von(behobene));
 	}
+	if (!r.gescheitert && weiss_bescheid()) await ende_selbst_sagen(zeilen_von(aufgeschoben), 'behoben');
 	if (gesagt.length > 0) melden();
 	// Der Absender soll es noch einmal versuchen. Was schon hinaus ist, kommt dabei nicht doppelt.
 	if (fehler) throw fehler;
@@ -638,12 +811,16 @@ async function stand_eintragen(absender: string, alarme: GemeldeterAlarm[]) {
 		}
 	}
 
+	// Schon jetzt: Antwortet Alertmanager nicht, dauert das Folgende.
+	if (neu > 0) melden();
+	// Vor dem Beenden: Ist die Stummschaltung eben abgelaufen, war der Alarm zuletzt laut, und sein Ende gehört dazu.
+	await stumm_nachziehen();
 	const weg = [...offen.values()].filter((z) => !gesehen.has(z.fingerabdruck));
 	const vorbei = weg.length
 		? await db
 				.update(alarm)
 				// War er stumm, bleibt auch das Ende still, wie bei Alertmanager.
-				.set({ zustand: 'behoben', ende: jetzt, unterdrueckt: false, entwarnungOffen: sql`not ${alarm.unterdrueckt}` })
+				.set({ zustand: 'behoben', ende: jetzt, unterdrueckt: false, entwarnungOffen: sql`not ${alarm.unterdrueckt}`, stillGeendet: sql`${alarm.unterdrueckt}` })
 				.where(
 					and(
 						inArray(
@@ -656,9 +833,7 @@ async function stand_eintragen(absender: string, alarme: GemeldeterAlarm[]) {
 				.returning({ id: alarm.id })
 		: [];
 
-	// Schon jetzt: Antwortet Alertmanager nicht, dauert das Folgende.
-	if (neu > 0 || vorbei.length > 0) melden();
-	await stumm_nachziehen();
+	if (vorbei.length > 0) melden();
 	await schluessel_noch_da(absender);
 	return { ergebnis: { feuernd: gesehen.size, neu, behoben: vorbei.length }, fehler };
 }
@@ -670,20 +845,20 @@ async function stand_eintragen(absender: string, alarme: GemeldeterAlarm[]) {
 /** Vorbei, und Vink muss es noch sagen: dass er vorbei ist, und wenn niemand von ihm weiß, davor ihn selbst. */
 const VORBEI_UNGESAGT = and(eq(alarm.zustand, 'behoben'), eq(alarm.entwarnungOffen, true));
 
-/** Arten, zu denen noch etwas zu sagen ist, Kritisches zuerst. */
-const offene_arten = async (absender?: string): Promise<Art[]> =>
+/** Arten, zu denen noch etwas zu sagen ist, Kritisches zuerst. `kritisch`: Es geht noch als Alarm hinaus. */
+const offene_arten = async (absender?: string): Promise<(Art & { kritisch: boolean })[]> =>
 	db
-		.select({ absender: alarm.absender, name: alarm.name })
+		.select({ absender: alarm.absender, name: alarm.name, kritisch: sql<boolean>`bool_or(${alarm.schwere} = 'critical' and ${alarm.gemeldetAm} is null)` })
 		.from(alarm)
-		.where(and(absender ? eq(alarm.absender, absender) : undefined, or(VORBEI_UNGESAGT, and(eq(alarm.zustand, 'feuert'), eq(alarm.unterdrueckt, false), isNull(alarm.gemeldetAm), await selbst_betreut()))))
+		.where(and(absender ? eq(alarm.absender, absender) : undefined, or(VORBEI_UNGESAGT, and(eq(alarm.zustand, 'feuert'), eq(alarm.unterdrueckt, false), isNull(alarm.gemeldetAm), am_weg() ? undefined : await selbst_betreut()))))
 		.groupBy(alarm.absender, alarm.name)
 		.orderBy(desc(sql`bool_or(${alarm.schwere} = 'critical')`), sql`min(${alarm.id})`);
 
 const misslungen = (art: Art, f: Error) => console.error(`[melden] ${art.name} gescheitert:`, f.message);
 
 /** Jede Art für sich: Scheitert eine, gehen die anderen trotzdem hinaus. */
-async function arten_melden(arten: Art[], nachholen = false) {
-	const ausgang = await Promise.allSettled(arten.map((art) => hinaus.dran([stichwort(art)], () => art_melden(art, nachholen))));
+async function arten_melden(arten: (Art & { kritisch?: boolean })[], nachholen = false) {
+	const ausgang = await Promise.allSettled(arten.map((art) => anstehen([stichwort(art)], art.kritisch === true, () => art_melden(art, nachholen))));
 	ausgang.forEach((a, i) => a.status === 'rejected' && misslungen(arten[i], a.reason));
 	if (ausgang.some((a) => a.status === 'fulfilled' && a.value)) melden();
 	const erster = ausgang.find((a) => a.status === 'rejected');
@@ -698,7 +873,8 @@ async function arten_melden(arten: Art[], nachholen = false) {
  *
  * Feuert etwas über einen verbundenen Alertmanager, meldet es der: Abgewiesen
  * versucht er es wieder. Ist es inzwischen vorbei, schickt er es nicht noch einmal,
- * dann ist es Sache von Vink. Gibt zurück, ob etwas hinausging.
+ * dann ist es Sache von Vink. Und antwortet er gar nicht, wartet Vink auch nicht auf ihn.
+ * Gibt zurück, ob etwas hinausging.
  */
 async function art_melden(art: Art, nachholen = false): Promise<boolean> {
 	if (geht_selbst(art)) return false;
@@ -709,34 +885,43 @@ async function art_melden(art: Art, nachholen = false): Promise<boolean> {
 		.where(and(eq(alarm.absender, art.absender), eq(alarm.name, art.name), or(VORBEI_UNGESAGT, eq(alarm.zustand, 'feuert'))))
 		.orderBy(alarm.beginn, alarm.id);
 	const feuert = zeilen.filter((z) => z.zustand === 'feuert');
-	const laut = feuert.filter((z) => !z.unterdrueckt && (selbst || (z.gemeldetAm !== null && z.meldungen > 0)));
+	const laut = feuert.filter((z) => !z.unterdrueckt && (selbst || (z.gemeldetAm === null ? am_weg() : z.meldungen > 0)));
 	const vorbei = zeilen.filter((z) => z.zustand === 'behoben');
 	/** Derselbe feuert schon wieder, und gemeldet ist das noch nicht. */
 	const wieder = (z: Alarm) => feuert.find((x) => x.fingerabdruck === z.fingerabdruck && !laut.includes(x));
-	// Dann wartet sein „Behoben“, bis auch das gemeldet oder vorbei ist.
-	const wirklich_vorbei = vorbei.filter((z) => !wieder(z));
+	// Dann wartet sein „Behoben“, bis auch das gemeldet oder vorbei ist. Und solange es niemand belegt, sagt Vink es auch nicht.
+	const wirklich_vorbei = vorbei.filter((z) => !wieder(z) && !unbelegt(z));
 
+	/** Vergessen wird es erst am Schluss: Hieß es „Vorbei: …“, findet das „Behoben“ danach hier, dass sein Ende schon gesagt ist. */
+	const gesagt: string[] = [];
 	/** Sagt es und vermerkt es. `false`: Es erreicht gerade niemanden. */
-	async function sagen(status: AmEingang['status'], welche: Alarm[], vermerken: () => Promise<unknown>): Promise<boolean> {
+	async function sagen(status: AmEingang['status'], welche: Alarm[], vermerken: (schon?: boolean) => Promise<unknown>): Promise<boolean> {
 		// Von mehreren Malen desselben Alarms das letzte, es spricht für alle.
 		const letzte = [...new Map(welche.map((z) => [z.fingerabdruck, z])).values()];
 		const e = als_eingang(art.name, letzte, status);
 		const teile = letzte.map((z, i) => ({ a: e.alerts[i], z }));
 		const k = kennung(teile);
-		if (noch_nicht(k, nachholen) || (await zustellen(e, art.absender, teile, JSON.stringify(e))).gescheitert) return false;
-		await vermerken();
-		draussen.delete(k);
+		if (noch_nicht(k, nachholen)) return false;
+		const { gescheitert, vermerkt } = await zustellen(e, art.absender, teile, JSON.stringify(e), 'laut', true);
+		if (gescheitert) return false;
+		await vermerken(vermerkt);
+		gesagt.push(k);
 		return true;
 	}
 
 	// Ist er inzwischen stumm, will davon gerade niemand hören, auch nicht vom vorigen Mal.
 	const nie = [...vorbei.filter((z) => !wieder(z)?.unterdrueckt), ...laut].filter((z) => z.gemeldetAm === null);
-	if (nie.length > 0 && !(await sagen('firing', zeilen.filter((z) => nie.includes(z) || laut.includes(z)), () => als_gemeldet(nie)))) return false;
-	if (laut.length > 0) {
+	// Zuerst, wer sein Ende sagt: Scheitert danach etwas, ist er noch nicht als gemeldet vermerkt, und der Takt holt beides nach.
+	if (nie.length > 0 && !(await sagen('firing', zeilen.filter((z) => nie.includes(z) || laut.includes(z)), async () => (selbst || (await ende_selbst_sagen(nie)), await als_gemeldet(nie))))) return false;
+	const entwarnen = async (schon?: boolean) => {
+		// Alertmanager hält zwei Male kurz hintereinander für eins. Beginnt der nächste gleich, muss Vink wissen, dass vom vorigen nichts mehr dasteht (alarme.ts › `steht_noch`).
+		if (!selbst && !schon) await als_gemeldet(wirklich_vorbei);
 		await als_entwarnt(wirklich_vorbei);
-		return nie.length > 0;
-	}
-	return (wirklich_vorbei.length > 0 && (await sagen('resolved', wirklich_vorbei, () => als_entwarnt(wirklich_vorbei)))) || nie.length > 0;
+	};
+	if (laut.length > 0) await als_entwarnt(wirklich_vorbei);
+	else if (wirklich_vorbei.length > 0) await sagen('resolved', wirklich_vorbei, entwarnen);
+	for (const k of gesagt) draussen.delete(k);
+	return gesagt.length > 0;
 }
 
 /** Was vor dem Melden kommt, darf es nicht verhindern. */
@@ -746,6 +931,7 @@ async function takten(nachholen: boolean) {
 	return herein(async () => {
 		await danach_trotzdem('stumm', stumm_nachziehen());
 		await danach_trotzdem('zurechtruecken', zurechtruecken());
+		schlangen_wecken();
 		return { gemeldet: arten_melden(await offene_arten(), nachholen) };
 	});
 }

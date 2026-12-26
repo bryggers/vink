@@ -65,6 +65,17 @@ export function zeitpunkt(d: Date | string, jetzt = new Date()): string {
 	return t === 'Heute' ? uhrzeit(d) : `${t}, ${uhrzeit(d)}`;
 }
 
+/**
+ * Von wann bis wann: „10:05 bis 10:20“, an einem anderen Tag „Mo., 15. Dez., 10:05 bis 10:20“, und was keine
+ * Minute dauerte, nur „10:05“. Nie „Gestern“: Das steht in einer Mitteilung, und die liest vielleicht erst
+ * morgen jemand.
+ */
+export function zeitraum(von: Date | string, bis: Date | string, jetzt = new Date()): string {
+	const genau = (d: Date | string) => (tag_schluessel(d) === tag_schluessel(jetzt) ? uhrzeit(d) : `${tag_kurz.format(als_datum(d))}, ${uhrzeit(d)}`);
+	if (tag_schluessel(von) !== tag_schluessel(bis)) return `${genau(von)} bis ${genau(bis)}`;
+	return uhrzeit(von) === uhrzeit(bis) ? genau(von) : `${genau(von)} bis ${uhrzeit(bis)}`;
+}
+
 /** Dauer in Worten, grob: „45 Sek.“, „12 Min.“, „2 Std. 13 Min.“, „3 Tg. 4 Std.“ Mit geschützten Leerzeichen (lib/umbruch.ts), also für den Schirm. */
 export function dauer(ms: number): string {
 	const s = Math.max(0, Math.round(ms / 1000));

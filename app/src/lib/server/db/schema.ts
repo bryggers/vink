@@ -207,8 +207,10 @@ export const alarm = pgTable(
 		absender: text('absender').notNull().default('alertmanager'),
 		/** Wann Vink ihn zuletzt gemeldet hat. Leer = noch nie, etwa weil er stumm war. Bei einem von der Liste aus Alertmanager, wann Vink ihn zuerst sah (`meldungen` 0). */
 		gemeldetAm: zeit('gemeldet_am'),
-		/** Er ist vorbei, und das muss Vink noch sagen. Ist `gemeldet_am` leer, dann zuerst ihn selbst (eingang.ts). */
+		/** Er ist vorbei, und das muss Vink noch sagen. Ist `gemeldet_am` leer, dann zuerst ihn selbst (eingang.ts). Feuert er noch: Sein Ende sagt später Vink, nicht Alertmanager. */
 		entwarnungOffen: boolean('entwarnung_offen').notNull().default(false),
+		/** Er war stumm, als er endete, oder jemand hat den Schlüssel seines Absenders widerrufen: Davon will auch später niemand hören. `unterdrueckt` gilt nur, solange er feuert. */
+		stillGeendet: boolean('still_geendet').notNull().default(false),
 		zuletztGesehenAm: zeit('zuletzt_gesehen_am').notNull().defaultNow(),
 		/** Wie oft er gemeldet wurde (Erinnerungen von Alertmanager zählen mit). */
 		meldungen: integer('meldungen').notNull().default(0)

@@ -233,8 +233,8 @@
 					{#each t.eintraege as m (m.id)}
 						<li>
 							<div class="zeile" {...EIN_SATZ}>
-								<!-- „Behoben: …“ steht schon im Titel. -->
-								<SchwereSymbol schwere={m.schwere} groesse="1.4em" ohne_wort={m.titel.startsWith('Behoben: ')} />
+								<!-- „Behoben: …“ steht schon im Titel, und „Vorbei: …“ sagt dasselbe. -->
+								<SchwereSymbol schwere={m.schwere} groesse="1.4em" ohne_wort={/^(Behoben|Vorbei): /.test(m.titel)} />
 								<div class="inhalt">
 									<div class="haupt">{m.titel}</div>
 									<div class="neben mehrzeilig">{fest(m.text)}</div>

@@ -175,10 +175,11 @@ export type Text = {
  * Zu lesen sind nur die ersten Zeilen, deshalb steht das Schlimmste oben. Gleich
  * Schlimmes bleibt in der Reihenfolge, in der es kam.
  *
- * `zusatz` steht je Alarm (gleiche Reihenfolge) hinter seiner Zeile, etwa
- * welche Zelle er braucht (lib/server/pleje.ts). Nur solange er feuert.
+ * `zusatz` steht je Alarm (gleiche Reihenfolge) hinter seiner Zeile: welche Zelle
+ * er braucht (lib/server/pleje.ts), solange er feuert, und wann es war, wenn jemand
+ * erst hinterher davon erfährt. Dann heißt es statt „Behoben“ „Vorbei“ (`wort`).
  */
-export function text_bauen(e: AmEingang, zusatz: (string | null)[] = []): Text {
+export function text_bauen(e: AmEingang, zusatz: (string | null)[] = [], wort: 'Behoben' | 'Vorbei' = 'Behoben'): Text {
 	const name = gruppen_name(e);
 	const feuernd = e.alerts.filter((a) => a.status === 'firing');
 	const behoben = e.alerts.filter((a) => a.status === 'resolved');
@@ -191,7 +192,7 @@ export function text_bauen(e: AmEingang, zusatz: (string | null)[] = []): Text {
 
 	if (entwarnung) {
 		return {
-			titel: `Behoben: ${ueberschrift}`,
+			titel: `${wort}: ${ueberschrift}`,
 			text: zeilen(behoben),
 			feuernd: 0,
 			behoben: behoben.length,

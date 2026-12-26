@@ -112,8 +112,9 @@ Stummgeschaltetes zählt mit, meldet sich aber nicht.
 teilen es auf. Hier steht alles, nicht nur, was mit diesem Schlüssel gemeldet
 wurde; das zeigt `von_dir`.
 
-`gilt` ist `false`, solange Vink nicht sicher weiß, was Alertmanager kennt: Er antwortet
-nicht oder ist eben erst gestartet. Eine `0` heißt dann nicht, dass alles ruhig ist.
+`gilt` ist `false`, solange Vink nicht sicher weiß, was gerade aktiv ist: Alertmanager
+antwortet nicht oder ist eben erst gestartet, oder die Quelle der Regeln (vmalert, Prometheus)
+antwortet nicht. Eine `0` heißt dann nicht, dass alles ruhig ist.
 `stand_um` sagt, wann Vink es zuletzt sicher wusste, `null`: seit dem Start noch nie.
 
 - `?zustand=alle&tage=7` liefert auch Behobenes der letzten Tage (1 bis 365,
@@ -190,7 +191,10 @@ Server-Sent Events, alle 25 Sekunden ein Kommentar `: herzschlag`.
 ```
 
 `art` ist `alarm` oder `entwarnung`. Stummgeschaltetes kommt hier nicht vor. War ein Alarm
-vorbei, bevor Vink ihn melden konnte, kommt trotzdem erst `alarm`, dann `entwarnung`.
+vorbei, bevor Vink ihn melden konnte, kommt trotzdem erst `alarm`, dann `entwarnung`. Erreichte er
+erst lange nach seinem Ende jemanden, beginnt der Titel der `entwarnung` mit „Vorbei: “, und hatte Vink
+dazwischen neu gestartet, kommt nur sie. Ein Gerät, das länger nicht antwortet, liest später
+womöglich einen anderen Text als hier: was dann gilt.
 Nach dem Verbinden einmal alles laden: Verpasstes wird nicht nachgereicht.
 Wird der Schlüssel widerrufen, endet die Verbindung. Ebenso, wenn ein Programm
 sie offen hält, aber nicht liest: nach 100 Mitteilungen oder gut einer Minute.

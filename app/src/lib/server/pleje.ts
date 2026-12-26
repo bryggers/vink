@@ -76,13 +76,14 @@ export async function batterien({ frisch = false } = {}): Promise<Batterien | nu
 	return laeuft;
 }
 
-/** Nimmt, was da ist, und wartet sonst höchstens `ms`. */
+/** Nimmt, was da ist, und wartet sonst höchstens `ms`. Bei 0 fragt es Pleje gar nicht erst. */
 async function batterien_schnell(ms: number): Promise<Batterien | null> {
 	if (alter() < BRAUCHBAR_MS) {
 		// Nebenbei: Scheitert das, bleibt es beim alten Stand. Unbeachtet beendete eine gescheiterte Zusage den ganzen Prozess.
 		if (alter() > FRISCH_MS) void batterien().catch((f) => console.warn('[pleje] Batterien nicht aufgefrischt:', (f as Error).message));
 		return speicher!.daten;
 	}
+	if (ms === 0) return null;
 	let uhr: NodeJS.Timeout | undefined;
 	const zu_spaet = new Promise<null>((fertig) => (uhr = setTimeout(() => fertig(null), ms)));
 	return Promise.race([batterien(), zu_spaet]).finally(() => clearTimeout(uhr));

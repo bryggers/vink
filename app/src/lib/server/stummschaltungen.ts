@@ -8,7 +8,7 @@ import { normale_schwere } from '#lib/schwere';
 import { passt, type Abgleicher } from '#lib/wartung';
 import { ist_uuid } from '#lib/uuid';
 import { AbrufFehler, NichtErreicht } from './abruf';
-import { am_ablage, am_verbunden, type Stummschaltung } from './alertmanager';
+import { am_ablage, am_schweigt, am_verbunden, type Stummschaltung } from './alertmanager';
 import { db } from './db';
 import { stummschaltung } from './db/schema';
 import { EingabeFehler } from './fehler';
@@ -124,12 +124,15 @@ export async function laufende(): Promise<Stummschaltung[]> {
  * Die laufenden, auch wenn Alertmanager gerade nicht antwortet: Dann gilt, was
  * Vink eben noch gelesen hat, jede Schaltung bis zu ihrem Ende. Sonst bliebe
  * stumm, was längst wieder laut sein sollte. Der Takt fragt jede Minute, so
- * trägt das auch durch einen langen Ausfall. `null`: Vink weiß es gerade nicht.
+ * trägt das auch durch einen langen Ausfall. Schwieg er eben, fragt Vink ihn hier
+ * nicht noch einmal: Darauf warteten auch die Alarme aller anderen Quellen, und dass
+ * er wieder da ist, merkt der Abgleich. `null`: Vink weiß es gerade nicht.
  * Weiß es das nach fünf Minuten immer noch nicht, gilt keine mehr: lieber
  * einmal zu viel.
  */
 export async function laufende_oder_gemerkte(): Promise<Stummschaltung[] | null> {
 	try {
+		if (await am_schweigt()) throw new Error('Alertmanager schwieg eben erst');
 		return await laufende();
 	} catch (f) {
 		console.error('[stumm] nicht lesbar, es gilt der Stand von vorhin:', (f as Error).message);

@@ -80,12 +80,12 @@
 	const am_schweigt = $derived(data.abgleich?.ok === false);
 	/** Eben neu gestartet, kennt er vielleicht noch nicht alles: Die Quellen melden ihm ihre Alarme erst nach und nach wieder. */
 	const am_neu = $derived(data.abgleich?.anlauf === true);
-	/** Dann hilft auch keine neue Frage: Er weiß es selbst nicht. Warum, sagt das Band oben. */
-	const am_ratlos = $derived((am_schweigt || am_neu) && laut.length === 0);
+	/** Dann hilft auch keine neue Frage: Er weiß es selbst nicht, oder niemand prüft, ob etwas los ist. Warum, sagt das Band oben. */
+	const ratlos = $derived((am_schweigt || am_neu || data.ungeprueft) && laut.length === 0);
 	/** Gleich nach einem Neustart hat Vink ihn noch gar nicht gefragt. */
 	const am_noch_offen = $derived(data.alertmanager && !data.abgleich);
 	const gewiss = $derived.by(() => {
-		if (am_ratlos) return 'unbekannt';
+		if (ratlos) return 'unbekannt';
 		const g = gewissheit(data.frische);
 		return g === 'sicher' && am_noch_offen ? 'prueft' : g;
 	});
@@ -101,6 +101,7 @@
 
 	/* Was sich oben ändert, während man liest, ist auch zu hören. Zuerst das Band, es sagt, warum. */
 	neues_ansagen(() => (am_schweigt ? 'Alertmanager antwortet nicht.' : am_neu && 'Alertmanager ist erst seit Kurzem da.'));
+	neues_ansagen(() => data.ungeprueft && 'Die Quelle der Regeln antwortet nicht.');
 	const ruhig_da = $derived(data.eingerichtet && !satz && gewiss === 'sicher');
 	zweifel_ansagen({
 		gewiss: () => (satz && !satz_offen) || !data.eingerichtet ? 'sicher' : gewiss === 'sicher' && satz ? 'prueft' : gewiss,
@@ -282,6 +283,12 @@
 			<p>Alertmanager ist erst seit Kurzem da und kennt vielleicht noch nicht alle Alarme.</p>
 		</div>
 	{/if}
+	{#if data.ungeprueft}
+		<div class="band warnung">
+			<SchwereSymbol schwere="warning" groesse="1.3em" ohne_wort />
+			<p>Die Quelle der Regeln antwortet nicht. <a href="/einstellungen/quellen">Verbindung prüfen</a></p>
+		</div>
+	{/if}
 
 	{#if data.wartung}
 		<a class="band wartung-band" href="/stumm">
@@ -381,7 +388,7 @@
 					{gruss(new Date(jetzt))}{vorname ? `, ${vorname}` : ''}. {data.alarme.length > 0 ? 'Nur Stummgeschaltetes ist aktiv.' : 'Kein Alarm aktiv.'}
 				</p>
 			</div>
-			{#if gewiss !== 'sicher'}<div class="statt"><Ungewiss {gewiss} gross ohne_knopf={am_ratlos} /></div>{/if}
+			{#if gewiss !== 'sicher'}<div class="statt"><Ungewiss {gewiss} gross ohne_knopf={ratlos} /></div>{/if}
 		</div>
 
 		{#if ruhig_seit || ohne_kritisch}
@@ -408,7 +415,7 @@
 			<p class="abgeglichen" class:offen={gewiss !== 'sicher'}><Kurz text="Mit Alertmanager abgeglichen {vor(data.abgleich.am, new Date(jetzt)).replace(/\.$/, '')}." /></p>
 		{/if}
 	{:else if satz_offen}
-		<div class="zusammenfassung"><Ungewiss {gewiss} ohne_knopf={am_ratlos} /></div>
+		<div class="zusammenfassung"><Ungewiss {gewiss} ohne_knopf={ratlos} /></div>
 	{:else}
 		<p class="zusammenfassung">
 			{#each satz as t}{#if t.rot}<strong>{t.text}</strong>{:else}{t.text}{/if}{/each}

@@ -12,7 +12,7 @@ import { NIE_STUMM_GRUPPEN } from '#lib/bereiche';
 import { regeln_lesen, type Regel, type RegelKurz, type Regelwerk } from '#lib/regeln';
 import { OHNE_KRITISCH } from '#lib/wartung';
 import { json_abrufen, mit_geduld } from './abruf';
-import { stand } from './live';
+import { melden, stand } from './live';
 import { laufende, passt, type Abgleicher, type Stummschaltung } from './stummschaltungen';
 import { bei_wechsel, zugang, type Zugang } from './verbindungen';
 
@@ -20,7 +20,9 @@ export type { Regel } from '#lib/regeln';
 
 const FRISCH_MS = 10_000;
 let speicher: { am: number; nummer: number; werk: Regelwerk } | null = null;
-bei_wechsel(() => (speicher = null));
+/** Schwieg die Quelle beim letzten Mal? */
+let schweigt = false;
+bei_wechsel(() => ((speicher = null), (schweigt = false)));
 
 /** Ohne eigene Verbindung liest Vink die Regeln dort, wo auch die Messwerte liegen. */
 const regeln_zugang = async (): Promise<Zugang | null> => (await zugang('regeln')) ?? (await zugang('messwerte'));
@@ -37,11 +39,32 @@ async function holen(): Promise<Regelwerk> {
 	if (!z) throw new Error('Keine Quelle für Regeln verbunden.');
 	const ich = ++begonnen;
 	const { nummer } = stand();
-	const werk = regeln_lesen(await mit_geduld(z.url, 8000, (ms) => json_abrufen(z, '/api/v1/rules', { ms })));
-	if (ich < gilt && speicher) return speicher.werk;
-	gilt = ich;
-	speicher = { am: Date.now(), nummer, werk };
-	return werk;
+	/** Offene Seiten sollen es gleich erfahren: Daran hängt „Alles ruhig“. */
+	const vermerken = (stumm: boolean) => {
+		gilt = ich;
+		if (schweigt !== stumm) (schweigt = stumm), melden();
+	};
+	try {
+		const werk = regeln_lesen(await mit_geduld(z.url, 8000, (ms) => json_abrufen(z, '/api/v1/rules', { ms })));
+		if (ich < gilt) return speicher?.werk ?? werk;
+		speicher = { am: Date.now(), nummer, werk };
+		vermerken(false);
+		return werk;
+	} catch (f) {
+		// Wo nur die Messwerte liegen, gibt es vielleicht gar keine Regeln. Dann fehlt auch nichts.
+		if (ich >= gilt && (speicher || (await zugang('regeln')))) vermerken(true);
+		throw f;
+	}
+}
+
+/** Antwortet die Quelle der Regeln gerade nicht? Dann prüft vielleicht niemand mehr, ob etwas los ist, und was in Alertmanager noch aktiv war, läuft dort ab. */
+export const regeln_schweigen = () => schweigt;
+/** Wann sie zuletzt antwortete. */
+export const regeln_zuletzt = () => (speicher ? new Date(speicher.am) : null);
+
+/** Jede Minute (takt.ts), sonst fiele es erst auf, wenn jemand die Regeln öffnet. */
+export async function regeln_pruefen() {
+	if (await regeln_verbunden()) await regelwerk(true).catch((f) => console.warn('[regeln]', (f as Error).message));
 }
 
 /**

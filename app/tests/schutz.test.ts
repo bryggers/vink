@@ -248,9 +248,13 @@ describe('Mitteilungen an- und abmelden', () => {
 		expect(await db.select().from(pushAnmeldung)).toHaveLength(1);
 	});
 
-	it.each(['http://192.168.1.1/x', 'http://push.example.org/x', 'ftp://push.example.org', 'javascript:alert(1)', 'push.example.org', 'https://'])('„%s“ ist kein Push-Dienst', async (endpoint) => {
+	it.each(['http://192.168.1.1/x', 'http://push.example.org/x', 'ftp://push.example.org', 'javascript:alert(1)', 'push.example.org', 'https://', 'https://192.168.1.1/', 'https://3232235777/', 'https://[::1]/', 'https://localhost:8006/', 'https://nas/', 'https://drucker.local/', 'https://nas.fritz.box/', 'https://vink.example.ts.net/', 'https://a:b@example.org/', 'https://example.org:8443/'])('„%s“ ist kein Push-Dienst', async (endpoint) => {
 		expect(await status(push_anmelden, { koerper: { anmeldung: { ...GUT.anmeldung, endpoint } }, locals })).toBe(400);
 		expect(await db.select().from(pushAnmeldung)).toHaveLength(0);
+	});
+
+	it.each(['https://web.push.apple.com/x', 'https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://wns2-db5p.notify.windows.com/w/?token=x', 'https://ntfy.example.org/up?x=1'])('„%s“ schon', async (endpoint) => {
+		expect(await status(push_anmelden, { koerper: { anmeldung: { ...GUT.anmeldung, endpoint } }, locals })).toBe(200);
 	});
 
 	it('Abmelden und Einstellen ebenso', async () => {

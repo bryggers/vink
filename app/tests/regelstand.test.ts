@@ -1,8 +1,10 @@
 /** Regeln: wie frisch ihr Zustand ist (lib/server/regeln.ts), denn „Alle 82 Regeln ruhig“ ist auch eine Entwarnung, und welche ein Auftrag meint. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { melden } from '#lib/server/live';
-import { regelwerk, regelwerk_wenn_da } from '#lib/server/regeln';
+import { gesichert_um, zahl_gilt } from '#lib/server/alarme';
+import { melden, stand } from '#lib/server/live';
+import { regeln_pruefen, regelwerk, regelwerk_wenn_da } from '#lib/server/regeln';
 import { passt, stummschaltungen } from '#lib/server/stummschaltungen';
+import { load as aktiv_laden } from '../src/routes/aktiv/+page.server';
 import { load } from '../src/routes/regeln/+page.server';
 import { load as bereich_laden } from '../src/routes/regeln/bereich/[schluessel]/+page.server';
 import { actions, load as regel_laden } from '../src/routes/regeln/regel/[gruppe]/[name]/+page.server';
@@ -21,11 +23,14 @@ let umgestellt: boolean;
 let schweren: (string | null)[] | null;
 let art: 'vmalert' | 'prometheus';
 let nie_ausgewertet: boolean;
+let tot: boolean;
 beforeEach(async () => {
 	await leeren();
+	tot = false;
 	[lage, waehrenddessen, halten, umgestellt, schweren, art, nie_ausgewertet] = [{}, undefined, null, false, null, 'vmalert', false];
 	g = await gegenstelle(async (a) => {
 		waehrenddessen?.();
+		if (tot) return await halten, { status: 502 };
 		const json = structuredClone(rules_antwort(art, lage)) as { data: { groups: { name: string; rules: { name: string; labels: Record<string, string> }[] }[] } };
 		if (schweren) {
 			for (const [i, r] of json.data.groups.flatMap((x) => x.rules).filter((x) => x.name === 'PlatteFastVoll').entries()) {
@@ -104,6 +109,77 @@ describe('Der Zustand der Regeln', () => {
 		vi.advanceTimersByTime(30_000);
 		await regelwerk_wenn_da();
 		expect(gefragt()).toBe(1);
+	});
+});
+
+describe('Antwortet die Quelle nicht, prüft vielleicht niemand mehr', () => {
+	const ungeprueft = async () => ((await aktiv_laden({ depends: () => {}, locals: {} } as never)) as { ungeprueft: boolean }).ungeprueft;
+
+	it('Vink merkt es von selbst, sagt es offenen Seiten und entwarnt nicht, bis sie wieder antwortet', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		await regeln_pruefen();
+		expect([await zahl_gilt(), await ungeprueft()]).toEqual([true, false]);
+		const zuletzt = Date.now();
+		tot = true;
+		vi.advanceTimersByTime(60_000);
+		const vorher = stand().nummer;
+		await regeln_pruefen();
+		expect(stand().nummer).toBe(vorher + 1);
+		expect([await zahl_gilt(), await ungeprueft()]).toEqual([false, true]);
+		expect((await gesichert_um())!.getTime()).toBe(zuletzt);
+		// Einmal gesagt genügt, sonst lüde jede offene Seite jede Minute neu.
+		await regeln_pruefen();
+		expect(stand().nummer).toBe(vorher + 1);
+		tot = false;
+		await regeln_pruefen();
+		expect(stand().nummer).toBe(vorher + 2);
+		expect([await zahl_gilt(), await ungeprueft()]).toEqual([true, false]);
+		expect((await gesichert_um())!.getTime()).toBe(Date.now());
+	});
+
+	it('es zählt, wer später fragte: Eine alte Absage überholt keine neue Antwort', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		await regeln_pruefen();
+		let frei!: () => void;
+		[halten, tot] = [new Promise((f) => (frei = f)), true];
+		const alt = regeln_pruefen();
+		await vi.waitFor(() => expect(gefragt()).toBe(2));
+		[halten, tot] = [null, false];
+		await regeln_pruefen();
+		frei();
+		await alt;
+		expect(await zahl_gilt()).toBe(true);
+	});
+
+	it('auch gleich nach dem Start: Eine alte Antwort hebt keine neue Absage auf', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		let frei!: () => void;
+		halten = new Promise((f) => (frei = f));
+		const alt = regeln_pruefen();
+		await vi.waitFor(() => expect(gefragt()).toBe(1));
+		[halten, tot] = [null, true];
+		await regeln_pruefen();
+		frei();
+		await alt;
+		expect(await zahl_gilt()).toBe(false);
+	});
+
+	it.each([['nur Messwerte verbunden, und dort gab es nie Regeln', true, true], ['nur Messwerte verbunden, aber dort lagen auch die Regeln', false, false]])('%s: „Alles ruhig“ gilt: %s', async (_, von_anfang_an, gilt) => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		await leeren();
+		await verbinden('messwerte', g.url);
+		tot = von_anfang_an;
+		await regeln_pruefen();
+		tot = true;
+		await regeln_pruefen();
+		expect(await zahl_gilt()).toBe(gilt);
+	});
+
+	it('ohne Quelle für Regeln fragt Vink nirgends', async () => {
+		await leeren();
+		await regeln_pruefen();
+		expect(gefragt()).toBe(0);
+		expect(await zahl_gilt()).toBe(true);
 	});
 });
 

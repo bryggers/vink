@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ausgeschrieben, dauer, gruss, in_ruhe, tage_seit, vor, zeitpunkt } from '../src/lib/zeit';
+import { ausgeschrieben, dauer, gruss, in_ruhe, tage_seit, vor, zeitpunkt, zeitraum } from '../src/lib/zeit';
 
 describe('gruss', () => {
 	it('richtet sich nach der Uhrzeit der eingestellten Zone', () => {
@@ -66,4 +66,16 @@ describe('in_ruhe', () => {
 		expect(in_ruhe(null, null, um(3))).toBe(false);
 		expect(in_ruhe(5, 5, um(5))).toBe(false);
 	});
+});
+
+describe('Von wann bis wann', () => {
+	const jetzt = new Date('2026-12-20T12:00:00Z');
+	it.each([
+		['heute', '2026-12-20T09:05:10Z', '2026-12-20T09:20:00Z', '10:05 bis 10:20'],
+		['keine Minute lang', '2026-12-20T09:05:10Z', '2026-12-20T09:05:50Z', '10:05'],
+		['an einem anderen Tag, nie „Gestern“: Gelesen wird es vielleicht erst morgen', '2026-12-19T20:50:00Z', '2026-12-19T20:55:00Z', 'Sa., 19. Dez., 21:50 bis 21:55'],
+		['über Mitternacht', '2026-12-19T22:50:00Z', '2026-12-19T23:10:00Z', 'Sa., 19. Dez., 23:50 bis 00:10'],
+		['über Tage', '2026-12-17T22:50:00Z', '2026-12-18T23:10:00Z', 'Do., 17. Dez., 23:50 bis Sa., 19. Dez., 00:10'],
+		['genau einen Tag lang', '2026-12-19T09:05:00Z', '2026-12-20T09:05:00Z', 'Sa., 19. Dez., 10:05 bis 10:05']
+	])('%s', (_, von, bis, soll) => expect(zeitraum(von, bis, jetzt)).toBe(soll));
 });

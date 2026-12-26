@@ -9,6 +9,13 @@ type Eingang = {
 };
 const wort = (x: unknown) => (typeof x === 'string' ? x : '');
 
+/** Dorthin schickt Vink später von selbst Anfragen: nur zu einem Dienst im Netz mit richtigem Namen, nie zu Nachbarn im Haus. */
+function ist_push_dienst(adresse: string): boolean {
+	if (!URL.canParse(adresse)) return false;
+	const { protocol, hostname, username, port } = new URL(adresse);
+	return protocol === 'https:' && !username && !port && /\.[a-z]{2,}$/.test(hostname) && !/\.(?:local|localhost|internal|lan|home|arpa|ts\.net|fritz\.box)$/.test(hostname);
+}
+
 /**
  * Trägt ein Gerät für Mitteilungen ein.
  *
@@ -26,8 +33,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const geraetename = wort(eingang.geraetename).slice(0, 60) || null;
 
 	if (!endpunkt || !p256dh || !auth) error(400, 'Unvollständige Anmeldung.');
-	// Dorthin schickt Vink später von selbst Anfragen: nur zu einem Push-Dienst im Netz, nie zu Nachbarn im Haus.
-	if (!URL.canParse(endpunkt) || new URL(endpunkt).protocol !== 'https:') error(400, 'Das ist kein Push-Dienst.');
+	if (!ist_push_dienst(endpunkt)) error(400, 'Das ist kein Push-Dienst.');
 
 	await db
 		.insert(pushAnmeldung)

@@ -38,6 +38,11 @@ describe('text_bauen', () => {
 		expect(t.entwarnung).toBe(true);
 	});
 
+	it('erfährt es jemand erst hinterher, heißt es „Vorbei“, und hinter jeder Zeile steht, wann es war', () => {
+		const t = text_bauen(eingang({ status: 'resolved', alerts: [alarm('resolved', 'A ist stumm'), alarm('resolved', 'B brennt', 'critical')] }), ['10:05 bis 10:20', '10:07'], 'Vorbei');
+		expect(t).toMatchObject({ titel: 'Vorbei: Funkgerät stumm', text: 'B brennt · 10:07\nA ist stumm · 10:05 bis 10:20', schwere: 'critical', entwarnung: true });
+	});
+
 	it('gemischt: nur feuernde Zeilen, behobene gezählt', () => {
 		const t = text_bauen(eingang({ alerts: [alarm('firing', 'A'), alarm('resolved', 'B')] }));
 		expect(t.text).toBe('A\n1 davon behoben');

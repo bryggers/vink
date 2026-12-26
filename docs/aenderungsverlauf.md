@@ -2,6 +2,32 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.4.2 (2026-12-26)
+
+**Fällt eine Quelle aus, kommen die anderen trotzdem an, und Vink entwarnt nicht zu früh:**
+
+- Nahm Alertmanager Verbindungen an, antwortete aber nicht, wartete jeder Alarm auf ihn, auch die von Grafana und aus eigenen Apps. Ein kritischer kam so erst nach einer halben Minute an. Jetzt wartet Vink einmal, höchstens acht Sekunden, und nimmt danach, was es zuletzt von ihm wusste.
+- Erreichte ein Alarm niemanden und fiel dann auch Alertmanager aus, blieb er liegen. Jetzt meldet ihn Vink, sobald es wieder geht, und danach „Behoben“. Schickt Alertmanager ihn später doch noch, klingelt es nicht noch einmal.
+- Antwortet vmalert oder Prometheus nicht, prüft niemand mehr, ob etwas los ist. Trotzdem stand unter „Aktiv“ bald „Alles ruhig“. Jetzt fragt Vink jede Minute nach. Dann steht dort „Stand unbekannt“ und darüber, warum. Programme sehen es an `gilt` ([api.md](api.md)).
+
+**Was ein Gerät verspätet bekommt, sagt, was dann gilt.** War ein Gerät eine Weile gestört, klingelte dort danach alles, als wäre es eben geschehen:
+
+- Auch, was inzwischen jemand stummgeschaltet hatte. Jetzt ruht es und kommt erst, wenn es wieder laut ist und noch feuert.
+- Auch, was seit Stunden vorbei war. Jetzt heißt es „Vorbei: …“ und nennt die Zeit. Es drängt nicht, wartet die Nachtruhe ab, und „Behoben“ kommt danach nicht noch einmal. Das gilt ab zwei Minuten nach dem Ende, und solange vmalert oder Prometheus schweigt, gar nicht: Dann belegt es niemand.
+- „Behoben“ stand auch dort, wo der Alarm nie angekommen war. Jetzt heißt es dort ebenso „Vorbei: …“, auch am Morgen nach der Nachtruhe.
+- Und eine Mitteilung, die erst niemanden erreichte und dann in die Nachtruhe fiel, zählte am Morgen doppelt. Jetzt zählt sie einmal.
+
+**Wird aus einer Warnung etwas Kritisches, kommt das sofort.** Wartete die Warnung noch hinter vielen anderen, wartete der kritische Alarm mit demselben Namen mit. Jetzt rückt sie mit vor.
+
+Dazu:
+
+- Endete eine Stummschaltung und gleich danach auch der Alarm, meldete ihn niemand. Jetzt kommen Alarm und „Behoben“.
+- Unter „Regeln“ stand bei einer schweigenden Quelle, dass Alarme trotzdem ankommen. Das weiß Vink nicht, also steht es dort nicht mehr.
+- Für Mitteilungen lässt sich nur noch ein Push-Dienst im Netz eintragen, keine Adresse im Haus.
+- Manchmal blieb auf dem Handy eine Mitteilung liegen, obwohl alles vorbei war: wenn Alertmanager von derselben Alarmart noch etwas auf seiner Liste hatte, das er nie gemeldet hat, wenn ein Alarm gerade wieder begann, als sein Ende kam, oder wenn der nächste über den Ersatzweg ging.
+
+**Beim Update:** Die Datenbank bekommt eine Migration (`0010`), eine Spalte an den Alarmen. Das geschieht beim Start von selbst, und eine ältere Fassung läuft damit weiter.
+
 ## 0.4.1 (2026-12-25)
 
 **Kein Alarm bleibt ungemeldet.** War einer vorbei, bevor ihn jemand erfahren konnte, etwa weil der Push-Dienst gerade nicht ging, fiel er bisher weg, auch ein kritischer. Jetzt geht er trotzdem noch als Alarm hinaus, sobald es wieder geht, und danach „Behoben“. Ausgenommen ist nur, was stumm war. Dasselbe gilt

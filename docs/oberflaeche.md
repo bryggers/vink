@@ -112,6 +112,8 @@ Was man dabei leicht wieder kaputtmacht:
   Die Zahl am Tab und am App-Symbol zählt nur, was laut ist (`lib/aktiv.ts`).
 - **In den ersten zehn Minuten nach einem Start von Alertmanager** steht unter „Aktiv“ ein
   Band mit dem Grund und „Stand unbekannt“ ohne Knopf. Noch einmal zu fragen brächte nichts.
+  Dasselbe, solange die Quelle der Regeln nicht antwortet: Dann prüft vielleicht niemand mehr,
+  ob etwas los ist.
 - **Bleibt eine Antwort aus**, sagt Vink nach neun Sekunden, dass es unklar ist, und
   zeigt an der Zeile, was gilt. Von selbst schickt es nichts noch einmal. Wirkt der Tipp
   doch noch, steht es kurz darauf da.
