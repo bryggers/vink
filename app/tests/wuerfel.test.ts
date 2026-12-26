@@ -127,8 +127,8 @@ type Versuch = { an: string; um: number; wie: Zustand; behoben: boolean; vorbei:
 type Angekommen = Versuch & { da: number; unbemerkt: boolean };
 const zeilen_lesen = (text: string) => [...text.matchAll(/^(\S+) seit (\d+)/gm)].map(([, was, seit]) => ({ was, seit: Number(seit) }));
 
-/** `haengt`: Es kommt nichts, und `web-push` gibt selbst auf. `reisst ab`: Mitten in der Antwort ist Schluss, dann meldet es sich nie wieder. `schweigt` und `reisst danach`: Es kommt an, nur die Antwort nicht. */
-type Zustand = 'gut' | 'langsam' | 'haengt' | 'reisst ab' | 'lehnt ab' | 'gestoert' | 'drosselt' | 'reisst' | 'schweigt' | 'reisst danach';
+/** `kein netz`: Es kommt nicht einmal eine Verbindung zustande. `haengt`: Es kommt nichts, und `web-push` gibt selbst auf. `reisst ab`: Mitten in der Antwort ist Schluss, dann meldet es sich nie wieder. `schweigt` und `reisst danach`: Es kommt an, nur die Antwort nicht. */
+type Zustand = 'gut' | 'langsam' | 'kein netz' | 'haengt' | 'reisst ab' | 'lehnt ab' | 'gestoert' | 'drosselt' | 'reisst' | 'schweigt' | 'reisst danach';
 /** `gelesen`: Seit wann Vink weiß, dass jemand sie aufgehoben hat. Erreicht es Alertmanager nicht, gilt so lange der Stand von vorhin. */
 type Schaltung = { id: string; name: string; host: string | null; ab: number; bis: number; gelesen?: number };
 
@@ -183,6 +183,7 @@ async function welt(saat: number, schritte: number, { geraete, ersatz, alertmana
 		if (wie === 'haengt') return warten(geduld).then(() => Promise.reject(new Error('Socket timeout')));
 		const dauer = wie === 'langsam' ? 3 * SEKUNDE : 50;
 		await warten(dauer);
+		if (wie === 'kein netz') throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' });
 		if (wie === 'reisst') throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
 		if (wie === 'lehnt ab') throw new WebPushError('abgelehnt', 403);
 		if (wie === 'drosselt') throw new WebPushError('zu viele', 429);
@@ -203,7 +204,7 @@ async function welt(saat: number, schritte: number, { geraete, ersatz, alertmana
 		const z = zustand[wer];
 		if (z === 'schweigt' || z === 'reisst danach') antwort();
 		if (z === 'haengt' || z === 'reisst ab' || z === 'schweigt') return abbruch;
-		if (z === 'lehnt ab' || z === 'reisst' || z === 'reisst danach') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+		if (z === 'kein netz' || z === 'lehnt ab' || z === 'reisst' || z === 'reisst danach') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
 		const kaputt = z === 'gestoert' || z === 'drosselt';
 		const inhalt = kaputt ? undefined : antwort();
 		await Promise.race([abbruch, warten(z === 'langsam' ? 3 * SEKUNDE : 20)]);
@@ -515,7 +516,7 @@ async function welt(saat: number, schritte: number, { geraete, ersatz, alertmana
 		else if (stoerungen && x < 97) {
 			const namen = empfaenger.map((g) => g.name);
 			const wer = w.aus(stoerungen === 'geraete' ? namen : [...namen, ...namen, 'ersatz', 'am']);
-			zustand[wer] = w.aus<Zustand>(['gut', 'gut', 'gut', 'langsam', 'haengt', 'reisst ab', 'lehnt ab', 'gestoert', 'drosselt', 'reisst', 'schweigt', 'schweigt', 'reisst danach', 'reisst danach']);
+			zustand[wer] = w.aus<Zustand>(['gut', 'gut', 'gut', 'langsam', 'kein netz', 'haengt', 'reisst ab', 'lehnt ab', 'gestoert', 'drosselt', 'reisst', 'schweigt', 'schweigt', 'reisst danach', 'reisst danach']);
 			notiz(`${wer}: ${zustand[wer]}`);
 		} else if (stoerungen && x < 98.5) {
 			if (vmalert && vmalert_da()) schweigen();
@@ -537,8 +538,16 @@ async function welt(saat: number, schritte: number, { geraete, ersatz, alertmana
 	if (!alertmanager) await db.execute(sql`update stummschaltung set ende = least(ende, ${new Date(jetzt).toISOString()}::timestamptz)`);
 	void stand_schicken();
 	await vergehen(45 * MINUTE);
-	// Auch jede Nacht geht vorbei.
-	while (empfaenger.some((g) => g.ruhe && in_ruhe(...g.ruhe, new Date(jetzt - 3 * MINUTE)))) await vergehen(MINUTE);
+	// Auch jede Nacht geht vorbei. Am Morgen kommt manchmal alles an, und nur die Antworten gehen eine halbe Stunde lang verloren.
+	const schlaeft = (g: (typeof empfaenger)[number], in_ms = 0) => g.ruhe !== undefined && in_ruhe(...g.ruhe, new Date(jetzt + in_ms));
+	const verschluckt = empfaenger.filter((g) => schlaeft(g) && w.mal(0.5));
+	while (empfaenger.some((g) => schlaeft(g))) {
+		for (const g of verschluckt) if (!schlaeft(g, MINUTE)) zustand[g.name] = 'schweigt';
+		await vergehen(MINUTE);
+	}
+	await vergehen((verschluckt.length ? 30 : 3) * MINUTE);
+	for (const g of verschluckt) zustand[g.name] = 'gut';
+	if (verschluckt.length) await vergehen(17 * MINUTE);
 	// Die Zahl am Symbol kommt mit der nächsten Mitteilung.
 	alle.push({ quelle: 'app', name: 'Schluss', host: 'z', schwere: 'critical', beginn: Math.floor(jetzt), ende: null });
 	void stand_schicken();
@@ -764,7 +773,8 @@ async function pruefen({ post, versucht, starts, zeilen, alle, dasselbe, geschwi
 				// Den ersten Anlass gab es, als es neu war. Musste es der Verteiler noch einmal versuchen, kam es womöglich dazwischen schon an.
 				const erlaubt = (x: string) => anlaesse.filter((a) => a.um <= m.um && a.zeilen.has(x)).reduce((n, a) => n + Math.min(a.versuche, 2), -1);
 				// Ging unter der alten `nr` inzwischen etwas hinaus, worin er fehlte, oder standen sie einzeln unter verschiedenen, lässt sich daran nicht mehr erkennen, was das Gerät schon kennt. Dann klingelt es lieber einmal zu viel. Und geht dieselbe Zeile wieder auf, ist es ein neues Mal.
-				const zuletzt = (x: Versuch['zeilen'][number]) => bei.slice(0, i).findLast((v) => v.behoben === m.behoben && nennt(v, x.was, x.seit));
+				// „Vorbei: …“ sagt beides, dass er brannte und dass er vorbei ist.
+				const zuletzt = (x: Versuch['zeilen'][number]) => bei.slice(0, i).findLast((v) => (v.behoben === m.behoben || v.vorbei) && nennt(v, x.was, x.seit));
 				const verstreut = new Set(m.zeilen.map((x) => zuletzt(x)?.inhalt!.nr)).size > 1;
 				const unklar = m.zeilen.some((x) => {
 					const davor = zuletzt(x);
@@ -845,7 +855,8 @@ async function pruefen({ post, versucht, starts, zeilen, alle, dasselbe, geschwi
 		// Was in der Nacht liegen blieb, zählt am Morgen einmal.
 		const abend = abends.get(g);
 		const morgens = post.filter((m) => m.an === g && m.inhalt?.titel === 'Während der Nachtruhe');
-		const gezaehlt = morgens.reduce((n, m) => n + (m.inhalt!.text.startsWith('Eine ') ? 1 : parseInt(m.inhalt!.text)), 0);
+		// Wofür es schon klingelte, das kommt höchstens still noch einmal, mit derselben `nr`.
+		const gezaehlt = [...new Map(morgens.map((m) => [m.inhalt!.nr, m.inhalt!.text])).values()].reduce((n, text) => n + (text.startsWith('Eine ') ? 1 : parseInt(text)), 0);
 		if (abend === undefined) continue;
 		const seit_abends = (ab: number) => meldungen.filter((m) => Date.parse(m.empfangen_am) >= ab);
 		// Was da noch lag, gab es erst seit zwei Minuten. Und was stumm war und nachts wieder laut wird, kommt für sich und hat im Verlauf keine eigene Zeile.

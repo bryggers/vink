@@ -2,6 +2,10 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.4.6 (2026-12-26)
+
+- „Während der Nachtruhe“ klingelte am Morgen jede Minute wieder, solange nur die Antworten des Push-Dienstes verloren gingen. Jetzt klingelt es an einem Morgen nur einmal. Bis eine Antwort kommt, schickt Vink die Zusammenfassung still noch einmal, und das immer seltener.
+
 ## 0.4.5 (2026-12-26)
 
 - Ist ein stummer Alarm vorbei und die Stummschaltung gilt noch, steht unter „Stumm“ „Zuletzt:“ vor seiner Zeile. Bisher las sie sich, als wäre es noch so: „Der Strom ist weg, usv1 läuft auf Akku.“

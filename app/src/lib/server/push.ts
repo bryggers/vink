@@ -16,11 +16,11 @@ import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Gemeldet } from '#lib/angetippt';
 import { stand_schreiben } from '#lib/frische';
 import { ueberholt } from '#lib/marke';
-import { in_ruhe } from '#lib/zeit';
+import { in_ruhe, tag_schluessel } from '#lib/zeit';
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push';
 import { VAPID_PRIVATE_KEY, VAPID_SUBJECT } from '$app/env/private';
 import { VAPID_PUBLIC_KEY } from '$app/env/public';
-import { mit_geduld, Verstummt } from './abruf';
+import { mit_geduld, nie_verbunden, Verstummt } from './abruf';
 import { db } from './db';
 import { pushAnmeldung, type PushAnmeldung } from './db/schema';
 import { stand } from './live';
@@ -212,8 +212,8 @@ function las(id: string, sagt: Aussage[]) {
 	gelesen.set(id, [...sagt, ...(gelesen.get(id) ?? []).filter((x) => !steht_in(sagt)(x) && !wieder_da(x))].slice(0, GELESEN_HOECHSTENS));
 }
 
-/** Was hinausging, ohne dass es der Push-Dienst annahm, je Gerät das Letzte zuerst. `offen`: So oft kam gar keine Antwort. Dann ist es vielleicht trotzdem da. */
-const ungewiss = new Map<string, { nr: string; id: string; sagt: Aussage[]; offen: number }[]>();
+/** Was hinausging, ohne dass es der Push-Dienst annahm, je Gerät das Letzte zuerst. `offen`: So oft kam gar keine Antwort. Dann ist es vielleicht trotzdem da. `um`: Wann der letzte Versuch endete. */
+const ungewiss = new Map<string, { nr: string; id: string; sagt: Aussage[]; offen: number; um: number }[]>();
 const UNGEWISS_HOECHSTENS = 200;
 
 /** Eine Mitteilung, und was sie zu jedem Alarm darin sagt. */
@@ -336,7 +336,7 @@ function sendung(g: PushAnmeldung, brief: Brief, { id = randomUUID(), neu = fals
 				let offen = bisher.find((u) => u.nr === nr)?.offen ?? 0;
 				a = await an_geraet(g, { nr, ...umschlag(brief) }, await packen(brief.m, nr, zahl), eilig(brief.anlass), bis, () => offen++);
 				if (a === 'ja') las(g.id, brief.sagt);
-				if (a !== 'nein') ungewiss.set(g.id, [...(a === 'ja' ? [] : [{ nr, id, sagt: [...brief.sagt, ...klingelt_fuer(brief)], offen }]), ...bisher.filter((u) => u.nr !== nr)].slice(0, UNGEWISS_HOECHSTENS));
+				if (a !== 'nein') ungewiss.set(g.id, [...(a === 'ja' ? [] : [{ nr, id, sagt: [...brief.sagt, ...klingelt_fuer(brief)], offen, um: Date.now() }]), ...bisher.filter((u) => u.nr !== nr)].slice(0, UNGEWISS_HOECHSTENS));
 			}
 			// Was davon stumm ist, bleibt für sich liegen, auch wenn der Push-Dienst das andere ablehnt, und „Behoben“, wenn der Alarm dort steht. Ging es gerade nicht, noch alles zusammen.
 			if (stumm?.sagt.some((x) => x.feuert || alarm_steht(kennt())(x)) && a !== 'spaeter' && a !== 'schweigt') {
@@ -354,7 +354,7 @@ function sendung(g: PushAnmeldung, brief: Brief, { id = randomUUID(), neu = fals
 
 /** Nur über die Schlange des Geräts rufen. `ohne_antwort`: Es kam keine, und vielleicht ist es trotzdem da. */
 async function an_geraet(g: PushAnmeldung, m: Gemeldet & Pick<Sendung, 'marke' | 'daneben'>, inhalt: string, eilt: boolean, bis: number, ohne_antwort: () => void): Promise<Ausgang> {
-	const versuchen = () => senden(g, inhalt, eilt, bis).catch((f) => (f instanceof WebPushError || ohne_antwort(), Promise.reject(f)));
+	const versuchen = () => senden(g, inhalt, eilt, bis).catch((f) => (f instanceof WebPushError || nie_verbunden(f) || ohne_antwort(), Promise.reject(f)));
 	try {
 		try {
 			await versuchen();
@@ -485,16 +485,30 @@ export async function an_benutzer(benutzer_id: string, mitteilung: Mitteilung): 
 
 /**
  * Ende der Nachtruhe: Wer in der Nacht etwas verpasst hat, bekommt eine
- * stille Zusammenfassung mit Weg in den Verlauf. Läuft jede Minute
+ * Zusammenfassung mit Weg in den Verlauf. Läuft jede Minute
  * (takt.ts); am Tag tut es nichts, weil niemand etwas verpasst.
  */
 export async function nachtruhe_pruefen(jetzt = new Date()) {
 	if (!push_bereit()) return;
 	const offen = await db.select().from(pushAnmeldung).where(gt(pushAnmeldung.ruheVerpasst, 0));
-	await Promise.all(offen.filter((g) => !in_ruhe(g.ruheVon, g.ruheBis, jetzt)).map(zusammenfassen));
+	await Promise.all(offen.filter((g) => !in_ruhe(g.ruheVon, g.ruheBis, jetzt) && !liegt_wohl_da(g, jetzt)).map((g) => zusammenfassen(g, jetzt)));
 }
 
-async function zusammenfassen(g: PushAnmeldung) {
+const ZUSAMMENFASSUNG = 'nachtruhe';
+/**
+ * Kam vom Push-Dienst keine Antwort, ist die Zusammenfassung vielleicht trotzdem da. Dann schickt
+ * Vink sie immer seltener noch einmal, nach zwei Minuten, vier, acht und dann alle fünfzehn:
+ * Klingeln tut sie nicht mehr, aber sie läge sonst jede Minute wieder obenauf.
+ */
+function liegt_wohl_da(g: PushAnmeldung, jetzt: Date): boolean {
+	const u = ungewiss.get(g.id)?.find((x) => x.id === ZUSAMMENFASSUNG);
+	if (!u?.offen) return false;
+	// Unter null: Damals ging die Uhr vor.
+	const her = jetzt.getTime() - u.um;
+	return her >= 0 && her < Math.min(2 ** u.offen, 15) * 60_000;
+}
+
+async function zusammenfassen(g: PushAnmeldung, jetzt: Date) {
 	const n = g.ruheVerpasst;
 	// Erst zurücksetzen: Eine Zusammenfassung lieber verlieren als doppelt schicken.
 	const [frei] = await db
@@ -508,11 +522,14 @@ async function zusammenfassen(g: PushAnmeldung) {
 		titel: 'Während der Nachtruhe',
 		text: n === 1 ? 'Eine Mitteilung kam leise an. Nichts davon war kritisch.' : `${n} Mitteilungen kamen leise an. Nichts davon war kritisch.`,
 		pfad: '/verlauf?ansicht=mitteilungen',
-		marke: 'nachtruhe',
+		marke: ZUSAMMENFASSUNG,
 		schwere: 'info'
 	};
-	// Konnte der Push-Dienst gerade nicht, ist sie noch offen und kommt in der nächsten Minute wieder dran.
-	const a = await schlange_von(g).anstellen(sendung(g, { m, anlass: { kritisch: false, entwarnung: false }, sagt: [] }, {}), false).ausgang;
+	// Jeder Versuch desselben Morgens ist dieselbe, solange nichts dazukam: Daran erkennt sie das Gerät und klingelt nur einmal.
+	const mal = Number(tag_schluessel(jetzt).replaceAll('-', '')) * 1000 + n;
+	const sagt = [{ wer: ZUSAMMENFASSUNG, feuert: true, kritisch: false, mal }];
+	// Konnte der Push-Dienst gerade nicht, ist sie noch offen und kommt wieder dran.
+	const a = await schlange_von(g).anstellen(sendung(g, { m, anlass: { kritisch: false, entwarnung: false }, sagt }, { id: ZUSAMMENFASSUNG }), false).ausgang;
 	if (a === 'spaeter' || a === 'schweigt') {
 		await db
 			.update(pushAnmeldung)

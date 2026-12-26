@@ -38,7 +38,7 @@ const { WebPushError } = (await import('web-push')) as unknown as { WebPushError
 type Post = { an: string; um: number; eilt: boolean; daneben?: boolean; marke?: string; ttl: number; titel: string; text: string; pfad: string; schwere: string; aktiv?: number; folge: number; nr: string };
 let post: Post[] = [];
 /** Wie es dem Push-Dienst mit einem Gerät geht. Eine Zahl ist sein Status, eine Funktion sagt, wann er weitermacht. */
-let zustand: Record<string, 'haengt' | 'langsam' | 'reisst' | 'antwortet nicht' | number | (() => Promise<void>)> = {};
+let zustand: Record<string, 'haengt' | 'langsam' | 'reisst' | 'kein Netz' | 'antwortet nicht' | number | (() => Promise<void>)> = {};
 let ersatz: Awaited<ReturnType<typeof gegenstelle>>;
 let ersatz_geht = true;
 /** Nur Endpunkte, die noch kein Test benutzt hat: Vink merkt sich eine Weile, wer geschwiegen hat. */
@@ -62,6 +62,7 @@ beforeEach(async () => {
 		if (z === 'haengt') return new Promise(() => {});
 		if (z === 'langsam') await new Promise((f) => setTimeout(f, 3000));
 		if (z === 'reisst') throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+		if (z === 'kein Netz') throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' });
 		if (typeof z === 'number') throw new WebPushError('Received unexpected response code', z);
 		post.push({ an, um: Date.now(), eilt: urgency === 'high', ttl: TTL, ...JSON.parse(inhalt) });
 		// Es kam an, nur Vink erfährt es nicht.
@@ -3126,6 +3127,106 @@ describe('Was ein Gerät erst später bekommt, sagt, was dann gilt', () => {
 			await abgleichen_und_warten(3);
 			expect(klingelt()).toEqual(['klingelt /alarm/1 Rauch: Rauch/nas brennt', 'klingelt /alarm/2 Rauch: Rauch/nas brennt']);
 			expect(klang().at(-1)).toContain('/alarm/2');
+		});
+
+		describe('Die Zusammenfassung am Morgen', () => {
+			const TAG = 86400_000;
+			/** Wie der Takt, jede Minute. */
+			const morgens = async (n: number) => {
+				for (let i = 0; i < n; i++) void nachtruhe_pruefen(), await vergehen(60);
+			};
+			let tor = true;
+			/** Eine Warnung fällt in die Nachtruhe, eine Stunde später ist sie vorbei. */
+			const nacht_mit_warnung = async (tag = 0) => {
+				vi.setSystemTime(Date.parse('2026-12-20T12:30:00Z') + tag * TAG);
+				await warnung(tor);
+				tor = !tor;
+				vi.setSystemTime(Date.parse('2026-12-20T13:30:00Z') + tag * TAG);
+			};
+			beforeEach(async () => {
+				tor = true;
+				zustand = {};
+				await allein();
+				await nacht();
+				await nacht_mit_warnung();
+			});
+
+			it('klingelt einmal und liegt danach immer seltener neu da, bis eine Antwort kommt', async () => {
+				zustand.ipad = 'antwortet nicht';
+				const beginn = Date.now();
+				await morgens(60);
+				expect(klingelt()).toEqual(['klingelt /verlauf?ansicht=mitteilungen Während der Nachtruhe: Eine Mitteilung kam leise an. Nichts davon war kritisch.']);
+				// Nach zwei Minuten, vier, acht und dann alle fünfzehn, gerechnet ab dem Ende des Wartens und zur nächsten vollen.
+				expect(post.map((m) => Math.round((m.um - beginn) / 60_000))).toEqual([0, 3, 8, 17, 33, 49]);
+				zustand = {};
+				await morgens(15);
+				expect(post).toHaveLength(7);
+				await morgens(20);
+				expect([post.length, klingelt().length]).toEqual([7, 1]);
+				// Am nächsten Tag ist es eine andere.
+				await nacht_mit_warnung(1);
+				await morgens(2);
+				expect([post.length, klingelt().length]).toEqual([8, 2]);
+			});
+
+			it.each([
+				['Der Push-Dienst kann gerade nicht', 10, 503],
+				['Der Push-Dienst kann gerade nicht', 11, 503],
+				['Es kommt keine Verbindung zustande', 10, 'kein Netz'],
+				['Es kommt keine Verbindung zustande', 11, 'kein Netz']
+			] as const)('%s: Nach %i Minuten geht es wieder, dann kommt sie gleich und klingelt', async (_, n, warum) => {
+				zustand.ipad = warum;
+				await morgens(n);
+				expect(post).toEqual([]);
+				zustand = {};
+				await morgens(1);
+				expect(klingelt()).toHaveLength(1);
+				await morgens(5);
+				expect(post).toHaveLength(1);
+			});
+
+			it('ein Alarm, zu dem die Antwort ausblieb, hält sie nicht auf', async () => {
+				await ohne_antwort(() => app('Rauch'), 60);
+				zustand = {};
+				await morgens(1);
+				expect(klingelt()).toEqual([expect.stringContaining('Rauch: '), expect.stringContaining('Während der Nachtruhe: ')]);
+			});
+
+			it.each([
+				['kam', undefined, 1, 'Eine Mitteilung kam'],
+				['fehlt', 'antwortet nicht', 3, '3 Mitteilungen kamen']
+			] as const)('gibt es am selben Tag noch eine zweite, klingelt auch die, und am nächsten wieder: Die Antwort zur ersten %s', async (_, wie, n, text) => {
+				if (wie) zustand.ipad = wie;
+				await morgens(1);
+				await db.update(pushAnmeldung).set({ ruheVerpasst: n });
+				await morgens(9);
+				zustand = {};
+				await morgens(15);
+				expect(klingelt()).toEqual([expect.stringContaining('Eine Mitteilung kam'), expect.stringContaining(text)]);
+				await nacht_mit_warnung(1);
+				await morgens(1);
+				expect(klingelt()).toHaveLength(3);
+			});
+
+			it('ging die Uhr vor, kommt sie trotzdem, sobald die wieder stimmt', async () => {
+				const richtig = Date.now();
+				zustand.ipad = 'haengt';
+				vi.setSystemTime(richtig + 3 * TAG);
+				await morgens(1);
+				vi.setSystemTime(richtig);
+				zustand = {};
+				await morgens(1);
+				expect(klingelt()).toHaveLength(1);
+			});
+
+			it('blieb die Antwort den ganzen Tag aus, klingelt am nächsten trotzdem die neue', async () => {
+				zustand.ipad = 'antwortet nicht';
+				await morgens(5);
+				await nacht_mit_warnung(1);
+				await morgens(5);
+				expect(klingelt()).toHaveLength(2);
+				expect(klang().at(-1)).toMatch(/2 Mitteilungen kamen leise an/);
+			});
 		});
 
 		it('War ein Teil gerade stumm, klingelt es für ihn, sobald er wieder laut ist', async () => {

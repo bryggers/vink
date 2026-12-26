@@ -125,6 +125,8 @@ export async function abrufen(z: Ziel, pfad: string, init: Anfrage = {}): Promis
 /** Die Verbindung kam gar nicht erst zustande: Geschickt ist dann sicher nichts. */
 export class NichtErreicht extends AbrufFehler {}
 const NIE_VERBUNDEN = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'];
+/** Dasselbe, wo es nicht `fetch` war: Da steht der Grund am Fehler selbst. */
+export const nie_verbunden = (f: unknown) => NIE_VERBUNDEN.includes(String((f as { code?: unknown } | null)?.code));
 
 function abgebrochen(wo: string, f: unknown, ms = 8000): AbrufFehler {
 	if (f instanceof Error && f.name === 'TimeoutError') return new Verstummt(wo, ms);
