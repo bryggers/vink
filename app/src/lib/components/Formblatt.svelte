@@ -109,6 +109,8 @@
 	}
 
 	async function hinaus() {
+		// Kam das Sichern durch, während es noch nachfragte, hat sich die Frage erledigt.
+		frage = false;
 		// Vielleicht ist es inzwischen mit der Seite verschwunden.
 		if (!(await auftritt().hinaus()) || !blatt) return;
 		blatt.style.height = '';

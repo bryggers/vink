@@ -5,7 +5,6 @@
 	 * da, mit dem fertigen Eintrag zum Kopieren – das ist der Moment, in
 	 * dem man ihn braucht.
 	 */
-	import { invalidateAll } from '$app/navigation';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import Formblatt from '#lib/components/Formblatt.svelte';
 	import Kurz from '#lib/components/Kurz.svelte';
@@ -14,6 +13,8 @@
 	import { ansagen } from '#lib/ansage';
 	import { einrichtung, WOFUER, type Wofuer } from '#lib/einrichtung';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { aktualisieren, klaeren } from '#lib/nachladen';
+	import { oeffnungen } from '#lib/oeffnung';
 	import { EIN_SATZ } from '#lib/vorlesen';
 	import { vor, zeitpunkt } from '#lib/zeit';
 
@@ -24,32 +25,57 @@
 	let name = $state('');
 	let fehler = $state<string | null>(null);
 	let sendet = $state(false);
-	let neu = $state<{ wofuer: Wofuer; name: string; klartext: string } | null>(null);
-	let widerrufen = $state<{ id: string; name: string } | null>(null);
+	type Neu = { wofuer: Wofuer; name: string; klartext: string };
+	/** Eben angelegt, und nur jetzt zu sehen. Meist einer. Kam eine Antwort so spät, dass schon der nächste begonnen war, stehen beide da. */
+	let neu = $state.raw<Neu[]>([]);
+	/** Was davon schon dastand, als sich das Blatt öffnete. Das macht dem nächsten Platz. */
+	let gesehen: Neu[] = [];
+	let widerrufen = $state<{ id: string; name: string; anfang: string } | null>(null);
+	/** Solange nicht klar ist, ob einer angelegt wurde, ruht der Knopf. Warum, steht so lange da, auch wenn jemand weitertippt oder das Blatt inzwischen zu war. */
+	let unklar = $state<string | null>(null);
 
-	const eintrag = $derived(neu ? einrichtung(neu.wofuer, data.adresse, neu.klartext) : null);
+	/** Eine späte Antwort gehört zu der Öffnung, aus der sie kam. */
+	const oeffnung = oeffnungen();
+	$effect(() => oeffnung.jetzt(blatt));
 
 	function oeffnen() {
 		wofuer = data.schluessel.length ? 'app' : 'alertmanager';
 		name = '';
 		fehler = null;
+		sendet = false;
+		gesehen = neu;
 		blatt = true;
 	}
 
 	async function anlegen(e: SubmitEvent) {
 		e.preventDefault();
-		if (sendet) return;
+		if (sendet || unklar) return;
 		sendet = true;
 		const n = name.trim() || WOFUER[wofuer].name;
-		const r = await aktion<{ klartext: string }>('/einstellungen/schluessel?/anlegen', { name: n, bereich: WOFUER[wofuer].bereich });
-		sendet = false;
+		const bekannt = new Set(data.schluessel.map((s) => s.id));
+		const fuer = wofuer;
+		const noch_hier = oeffnung.diese();
+		const r = await aktion<{ klartext: string }>('/einstellungen/schluessel?/anlegen', { name: n, bereich: WOFUER[fuer].bereich });
 		if (!r.ok) {
-			fehler = r.fehler;
+			if (noch_hier()) fehler = r.fehler;
+			else hinweis_zeigen({ text: r.fehler });
+			if (r.unklar) {
+				// Vielleicht gibt es ihn schon. Bis das klar ist, legt kein zweiter Tipp ihn noch einmal an.
+				unklar = r.fehler;
+				await klaeren();
+				unklar = null;
+			}
+			const da = r.unklar && data.schluessel.some((s) => s.name === n && !bekannt.has(s.id));
+			const satz = `„${n}“ ist angelegt, aber der Schlüssel selbst kam nicht an. Bitte in der Liste widerrufen und neu anlegen.`;
+			if (noch_hier()) {
+				sendet = false;
+				if (da) fehler = satz;
+			} else if (da) hinweis_zeigen({ text: satz }, 8000);
 			return;
 		}
-		neu = { wofuer, name: n, klartext: r.daten.klartext };
-		blatt = false;
-		await invalidateAll();
+		neu = [{ wofuer: fuer, name: n, klartext: r.daten.klartext }, ...(noch_hier() ? neu.filter((x) => !gesehen.includes(x)) : neu)];
+		if (noch_hier()) blatt = sendet = false;
+		await aktualisieren();
 		window.scrollTo({ top: 0 });
 		ansagen(`Schlüssel „${n}“ angelegt. Er steht oben, nur dieses eine Mal.`);
 	}
@@ -61,8 +87,8 @@
 		const r = await aktion('/einstellungen/schluessel?/widerrufen', { id: s.id });
 		hinweis_zeigen({ text: r.ok ? `„${s.name}“ gilt nicht mehr` : r.fehler });
 		if (!r.ok) return;
-		if (neu?.name === s.name) neu = null;
-		await invalidateAll();
+		neu = neu.filter((n) => !n.klartext.startsWith(s.anfang));
+		await aktualisieren();
 	}
 
 	async function kopieren(text: string, was: string) {
@@ -78,13 +104,14 @@
 <svelte:head><title>Schlüssel – Vink</title></svelte:head>
 
 <Seite titel="Schlüssel" zurueck={{ href: '/einstellungen', text: 'Einstellungen' }}>
-	{#if neu && eintrag}
+	{#each neu as n (n.klartext)}
+		{@const eintrag = einrichtung(n.wofuer, data.adresse, n.klartext)}
 		<section class="gruppe">
-			<h2>Neu: {neu.name}</h2>
+			<h2>Neu: {n.name}</h2>
 			<ul class="liste">
-				<li><p class="zeile mono">{neu.klartext}</p></li>
+				<li><p class="zeile mono">{n.klartext}</p></li>
 				<li>
-					<button class="zeile knopf" type="button" onclick={() => kopieren(neu!.klartext, 'Schlüssel')}>Schlüssel kopieren</button>
+					<button class="zeile knopf" type="button" onclick={() => kopieren(n.klartext, 'Schlüssel')}>Schlüssel kopieren</button>
 				</li>
 			</ul>
 			<p class="fuss warnung">Nur jetzt zu sehen. Vink merkt sich davon nur eine Prüfsumme.</p>
@@ -94,14 +121,14 @@
 			<h2>{eintrag.titel}</h2>
 			<ul class="liste">
 				<li><pre class="eintrag"><code>{eintrag.text}</code></pre></li>
-				<li><button class="zeile knopf" type="button" onclick={() => kopieren(eintrag!.text, 'Eintrag')}>Eintrag kopieren</button></li>
+				<li><button class="zeile knopf" type="button" onclick={() => kopieren(eintrag.text, 'Eintrag')}>Eintrag kopieren</button></li>
 			</ul>
 			<p class="fuss">{eintrag.hinweis}</p>
 		</section>
-	{/if}
+	{/each}
 
 	<section class="gruppe">
-		{#if neu}<h2>Alle</h2>{/if}
+		{#if neu.length}<h2>Alle</h2>{/if}
 		<ul class="liste">
 			{#each data.schluessel as s (s.id)}
 				<li>
@@ -116,7 +143,7 @@
 						{#if s.fuer}
 							<a class="text-knopf" href="/einstellungen/apps">Apps</a>
 						{:else}
-							<button class="text-knopf" type="button" aria-label="Widerrufen: {s.name}" onclick={() => (widerrufen = { id: s.id, name: s.name })}>Widerrufen</button>
+							<button class="text-knopf" type="button" aria-label="Widerrufen: {s.name}" onclick={() => (widerrufen = s)}>Widerrufen</button>
 						{/if}
 					</div>
 				</li>
@@ -144,7 +171,7 @@
 		<button type="button" class="kopfknopf" onclick={() => (blatt = false)}>Abbrechen</button>
 	{/snippet}
 	{#snippet rechts()}
-		<button type="submit" form="neuer-schluessel" class="kopfknopf fett" aria-disabled={sendet}>Anlegen</button>
+		<button type="submit" form="neuer-schluessel" class="kopfknopf fett" aria-disabled={sendet || !!unklar}>Anlegen</button>
 	{/snippet}
 	<form id="neuer-schluessel" onsubmit={anlegen}>
 		<div class="blatt-karte">
@@ -159,8 +186,8 @@
 				<input class="blatt-feld" type="text" bind:value={name} placeholder={WOFUER[wofuer].name} maxlength="60" autocomplete="off" />
 			</label>
 		</div>
-		{#if fehler}
-			<p class="blatt-fussnote blatt-fehler" role="alert">{fehler}</p>
+		{#if fehler ?? unklar}
+			<p class="blatt-fussnote blatt-fehler" role="alert">{fehler ?? unklar}</p>
 		{:else}
 			<p class="blatt-fussnote">{WOFUER[wofuer].erklaerung}</p>
 		{/if}

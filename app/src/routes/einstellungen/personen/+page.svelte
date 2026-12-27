@@ -10,7 +10,6 @@
 	 * eigener Rückfrage. Entfernte stehen darunter und lassen sich mit einem
 	 * Tipp zurückholen.
 	 */
-	import { invalidateAll } from '$app/navigation';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import Plakette from '#lib/components/Plakette.svelte';
 	import Seite from '#lib/components/Seite.svelte';
@@ -19,6 +18,7 @@
 	import { ansagen } from '#lib/ansage';
 	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { aktualisieren, klaeren } from '#lib/nachladen';
 	import { EIN_SATZ } from '#lib/vorlesen';
 	import { tag_name, zeitpunkt } from '#lib/zeit';
 	import Kurz from '#lib/components/Kurz.svelte';
@@ -34,16 +34,18 @@
 
 	/** Doppelt getippt, entstünde eine zweite Einladung, deren Link niemand kennt. */
 	const je_sache = einmal();
-	const senden = <T,>(was: string, felder: Record<string, string> = {}) => je_sache(`${was} ${felder.id ?? ''}`, () => abschicken<T>(was, felder));
+	let unklar = $state(false);
+	const senden = <T,>(was: string, felder: Record<string, string> = {}, sofort?: (daten: T) => void) => je_sache(`${was} ${felder.id ?? ''}`, () => abschicken<T>(was, felder, sofort));
 
-	async function abschicken<T>(was: string, felder: Record<string, string>): Promise<T | null> {
+	async function abschicken<T>(was: string, felder: Record<string, string>, sofort?: (daten: T) => void): Promise<T | null> {
 		const r = await aktion<T>(`/einstellungen/personen?/${was}`, felder);
-		if (!r.ok) {
-			hinweis_zeigen({ text: r.fehler });
-			return null;
-		}
-		await invalidateAll();
-		return r.daten;
+		if (r.ok) sofort?.(r.daten);
+		else hinweis_zeigen({ text: r.fehler });
+		// Kam keine Antwort, steht es vielleicht trotzdem schon in der Liste. Bis sie da ist, zählt kein zweiter Tipp.
+		unklar = !r.ok && !!r.unklar;
+		await (unklar ? klaeren() : aktualisieren());
+		unklar = false;
+		return r.ok ? r.daten : null;
 	}
 
 	/** Zu sehen ist es an der Liste, deshalb ist es nur zu hören. */
@@ -51,15 +53,9 @@
 		if (await senden(was, { id })) ansagen(satz);
 	}
 
-	async function einladen() {
-		const r = await senden<{ einladung: { adresse: string; bis: string } }>('einladen');
-		if (r) zeigen({ ...r.einladung, fuer: null });
-	}
-
-	async function passwort_link(p: Person) {
-		const r = await senden<{ passwort_link: Link }>('passwort_link', { id: p.id });
-		if (r) zeigen(r.passwort_link);
-	}
+	/** Einen Link gibt es nur dieses eine Mal. Er steht da, ehe die Liste nachkommt. */
+	const einladen = () => senden<{ einladung: { adresse: string; bis: string } }>('einladen', {}, (r) => zeigen({ ...r.einladung, fuer: null }));
+	const passwort_link = (p: Person) => senden<{ passwort_link: Link }>('passwort_link', { id: p.id }, (r) => zeigen(r.passwort_link));
 
 	function zeigen(l: Link) {
 		link = l;
@@ -141,7 +137,7 @@
 					{/if}
 				</li>
 			{/each}
-			<li><button type="button" class="zeile knopf" onclick={einladen}>Person einladen …</button></li>
+			<li><button type="button" class="zeile knopf" aria-disabled={unklar} onclick={einladen}>Person einladen …</button></li>
 		</ul>
 		<p class="fuss">Alle sehen dieselben Alarme und dürfen stummschalten. Welche Mitteilungen kommen, stellt jede Person an ihrem Gerät ein.</p>
 	</section>

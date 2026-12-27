@@ -54,7 +54,8 @@ export function nachlader({
 	let lage: Lage = { latte: { ab: Math.min(...gezeigt().map((f) => f?.gefragt ?? 0)), gemeldet: null }, geschont: [], ratlos: false, beantwortet: 0 };
 	/** Einfach so gefragt, ohne Anlass: Zweifel an dem, was da ist, macht das keinen. */
 	let aufgefrischt_ab = 0;
-	let alles = false;
+	/** Ab dieser Zahl muss einmal nach allem gefragt sein, nicht nur nach den Alarmen. Zuletzt war das bei `alles_da`. */
+	let [alles_ab, alles_da] = [0, 0];
 
 	let wach = true;
 	let leitung_steht = true;
@@ -65,18 +66,29 @@ export function nachlader({
 	let ersatz: ReturnType<typeof setTimeout> | undefined;
 	/** Beendet die Pause, die gerade läuft. */
 	let wecken: (() => void) | undefined;
-	const wartende: (() => void)[] = [];
+	/** Wer worauf wartet. Mit `geduldig` auch noch, wenn die Seite aufgibt oder ruht. */
+	const wartende = new Set<{ da: () => boolean; geduldig: boolean; weiter: (da: boolean) => void }>();
 
 	const da = () => gezeigt().map((f) => mit_zahlen(f, lage));
 	const sicher = (f: Frische) => gewissheit(f, lage) === 'sicher';
-	const reicht = () => da().every((f) => f.gefragt >= aufgefrischt_ab && belegt(f, lage.latte));
+	const gefragt_ab = (ab: number) => da().every((f) => f.gefragt >= ab);
+	const reicht = () => gefragt_ab(aufgefrischt_ab) && da().every((f) => belegt(f, lage.latte));
+	function warten_auf(fertig: () => boolean, geduldig = false): Promise<boolean> {
+		if (fertig() || (!geduldig && (!wach || lage.ratlos))) return Promise.resolve(fertig());
+		return new Promise((weiter) => wartende.add({ da: fertig, geduldig, weiter }));
+	}
+	function wartende_wecken() {
+		for (const w of wartende) {
+			const ja = w.da();
+			if (ja || (!w.geduldig && (!wach || lage.ratlos))) (wartende.delete(w), w.weiter(ja));
+		}
+	}
 
 	function bescheid(neu: Partial<Lage> = {}) {
 		lage = { ...lage, ...neu };
 		zweifel = !da().every(sicher);
 		sagen(lage);
-		if (!lage.ratlos && wach && !reicht()) return;
-		for (const f of wartende.splice(0)) f();
+		wartende_wecken();
 	}
 	/** Was dasteht, entwarnt nicht mehr, erst wieder, was ab dieser Zahl angefragt wurde. */
 	const zuruecknehmen = (ab: number, ratlos = false) => bescheid({ latte: { ...lage.latte, ab }, geschont: [], ratlos });
@@ -92,7 +104,7 @@ export function nachlader({
 		});
 	}
 
-	async function einmal_laden(): Promise<boolean> {
+	async function einmal_laden(alles: boolean): Promise<boolean> {
 		const h = (halt = new AbortController());
 		const uhr = setTimeout(() => h.abort(), HOECHSTENS_MS);
 		const kam = await Promise.race([laden(h.signal, alles).catch(() => false), new Promise<false>((um) => h.signal.addEventListener('abort', () => um(false), { once: true }))]);
@@ -116,13 +128,15 @@ export function nachlader({
 			if (!eilig) await warten(versuch ? bis_zum_naechsten(versuch) : PAUSE_MS);
 			eilig = false;
 			if (!wach || reicht()) break;
-			const [n, um] = [nr, performance.now()];
-			if (await einmal_laden()) lage = { ...lage, beantwortet: n };
-			if (da().every((f) => f.gefragt >= n)) {
+			const [n, um, alles] = [nr, performance.now(), alles_ab > alles_da];
+			if (await einmal_laden(alles)) lage = { ...lage, beantwortet: n };
+			if (gefragt_ab(n)) {
 				versuch = 0;
-				alles = false;
+				if (alles) alles_da = n;
 				// Was jetzt noch fehlt, geschah nach dieser Frage. Von da an zählt die Geduld, sonst verlängerte sie jede überholte Antwort.
 				geduld_haben(um);
+				// Wer nur darauf wartete, wartet nicht auch noch auf den nächsten Alarm.
+				wartende_wecken();
 			} else versuch++;
 		}
 		laeuft = eilig = false;
@@ -171,8 +185,9 @@ export function nachlader({
 		/** Wie `ungewiss`, aber ohne gleich zu fragen: Mitten im Wechsel bräche das ihn ab. */
 		zweifeln: () => zuruecknehmen(++nr),
 		auffrischen,
-		/** Vink steht bei dieser Nummer. `null`: Es kann etwas geschehen sein, aber niemand sagt, was. Mit `sofort` ohne Sammelpause. */
-		gemeldet(stand: Stand | null, sofort = false) {
+		/** Vink steht bei dieser Nummer. `null`: Es kann etwas geschehen sein, aber niemand sagt, was. Mit `sofort` ohne Sammelpause, mit `auch_sonst` nicht nur die Alarme. */
+		gemeldet(stand: Stand | null, sofort = false, auch_sonst = false) {
+			if (auch_sonst) alles_ab = nr + 1;
 			const bisher = lage.latte.gemeldet?.stand;
 			// Meldungen überholen sich: Die eigene Aktion nennt ihre Nummer oft vor der Leitung. Es gilt die höchste.
 			if (!stand || !bisher || !enthaelt(bisher, stand)) bescheid({ geschont: da().filter(sicher), latte: { ...lage.latte, gemeldet: { stand, ab: ++nr } } });
@@ -188,12 +203,20 @@ export function nachlader({
 			leitung_steht = steht;
 			ersatz_planen();
 		},
-		/** Jemand zieht die Seite herunter und will alles darauf neu. */
-		gezogen() {
-			alles = true;
-			if (lage.ratlos) return ungewiss();
-			aufgefrischt_ab = ++nr;
-			von_vorn();
+		/**
+		 * Jemand zieht die Seite herunter und will alles darauf neu. `true`, sobald dasteht, wonach ab jetzt gefragt wurde:
+		 * Was währenddessen gemeldet wird, lädt danach, sonst nähme es in einem Sturm kein Ende.
+		 */
+		gezogen(geduldig = false): Promise<boolean> {
+			const ab = (alles_ab = nr + 1);
+			if (lage.ratlos) ungewiss();
+			else {
+				aufgefrischt_ab = ++nr;
+				// Ohne neue Geduld: Wer immer wieder zieht, während es hängt, läse sonst immer weiter „Alles ruhig“.
+				halt?.abort();
+				los(true);
+			}
+			return warten_auf(() => gefragt_ab(ab), geduldig);
 		},
 		/** Eine Seite ist neu da. Fehlt ihr, was schon gemeldet ist, oder war sie vor `ab` angefragt, entwarnt sie noch nicht. */
 		angekommen(f: Frische, ab = 0) {
@@ -202,7 +225,7 @@ export function nachlader({
 		/** Zeigt die Seite, was Vink zuletzt gemeldet hat und wonach jemand gefragt hat? */
 		reicht,
 		/** Löst sich ein, sobald sie es tut, spätestens mit der Geduld. */
-		fertig: () => (!wach || lage.ratlos || reicht() ? Promise.resolve() : new Promise<void>((f) => wartende.push(f))),
+		fertig: () => warten_auf(reicht),
 		/** Im Hintergrund: nichts mehr holen, und schon jetzt nicht mehr entwarnen. Beim Aufwachen ist es das Erste, was man sieht. */
 		ruhen() {
 			wach = false;
@@ -242,17 +265,15 @@ export async function nachladen(): Promise<void> {
 }
 /** Für Uhren: ab und zu fragen, auch wenn nichts gemeldet ist. */
 export const nachsehen = () => dieser?.auffrischen();
-/** Herunterziehen: fertig, wenn alles neu dasteht (`true`), spätestens mit der Geduld. Ohne Netz bleibt die Seite stehen. */
-export async function aktualisieren(): Promise<boolean> {
-	dieser?.gezogen();
-	await dieser?.fertig();
-	return !!dieser?.reicht();
-}
+/** Herunterziehen, und nach einer Änderung in den Einstellungen: fertig, wenn alles neu dasteht (`true`), spätestens mit der Geduld. Ohne Netz bleibt die Seite stehen. */
+export const aktualisieren = async (): Promise<boolean> => !!(await dieser?.gezogen());
+/** Kam auf etwas keine Antwort, das neu anlegt: erst, wenn die Liste zeigt, was gilt, so lange es dauert. */
+export const klaeren = async (): Promise<unknown> => dieser?.gezogen(true);
 let getan_um = -Infinity;
-/** Eine Aktion ist durch. `null`: Vielleicht ist sie es. */
+/** Eine Aktion ist durch. `null`: Vielleicht ist sie es. Dann lädt alles neu, sonst fehlte in den Einstellungen, was sie angelegt hat, und man täte es noch einmal. */
 export function getan(stand: Stand | null) {
 	getan_um = performance.now();
-	dieser?.gemeldet(stand, true);
+	dieser?.gemeldet(stand, true, !stand);
 }
 /** So lange nach dem eigenen Tipp kommt, was sich ändert, vermutlich von ihm. */
 const EBEN_MS = 3000;

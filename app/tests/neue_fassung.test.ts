@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const updated = { current: false };
 const goto = vi.hoisted(() => vi.fn(async (_ziel: string) => undefined));
-vi.mock('$app/state', () => ({ updated, page: { state: {} } }));
+const seite = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
+vi.mock('$app/state', () => ({ updated, page: seite }));
 vi.mock('$app/navigation', () => ({ goto }));
 
 const weg = (mehr = {}) => ({ type: 'link', willUnload: false, to: { url: new URL('https://app.example.org/ziel') }, cancel: vi.fn(), ...mehr });
-let ort: { href: string };
+let ort: { href: string; replace: ReturnType<typeof vi.fn> };
 let da: boolean;
 const erreichbar = vi.fn(async () => da);
 const { neue_fassung } = await import('#lib/neue_fassung');
@@ -21,7 +22,8 @@ async function wechseln(mehr = {}) {
 beforeEach(() => {
 	vi.clearAllMocks();
 	[updated.current, da] = [true, true];
-	vi.stubGlobal('location', (ort = { href: 'vorher' }));
+	seite.state = {};
+	vi.stubGlobal('location', (ort = { href: 'vorher', replace: vi.fn() }));
 	vi.stubGlobal('window', { addEventListener: vi.fn() });
 });
 
@@ -55,13 +57,21 @@ describe('Neue Fassung', () => {
 		await wechseln({ to: null });
 		expect([ort.href, erreichbar.mock.calls.length]).toEqual(['vorher', 0]);
 	});
+	it('ein Blatt über der Seite ist kein Wechsel, es geht gleich beim ersten Tipp auf', async () => {
+		expect([await wechseln({ shallow: true }), ort.href]).toEqual([0, 'vorher']);
+		expect(erreichbar).not.toHaveBeenCalled();
+	});
+	it('ist das offene Formular ein Schritt im Verlauf, tritt die neue Seite an seine Stelle: Zurück führte sonst in ein leeres', async () => {
+		seite.state = { blatt: 'neu' };
+		expect([await wechseln(), ort.href, ort.replace.mock.calls]).toEqual([1, 'vorher', [['https://app.example.org/ziel']]]);
+	});
 	it('wartet, wenn der Schritt nur ein Blatt schließt: Getipptes bliebe sonst nicht stehen', async () => {
 		const { blatt_zuerst } = await import('#lib/zurueck');
-		const seite = (blatt: unknown) => vi.stubGlobal('document', { elementFromPoint: () => ({ closest: () => blatt }) });
-		seite({ requestClose: vi.fn() });
+		const oben = (blatt: unknown) => vi.stubGlobal('document', { elementFromPoint: () => ({ closest: () => blatt }) });
+		oben({ requestClose: vi.fn() });
 		expect(blatt_zuerst(weg({ type: 'popstate' }) as never)).toBe(true);
 		expect(blatt_zuerst(weg() as never)).toBe(false);
-		seite(null);
+		oben(null);
 		expect(blatt_zuerst(weg({ type: 'popstate' }) as never)).toBe(false);
 	});
 });

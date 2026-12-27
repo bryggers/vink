@@ -4,8 +4,7 @@ import { EingabeFehler } from '#lib/server/fehler';
 import { batterien_bereithalten } from '#lib/server/pleje';
 import { ha_stand, ist_app, pleje_stand, pleje_verbinden, verbund_trennen } from '#lib/server/verbund';
 
-export const load: PageServerLoad = async ({ depends, url }) => {
-	depends('app:verbund');
+export const load: PageServerLoad = async ({ url }) => {
 	const [pleje, home_assistant] = await Promise.all([pleje_stand(), ha_stand()]);
 	return { pleje, home_assistant, adresse: url.origin };
 };

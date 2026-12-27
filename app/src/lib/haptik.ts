@@ -62,12 +62,23 @@ function etikett(klasse: string): HTMLLabelElement {
  */
 export const spuerbar: Action<HTMLElement> = (knopf) => {
 	if (!mit_finger()) return;
-	// Sonst reichte das Label bis zum nächsten Rahmen, und der Knopf finge die Tipps der ganzen Zeile ab.
-	if (getComputedStyle(knopf).position === 'static') knopf.style.position = 'relative';
 	const l = etikett('spuerbar');
-	knopf.append(l);
+	if (neu.push([knopf, l]) === 1) queueMicrotask(auflegen);
 	return { destroy: () => l.remove() };
 };
+
+let neu: [HTMLElement, HTMLLabelElement][] = [];
+/** Erst alle ansehen, dann alle ändern. Abwechselnd rechnete der Browser in einer langen Liste vor jedem Knopf die Seite neu. */
+function auflegen() {
+	const alle = neu;
+	neu = [];
+	const lose = alle.map(([k]) => getComputedStyle(k).position === 'static');
+	alle.forEach(([k, l], i) => {
+		// Sonst reichte das Label bis zum nächsten Rahmen, und der Knopf finge die Tipps der ganzen Zeile ab.
+		if (lose[i]) k.style.position = 'relative';
+		k.append(l);
+	});
+}
 
 /**
  * Für eine Fläche, auf der nur einzelne Stellen etwas schalten, etwa Lampen in

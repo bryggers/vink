@@ -35,6 +35,8 @@ export const schliessbar: Action<HTMLDialogElement, () => void> = (dialog, schli
 		tun();
 	};
 	const abbrechen = (e: Event) => {
+		// Wer die Fotoauswahl abbricht, meint nicht das Blatt: Auch ihr `cancel` steigt bis hierher auf.
+		if (e.target !== dialog) return;
 		e.preventDefault();
 		tun();
 	};

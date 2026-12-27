@@ -3,9 +3,10 @@
  * SvelteKit. Zwei Dinge dürfen nie geschehen: „Alles ruhig“, obwohl der Server
  * mehr weiß, und eine Änderung, die niemand holt.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bestaetigt, gewissheit, type Frische, type Lage, type Stand } from '#lib/frische';
-import { abrufe_begleiten, aktualisieren, einsetzen, nachlader, nachladen, still_laden, weiterzaehlen, type Nachlader } from '#lib/nachladen';
+import { abrufe_begleiten, aktualisieren, einsetzen, getan, klaeren, nachlader, nachladen, still_laden, weiterzaehlen, type Nachlader } from '#lib/nachladen';
 import { wechsel_absichern } from '#lib/seitenwechsel';
 
 const kit = vi.hoisted(() => ({ navigating: { to: null as { url: URL } | null, complete: null as Promise<void> | null } }));
@@ -64,6 +65,29 @@ describe('Nur laden, was fehlt', () => {
 		expect(abrufe).toHaveLength(1);
 		await geht(300);
 		expect(seite!.nummer).toBe(41);
+	});
+
+	it('kam auf eine eigene Aktion keine Antwort, lädt alles neu: In den Einstellungen steht sonst nicht da, was sie angelegt hat', async () => {
+		const weg = einsetzen(l);
+		server.nummer++;
+		getan(stand());
+		await geht(400);
+		getan(null);
+		await geht(400);
+		aendern();
+		await geht(1000);
+		expect(abrufe.map((a) => a.alles)).toEqual([false, true, false]);
+		weg();
+	});
+
+	it('auch dann, wenn die Seite gerade schon nach den Alarmen fragt', async () => {
+		const weg = einsetzen(l);
+		aendern(true);
+		await geht(100);
+		getan(null);
+		await geht(1000);
+		expect(abrufe.map((a) => a.alles)).toEqual([false, true]);
+		weg();
 	});
 
 	it('lädt nach der eigenen Aktion einmal, egal ob die Leitung oder die Antwort zuerst kommt', async () => {
@@ -520,6 +544,51 @@ describe('Herunterziehen', () => {
 		expect(abrufe.map((a) => a.alles)).toEqual([true, false]);
 	});
 
+	it('ist auch mitten in einem Sturm fertig, sobald die eigene Antwort da ist: Sonst ginge in den Einstellungen nach dem Sichern das Blatt nicht zu', async () => {
+		server.ms = 600;
+		const sturm = setInterval(() => aendern(), 150);
+		await geht(1000);
+		const nach = await ziehen();
+		await geht(3000);
+		clearInterval(sturm);
+		expect([nach(), frisch]).toEqual([600, true]);
+		await geht(2000);
+		expect(seite!.nummer).toBe(server.nummer);
+	});
+
+	it('verlängert „Alles ruhig“ nicht: Ist etwas gemeldet und nichts zu holen, ist nach fünf Sekunden Schluss, so oft jemand auch zieht', async () => {
+		server.ms = 60_000;
+		aendern(true);
+		for (let i = 0; i < 4; i++) {
+			await geht(1200);
+			void aktualisieren();
+		}
+		expect(entwarnt()).toBe(true);
+		await geht(300);
+		expect([entwarnt(), zuletzt.ratlos]).toEqual([false, true]);
+		// Das nächste Ziehen fragt noch einmal, und bis es etwas weiß, steht „Prüfe“ da.
+		server.ms = 200;
+		const nach = await ziehen();
+		expect([entwarnt(), zuletzt.ratlos]).toEqual([false, false]);
+		await geht(300);
+		expect([nach(), frisch, entwarnt()]).toEqual([200, true, true]);
+	});
+
+	it('kam auf etwas keine Antwort, wartet es, bis die Liste da ist, auch wenn die Seite längst aufgegeben hat', async () => {
+		server.weg = true;
+		let klar = false;
+		void klaeren().then(() => (klar = true));
+		await geht(20_000);
+		expect([klar, zuletzt.ratlos]).toEqual([false, true]);
+		l.ruhen();
+		await geht(1000);
+		expect(klar).toBe(false);
+		server.weg = false;
+		l.aufwachen();
+		await geht(400);
+		expect([klar, abrufe.at(-1)!.alles]).toEqual([true, true]);
+	});
+
 	it('wartet nicht auf einen Abruf, der hängt', async () => {
 		server.ms = 60_000;
 		aendern(true);
@@ -704,4 +773,18 @@ describe('Der Abruf von SvelteKit', () => {
 		expect([(await p).status, kam.map((x) => Number(x.kopf))]).toEqual([200, [n - 1, n]]);
 		Object.assign(kit.navigating, { to: null });
 	});
+});
+
+it('keine Stelle lädt daran vorbei: Ohne Netz ersetzte SvelteKit die Seite, und ein Schlüssel, der nur einmal dasteht, wäre weg', () => {
+	const src = new URL('../src/', import.meta.url);
+	const dateien = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((d) => /\.(svelte|ts)$/.test(d));
+	const von_hand = dateien.filter((d) => /import \{[^}]*\b(invalidate|invalidateAll|refreshAll)\b[^}]*\} from '\$app\/navigation'/.test(readFileSync(new URL(d, src), 'utf8')));
+	expect(von_hand.length).toBeGreaterThan(0);
+	// Hier geht es geschützt, oder es führt nach einem 401 zur Anmeldung.
+	const duerfen = ['nachlesen.ts', 'nachladen.ts', 'aktualisieren.ts', 'netz.ts', 'live.svelte.ts'].map((d) => `lib/${d}`);
+	expect(von_hand.filter((d) => !duerfen.includes(d))).toEqual([]);
+	// Ein Formular lädt nach dem Sichern sonst von selbst alles neu.
+	const formulare = dateien.filter((d) => d.startsWith('routes/einstellungen/') && readFileSync(new URL(d, src), 'utf8').includes('use:enhance'));
+	expect(formulare.length).toBeGreaterThan(0);
+	expect(formulare.filter((d) => /update\((?![^)]*refreshAll: false)/.test(readFileSync(new URL(d, src), 'utf8')))).toEqual([]);
 });

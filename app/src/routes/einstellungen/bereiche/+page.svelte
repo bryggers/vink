@@ -4,7 +4,6 @@
 	 * Eine Zeile öffnet das Blatt mit Name und Gruppen; eine Gruppe gehört
 	 * immer nur einem Bereich und wandert, wenn man sie woanders wählt.
 	 */
-	import { invalidateAll } from '$app/navigation';
 	import Formblatt from '#lib/components/Formblatt.svelte';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
@@ -13,6 +12,8 @@
 	import type { Bereich } from '#lib/bereiche';
 	import { spuerbar } from '#lib/haptik';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { aktualisieren } from '#lib/nachladen';
+	import { oeffnungen } from '#lib/oeffnung';
 	import { gelesen, nachfragen } from '#lib/tippen';
 
 	let { data } = $props();
@@ -26,6 +27,9 @@
 	let fehler = $state<string | null>(null);
 	let sendet = $state(false);
 	let sicher = $state(false);
+	/** Eine späte Antwort gehört zu der Öffnung, aus der sie kam. */
+	const blatt = oeffnungen();
+	$effect(() => blatt.jetzt(offen));
 
 	const stelle = $derived(data.bereiche.findIndex((b) => b.schluessel === id));
 	const woanders = $derived(new Map(data.bereiche.filter((b) => b.schluessel !== id).flatMap((b) => b.gruppen.map((g) => [g, b.name] as const))));
@@ -39,6 +43,8 @@
 		label_wert = b?.label?.wert ?? '';
 		fehler = null;
 		sicher = false;
+		// Hängt noch der Auftrag aus dem vorigen Blatt, hält er dieses nicht auf.
+		sendet = false;
 		offen = true;
 	}
 
@@ -50,13 +56,18 @@
 		if (sendet) return;
 		sendet = true;
 		fehler = null;
+		const noch_hier = blatt.diese();
 		const r = await aktion(`/einstellungen/bereiche?/${was}`, { ...(id ? { id } : {}), ...felder });
-		sendet = false;
-		if (!r.ok) {
-			fehler = r.fehler;
+		if (!r.ok && noch_hier()) fehler = r.fehler;
+		// Auch wenn unklar ist, ob es ankam: Die Liste zeigt dann, was gilt.
+		if (r.ok || r.unklar) await aktualisieren();
+		if (!noch_hier()) {
+			const text = r.ok ? danach : r.fehler;
+			if (text) hinweis_zeigen({ text });
 			return;
 		}
-		await invalidateAll();
+		sendet = false;
+		if (!r.ok) return;
 		if (danach) {
 			offen = false;
 			hinweis_zeigen({ text: danach });

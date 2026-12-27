@@ -6,11 +6,11 @@
 	 */
 	import { enhance } from '$app/forms';
 	import { ansagen } from '#lib/ansage';
-	import { invalidateAll } from '$app/navigation';
 	import Feld from '#lib/components/Feld.svelte';
 	import Plakette from '#lib/components/Plakette.svelte';
 	import Seite from '#lib/components/Seite.svelte';
 	import { bild_verkleinern } from '#lib/bild';
+	import { aktualisieren } from '#lib/nachladen';
 	import { am_netz, keine_verbindung } from '#lib/netz';
 
 	let { data, form } = $props();
@@ -28,7 +28,7 @@
 		try {
 			const antwort = await fetch(`/benutzerbild/${wer}`, { method: methode, headers: koerper ? { 'content-type': 'image/jpeg' } : {}, body: koerper });
 			if (!antwort.ok) throw new Error();
-			await invalidateAll();
+			await aktualisieren();
 			ansagen(methode === 'POST' ? 'Foto gesichert.' : 'Foto gelöscht.');
 		} catch {
 			bild_fehler = methode === 'POST' ? 'Das Foto ließ sich nicht sichern.' : 'Das Foto ließ sich nicht löschen.';
@@ -89,7 +89,8 @@
 					sendet = true;
 					return async ({ result, update }) => {
 						if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Passwort');
-						else await update({ reset: false });
+						// Neu laden muss danach nichts. Ohne Netz ersetzte SvelteKit dabei die Seite, und niemand läse, dass es geklappt hat.
+						else await update({ reset: false, refreshAll: false });
 						if (result.type === 'success') formElement.reset();
 						// Hinter dem Formular steht es auch. Bis dahin ist es noch weit.
 						if (result.type === 'success') ansagen(geaendert_satz);

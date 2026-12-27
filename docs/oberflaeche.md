@@ -73,8 +73,14 @@ Was man dabei leicht wieder kaputtmacht:
 - **Blätter haben `overflow: clip`,** nicht `hidden`: Sonst rollt Safari den
   Dialog zum Knopf mit dem Fokus, während das Blatt noch draußen ist, und alles
   kommt zu hoch herein.
-- **`invalidate` nie von Hand,** sondern über `lib/nachladen.ts`: Ohne Netz
-  ersetzt SvelteKit sonst die Seite durch die Fehlerseite.
+- **`invalidate` nie von Hand,** sondern über `lib/nachladen.ts`, nach einer
+  Änderung in den Einstellungen `aktualisieren()`: Ohne Netz ersetzt SvelteKit
+  sonst die ganze Seite, samt dem Schlüssel, der nur einmal dasteht. Und geht
+  dabei ein Blatt zu, verwirft es das Geholte und meldet trotzdem, es sei fertig.
+- **Legt etwas Neues an und die Antwort bleibt aus** (`unklar`), gilt der Knopf erst wieder,
+  wenn die Liste neu dasteht. Sonst legt der zweite Tipp dasselbe noch einmal an.
+- **Eine späte Antwort gehört zu dem Blatt, aus dem sie kam** (`lib/oeffnung.ts`). Vielleicht
+  ist inzwischen das nächste offen.
 - **Nach dem Warten** nichts mehr aus den Daten der Seite lesen: Sie gehören
   dann vielleicht schon zu einem anderen Alarm.
 - **Startbilder** im Kopf der Seite ohne `device-height`

@@ -7,7 +7,7 @@
  * Seite bestehen (iPad, Mac, Lesezeichen).
  */
 import { page } from '$app/state';
-import { goto, invalidate, preloadData } from '$app/navigation';
+import { goto, preloadData } from '$app/navigation';
 import type { PageData } from '../routes/einstellungen/$types';
 
 export type EinstellungenDaten = PageData;
@@ -16,6 +16,14 @@ export type EinstellungenDaten = PageData;
 export const als_blatt = () => typeof matchMedia === 'function' && matchMedia('(max-width: 767.98px), (max-height: 499.98px)').matches;
 
 export const blatt_offen = () => !!page.state.einstellungen;
+
+/**
+ * Woher das Blatt seinen Inhalt holt. Zur selben Adresse gäbe SvelteKit den
+ * Stand vom letzten Öffnen zurück, auch wenn der Tage alt ist: Der Schalter
+ * stünde auf „an“, obwohl der Push-Dienst das Gerät längst abgemeldet hat.
+ * Der Finger, der aufsetzt, und der Tipp danach meinen noch dieselbe.
+ */
+export const frische_adresse = () => `/einstellungen?stand=${Math.floor(Date.now() / 1000)}`;
 
 /** Bis der Verlauf zurück ist, vergehen ein paar Bilder. Ein zweiter Tipp darin verließe sonst die Seite. */
 let unterwegs = false;
@@ -29,11 +37,9 @@ export function blatt_schliessen() {
 	history.back();
 }
 
-/** Was im Blatt steht. `wieder`: Es war schon einmal offen, dann nicht den Stand von damals. `null`: gerade nicht zu holen. */
-export async function einstellungen_laden(wieder: boolean): Promise<EinstellungenDaten | null> {
-	// Was SvelteKit schon vorgeladen hat, stammt vielleicht auch vom letzten Mal: verwerfen.
-	if (wieder) await invalidate('app:einstellungen', true);
-	const r = await preloadData('/einstellungen');
+/** Was im Blatt steht, immer frisch. `null`: gerade nicht zu holen. */
+export async function einstellungen_laden(_wieder: boolean): Promise<EinstellungenDaten | null> {
+	const r = await preloadData(frische_adresse());
 	if (r.type === 'loaded') return r.data as EinstellungenDaten;
 	// Die Sitzung ist vorbei: Das führt zur Anmeldung. Auf sich selbst leitet lib/seitenwechsel.ts um, wenn das Netz weg ist.
 	if (r.type === 'redirect' && !r.location.startsWith('/einstellungen')) await goto(r.location);

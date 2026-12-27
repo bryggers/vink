@@ -3,10 +3,10 @@
 	 * Quellen: womit Vink verbunden ist. Alles ist freiwillig; jede Zeile
 	 * sagt, was gerade gilt, und öffnet das Blatt zum Ändern.
 	 */
-	import { invalidateAll } from '$app/navigation';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import VerbindungBlatt from '#lib/components/VerbindungBlatt.svelte';
+	import { aktualisieren } from '#lib/nachladen';
 	import type { Dienst } from '#lib/server/verbindungen';
 
 	let { data } = $props();
@@ -56,7 +56,7 @@
 	</section>
 </Seite>
 
-<VerbindungBlatt dienst={offen} zustand={offen ? data.verbindungen[offen] : null} onschliessen={() => (offen = null)} ongeaendert={() => invalidateAll()} />
+<VerbindungBlatt dienst={offen} zustand={offen ? data.verbindungen[offen] : null} onschliessen={() => (offen = null)} ongeaendert={aktualisieren} />
 
 <style>
 	button.zeile {

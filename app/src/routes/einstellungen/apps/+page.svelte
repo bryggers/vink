@@ -4,13 +4,13 @@
 	 * Assistant meldet sich über seine Integration selbst. Styr hat keine
 	 * eigene Verbindung, steht aber da, wenn es über Pleje dabei ist.
 	 */
-	import { invalidate } from '$app/navigation';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import PlejeBlatt from '#lib/components/PlejeBlatt.svelte';
 	import Seite from '#lib/components/Seite.svelte';
 	import Symbol from '#lib/components/Symbol.svelte';
 	import { aktion } from '#lib/aktion';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
+	import { aktualisieren } from '#lib/nachladen';
 	import { EIN_SATZ } from '#lib/vorlesen';
 
 	let { data } = $props();
@@ -19,14 +19,13 @@
 
 	let pleje_offen = $state(false);
 	let ha_trennen = $state(false);
-	const neu_laden = () => invalidate('app:verbund');
 	const ohne_schema = (a: string) => a.replace(/^https?:\/\//, '');
 
 	async function trennen() {
 		ha_trennen = false;
 		const r = await aktion('/einstellungen/apps?/trennen', { app: 'home_assistant' });
 		hinweis_zeigen({ text: r.ok ? 'Home Assistant getrennt' : r.fehler });
-		if (r.ok) await neu_laden();
+		if (r.ok) await aktualisieren();
 	}
 </script>
 
@@ -109,7 +108,7 @@
 	</section>
 </Seite>
 
-<PlejeBlatt offen={pleje_offen} url={p.url} meldet={p.melden} onschliessen={() => (pleje_offen = false)} ongeaendert={neu_laden} />
+<PlejeBlatt offen={pleje_offen} url={p.url} meldet={p.melden} onschliessen={() => (pleje_offen = false)} ongeaendert={aktualisieren} />
 
 <Aktionsblatt
 	offen={ha_trennen}

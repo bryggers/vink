@@ -2,6 +2,18 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.4.7 (2026-12-27)
+
+- Hing die Verbindung, nachdem ein Alarm gemeldet war, und zog jemand die Seite immer wieder herunter, stand so lange weiter „Alles ruhig“ da. Jetzt heißt es nach fünf Sekunden „Stand unbekannt“, so oft man auch zieht.
+- Reißt in den Einstellungen die Verbindung gleich nach dem Sichern ab, bleibt die Seite stehen. Bisher lud sie ganz neu, und ein eben angelegter Schlüssel oder der Link einer Einladung war weg, obwohl er nur dieses eine Mal zu sehen ist.
+- Wer dort gleich nach dem Sichern zurückwischt, sieht trotzdem den neuen Stand.
+- Ging die Antwort auf „Person einladen“ oder „Anlegen“ verloren, etwa im Funkloch, stand die Einladung oder der Schlüssel nicht in der Liste, und der zweite Tipp legte noch einen an. Jetzt lädt die Liste erst neu.
+- Fehlte die Verbindung gleich nach „Passwort ändern“, lud die Seite ganz neu, und niemand erfuhr, ob es geklappt hat. Jetzt steht es da.
+- Der Link einer Einladung steht sofort da. Bisher wartete er, bis die Seite nachgeladen war.
+- Wer unter „Bereiche“ sichert, abbricht und gleich den nächsten anlegt, behält dessen Blatt, auch wenn die Antwort zum ersten erst dann kommt.
+- Kam „Sichern“ durch, während Vink noch fragte, ob die Änderungen verworfen werden sollen, blieb die Frage allein stehen. Jetzt geht sie mit dem Blatt zu.
+- Lange Listen gehen etwas schneller auf.
+
 ## 0.4.6 (2026-12-26)
 
 - „Während der Nachtruhe“ klingelte am Morgen jede Minute wieder, solange nur die Antworten des Push-Dienstes verloren gingen. Jetzt klingelt es an einem Morgen nur einmal. Bis eine Antwort kommt, schickt Vink die Zusammenfassung still noch einmal, und das immer seltener.
