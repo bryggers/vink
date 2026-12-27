@@ -6,6 +6,7 @@ import { batterien_bereithalten } from './pleje';
 import { nachtruhe_pruefen, schlangen_aufloesen } from './push';
 import { regeln_pruefen, regeln_schweigen } from './regeln';
 import { nachsehen } from './stummschaltungen';
+import { klopfschluessel_loeschen } from './api_schluessel';
 import { verbund_nachholen } from './verbund';
 import { nachziehen } from './wartung';
 
@@ -61,6 +62,7 @@ export function starten() {
 	regelmaessig('nachtruhe', nachtruhe_pruefen, MINUTE);
 	regelmaessig('metriken', metriken_schicken, MINUTE);
 	regelmaessig('pleje', batterien_bereithalten, 10 * MINUTE, 20_000);
+	void klopfschluessel_loeschen().catch((f) => console.warn('[takt] Schlüssel vom Anklopfen blieben liegen:', (f as Error).message));
 	regelmaessig('verbund', verbund_nachholen, 24 * 60 * MINUTE, 15_000);
 	regelmaessig('aufraeumen', aufraeumen, 24 * 60 * MINUTE, 10 * MINUTE);
 }

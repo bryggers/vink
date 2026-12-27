@@ -17,10 +17,11 @@
 	let {
 		offen,
 		url,
+		vorschlag = null,
 		meldet,
 		onschliessen,
 		ongeaendert
-	}: { offen: boolean; url: string | null; meldet: boolean | null; onschliessen: () => void; ongeaendert: () => Promise<unknown> } = $props();
+	}: { offen: boolean; url: string | null; /** Dort antwortet es, nur verbunden ist es noch nicht. */ vorschlag?: string | null; meldet: boolean | null; onschliessen: () => void; ongeaendert: () => Promise<unknown> } = $props();
 
 	let adresse = $state('');
 	let schluessel = $state('');
@@ -38,7 +39,7 @@
 	let war_offen = false;
 	$effect.pre(() => {
 		if (offen && !war_offen) {
-			adresse = url ?? '';
+			adresse = url ?? vorschlag ?? '';
 			schluessel = '';
 			melden = meldet ?? true;
 			fehler = null;

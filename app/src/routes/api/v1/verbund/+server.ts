@@ -1,6 +1,8 @@
 import type { RequestHandler } from './$types';
 import { antworten, ja_nein, objekt, text_feld } from '#lib/server/api_v1';
 import { EingabeFehler } from '#lib/server/fehler';
+import { mit_klopfschluessel } from '#lib/server/klopfen';
+import { melden } from '#lib/server/live';
 import { ha_annehmen, ha_stand, ist_app, nur_fuer_sich, pleje_annehmen, pleje_stand } from '#lib/server/verbund';
 
 export const GET: RequestHandler = antworten(async () => {
@@ -22,18 +24,23 @@ export const POST: RequestHandler = antworten(async ({ request, url: eigene, loc
 	const url = text_feld(d.url, 'url');
 	const schluessel = text_feld(d.schluessel, 'schluessel', 1000);
 	if (!url || !schluessel) throw new EingabeFehler('„url“ und „schluessel“ werden gebraucht.');
-	return pleje_annehmen(
-		{
-			url,
-			schluessel,
-			link,
-			deine_url: text_feld(d.deine_url, 'deine_url'),
-			leihweise: ja_nein(d.leihweise, 'leihweise') ?? false,
-			brauche_schluessel: ja_nein(d.brauche_schluessel, 'brauche_schluessel') ?? false,
-			ersetzen,
-			melden: ja_nein(d.melden, 'melden')
-		},
-		eigene.origin,
-		locals.schluessel?.id
-	);
+	const s = locals.schluessel;
+	const klopft = s?.bereich === 'klopfen';
+	const angebot = {
+		url,
+		schluessel,
+		link,
+		deine_url: text_feld(d.deine_url, 'deine_url'),
+		leihweise: ja_nein(d.leihweise, 'leihweise') ?? false,
+		brauche_schluessel: ja_nein(d.brauche_schluessel, 'brauche_schluessel') ?? false,
+		ersetzen,
+		melden: ja_nein(d.melden, 'melden'),
+		// Hier hat jemand auf „Verbinden“ getippt und drüben jemand auf „Erlauben“. Mehr als das gibt dieser Schlüssel nicht her.
+		...(klopft ? { deine_url: null, leihweise: false, brauche_schluessel: true, ersetzen: false, melden: null } : {})
+	};
+	const eintragen = (dort: string) => pleje_annehmen({ ...angebot, url: dort }, eigene.origin, s?.id);
+	const r = await (klopft ? mit_klopfschluessel('pleje', s.id, schluessel, eintragen) : eintragen(url));
+	// Offene Seiten erfahren es gleich. Vielleicht steht dort noch die Frage, ob Pleje darf (klopfen.ts).
+	melden();
+	return r;
 });

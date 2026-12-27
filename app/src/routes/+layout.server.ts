@@ -1,6 +1,7 @@
 import type { LayoutServerLoad } from './$types';
 import { kritische, zahl_aktiv, zahl_gilt } from '#lib/server/alarme';
 import { bild_adresse } from '#lib/server/benutzerbild';
+import { gaeste } from '#lib/server/klopfen';
 import { db } from '#lib/server/db';
 import { benutzerBild } from '#lib/server/db/schema';
 import { eq } from 'drizzle-orm';
@@ -12,7 +13,7 @@ export const load: LayoutServerLoad = async ({ locals, depends, cookies }) => {
 	const { frische } = locals;
 	// Vor der Zahl: Ein Abgleich, der dazwischenkommt, hat sie nicht bestätigt.
 	const gilt = await zahl_gilt();
-	if (!locals.benutzer) return { benutzer: null, aktiv: { alle: 0, laut: 0, kritisch: 0, gilt: false }, kritische: [], seitenleiste, frische };
+	if (!locals.benutzer) return { benutzer: null, aktiv: { alle: 0, laut: 0, kritisch: 0, gilt: false }, kritische: [], seitenleiste, klopft: [], frische };
 	const [bild] = await db
 		.select({ geholtAm: benutzerBild.geholtAm })
 		.from(benutzerBild)
@@ -27,6 +28,8 @@ export const load: LayoutServerLoad = async ({ locals, depends, cookies }) => {
 		aktiv: { ...(await zahl_aktiv()), gilt },
 		kritische: await kritische(),
 		seitenleiste,
+		/** Pleje steht vor der Tür (lib/server/klopfen.ts). */
+		klopft: await gaeste(),
 		frische
 	};
 };

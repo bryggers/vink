@@ -7,13 +7,14 @@ Zeiten ISO 8601 in UTC.
 
 `Authorization: Bearer vink_…`, angelegt unter **Einstellungen › Schlüssel**.
 Vink zeigt einen Schlüssel nur einmal und speichert nur seinen Hash. Er
-öffnet keine Seite der App.
+öffnet keine Seite der App. Ohne Schlüssel geht nur [Anklopfen](#anklopfen).
 
 | Bereich | In der App | Darf |
 |---|---|---|
 | `melden` | Alertmanager, Grafana, App oder Skript | `POST /eingang`, `PUT /api/v1/alarme`, `GET /api/v1/info` |
 | `lesen` | Nur lesen | jedes `GET` unter `/api/v1/`, `GET /metrics` |
 | `haushalt` | Home Assistant, Pleje, voller Zugriff | alles davon, dazu Stummschalten, Wartung und Verbund |
+| `klopfen` | (von selbst, beim [Anklopfen](#anklopfen)) | nur, sich zu verbinden, fünf Minuten lang |
 
 `POST`, `PUT` und `DELETE` brauchen `Content-Type: application/json`, auch
 ohne Körper. Sonst hält Vink die Anfrage für ein Formular von einer fremden
@@ -31,6 +32,7 @@ passt:
 | 409 | Geht so gerade nicht, etwa weil der Alarm schon behoben ist |
 | 413 | Zu viele Alarme auf einmal, oder mehr als 4 MB |
 | 422 | Eine andere App antwortet nicht wie erwartet (Verbund) |
+| 429 | Es hat gerade zu oft geklopft (Anklopfen) |
 | 500 | Vink konnte es gerade nicht verarbeiten, später noch einmal versuchen |
 | 503 | Alertmanager ist nicht erreichbar, dort liegen die Stummschaltungen. Bei `/eingang`: Gerade ist niemand zu erreichen, später noch einmal versuchen |
 
@@ -280,6 +282,50 @@ es trotzdem.
   Mit dem Schlüssel, den Vink der App ausgestellt hat, kommt es von ihr
   selbst, dann sagt Vink dort nicht noch einmal Bescheid. Mit jedem anderen
   erfährt sie es.
+
+## Anklopfen
+
+Verbinden, ohne einen Schlüssel zu kopieren. Unterscheiden sich die Adressen nur
+im Namen (`vink.example.net`, `pleje.example.net`), finden sich die Apps selbst.
+Die eine klopft an und gibt einen Schlüssel mit, der nur zum Verbinden taugt. In
+der anderen tippt jemand **Erlauben**, dann tauscht sie ihn über den
+[Verbund](#verbund) gegen einen eigenen (`brauche_schluessel`). Pleje spricht dasselbe
+Protokoll.
+
+**`GET /api/v1/anklopfen?von=https://pleje.example.net`** →
+`{ "app": "vink", "nachbar": true }`. `nachbar` sagt, ob Vink aufmachte, wenn es
+von dort klopft. Mehr erfährt hier niemand.
+
+**`POST /api/v1/anklopfen`**
+
+```json
+{ "app": "pleje", "url": "https://pleje.example.net", "schluessel": "pleje_…", "zahl": "47", "wer": "anna" }
+```
+
+| Feld | |
+|---|---|
+| `url` | die eigene Adresse des Absenders. Sie muss die sein, die Vink für diesen Nachbarn selbst ausrechnet, sonst **403** |
+| `schluessel` | der vom Klopfen. Vink fragt damit beim Absender nach, und dessen `GET /api/v1/info` muss `"bereich": "klopfen"` sagen, sonst **422**. Ein anderer Schlüssel genügt nicht |
+| `zahl` | zweistellig, steht auf beiden Bildschirmen, damit man sie vergleicht |
+| `wer` | Benutzername dessen, der getippt hat, freiwillig. Heißt hier jemand so, geht die Mitteilung nur an diese Person, sonst an alle |
+
+→ `{ "app": "vink", "bis": "2026-12-27T10:04:30.000Z" }`. So lange steht die
+Frage in Vink, viereinhalb Minuten. **409**, wenn schon eine andere Instanz
+verbunden ist. **429** nach zehnmal Klopfen in zehn Minuten; wer sich nicht
+ausweist, zählt nicht mit. Ebenso, wenn Vink gerade zwanzigmal zugleich beim
+Nachbarn nachfragt.
+
+**`DELETE /api/v1/anklopfen`** mit `{ "app", "schluessel" }` heißt: Daraus wird
+nichts. Es gilt in beide Richtungen, wenn drüben niemand mehr klopft und wenn dort
+jemand ablehnt. Mit `"gescheitert": true` sollte es sein, ging aber nicht. Es zählt
+nur der Schlüssel, mit dem geklopft wurde → `{ "app": "vink", "erledigt": true }`.
+
+Der Schlüssel vom Klopfen öffnet nur `GET /api/v1/info` und den
+[Verbund](#verbund) der App, für die er ist, sonst **403**. Eintragen kann sie
+sich damit einmal, danach **409**. Als ihre Adresse gilt die, bei der geklopft
+wurde, gleich was in `url` steht. Trennt sie damit, endet nur, was über ihn kam.
+Er endet nach fünf Minuten, beim Abbrechen und beim Neustart, auch wenn die
+Verbindung steht.
 
 ## `POST /eingang`: Webhook
 

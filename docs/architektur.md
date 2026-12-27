@@ -402,6 +402,34 @@ dann Bescheid, und wer sich danach neu anmeldet, wartet, bis Pleje davon weiß.
 Ein ausgestellter Schlüssel endet nicht, solange Pleje ihn noch halten könnte.
 Das spielt `tests/wettlauf.test.ts` durch.
 
+**Anklopfen (`klopfen.ts`)** spart das Kopieren des Schlüssels. Es geht
+ohne Anmeldung, deshalb zählt nur, wer wirklich nebenan wohnt und gerade klopft:
+Vink rechnet die Adresse von Pleje aus der eigenen aus (`lib/nachbar.ts`) und
+fragt dort nach, ob der Schlüssel einer vom Klopfen ist. Ein Fremder kann so weder
+eine Frage auf den Bildschirm bringen noch Vink eine Adresse seiner Wahl abrufen
+lassen, und wer irgendeinen Schlüssel von Pleje hat, auch nicht.
+
+Wer auf „Verbinden“ tippt, vertraut der Adresse daneben, und nur dort klopft es.
+„Erlauben“ schützt die App, bei der es klopft. Was unter der Nachbaradresse steht,
+könnte sich auch selbst eintragen. Deshalb tauscht Vink nur einen ganzen Namen: Aus
+`vink-mueller.duckdns.org` wird kein `pleje-mueller.duckdns.org`, das könnte sich jeder
+holen. `pleje.duckdns.org` kann trotzdem jemand Fremdem gehören.
+
+Der Schlüssel vom Klopfen ist ein Einmalschlüssel: Er hat den Bereich `klopfen` und
+taugt nur dazu, sich einmal einzutragen, und zwar mit der Adresse, bei der geklopft
+wurde. Er endet immer, nach fünf Minuten oder beim Abbrechen. Beim „Erlauben“ wird er
+gegen einen eigenen getauscht, auf demselben Weg wie ein geliehener von Home
+Assistant. Geht das schief, steht hier wieder, was vorher dastand.
+
+Abbrechen gewinnt, auch wenn drüben im selben Augenblick jemand erlaubt. Eine Absage
+geht bis zu viermal hinaus, wenn sie nicht ankommt, und trennt nur, was über dieses
+Klopfen kam: Bis dahin kann längst wieder jemand verbunden haben. Wer klopft, steht nur
+im Speicher, nach einem Neustart klopft man noch einmal.
+
+`lib/nachbar.ts`, `klopfen.ts`, `kurz.ts` und ihre Tests sind in Pleje, Styr und Vink
+gleich.
+Was hier anders ist, steht in `klopfen_hier.ts`.
+
 **Pleje ist Beiwerk, der Alarm die Hauptsache.** Welche Batterie gemeint ist,
 liest Vink an den Labels ab (`lib/pleje.ts`). Die Liste liegt im Speicher und
 wird alle zehn Minuten aufgefrischt, damit eine Mitteilung nicht auf Pleje

@@ -2,6 +2,12 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.5.0 (2026-12-27)
+
+- **Pleje verbinden, ohne einen Schlüssel zu kopieren.** Unterscheiden sich die Adressen nur im Namen, findet Vink Pleje selbst (Einstellungen › Apps). „Verbinden“ antippen, in Pleje die Zahl vergleichen und erlauben, fertig. Umgekehrt klopft Pleje auch bei Vink an. Pleje braucht dafür eine Fassung vom 27. Dezember oder neuer, bei einer älteren steht wenigstens die Adresse schon da.
+
+Einzustellen ist nichts, und eine Migration gibt es nicht.
+
 ## 0.4.7 (2026-12-27)
 
 - Hing die Verbindung, nachdem ein Alarm gemeldet war, und zog jemand die Seite immer wieder herunter, stand so lange weiter „Alles ruhig“ da. Jetzt heißt es nach fünf Sekunden „Stand unbekannt“, so oft man auch zieht.

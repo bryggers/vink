@@ -1,6 +1,7 @@
-import { fail } from '@sveltejs/kit';
+import { fail, type RequestEvent } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { EingabeFehler } from '#lib/server/fehler';
+import { EingabeFehler, gescheitert } from '#lib/server/fehler';
+import { ablehnen, erlauben, ist_partner, klopfen, zuruecknehmen } from '#lib/server/klopfen';
 import { batterien_bereithalten } from '#lib/server/pleje';
 import { ha_stand, ist_app, pleje_stand, pleje_verbinden, verbund_trennen } from '#lib/server/verbund';
 
@@ -9,7 +10,23 @@ export const load: PageServerLoad = async ({ url }) => {
 	return { pleje, home_assistant, adresse: url.origin };
 };
 
+/** Anklopfen statt Schlüssel kopieren (lib/server/klopfen.ts). */
+const am_klopfen = (tun: (e: RequestEvent, app: 'pleje', d: { nr: number; url: string }) => Promise<unknown>) => async (e: RequestEvent) => {
+	const form = await e.request.formData();
+	const app = form.get('app');
+	if (!ist_partner(app)) return fail(400, { fehler: 'Diese App kennt Vink nicht.' });
+	try {
+		return (await tun(e, app, { nr: Number(form.get('nr')), url: String(form.get('url') ?? '') })) ?? { ok: true };
+	} catch (f) {
+		return gescheitert(f, 'Das ging nicht.');
+	}
+};
+
 export const actions: Actions = {
+	klopfen: am_klopfen((e, app, { url }) => klopfen(app, url, e.locals.benutzer!)),
+	klopfen_zurueck: am_klopfen((_, app) => zuruecknehmen(app)),
+	klopfen_erlauben: am_klopfen((e, app, { nr }) => erlauben(app, nr, e.locals.benutzer!)),
+	klopfen_ablehnen: am_klopfen((_, app, { nr }) => ablehnen(app, nr)),
 	/** Prüft, sichert und meldet Vink dabei auch bei Pleje an. */
 	verbinden: async ({ request, url }) => {
 		const form = await request.formData();

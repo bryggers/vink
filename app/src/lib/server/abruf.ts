@@ -8,6 +8,8 @@
  * die Kopfzeile. Umleitungen folgt Vink nicht: Eine Anmeldeseite davor
  * soll als Fehler auffallen, statt HTML zu liefern.
  */
+import { kurz_lesen } from './kurz';
+
 export type Ziel = { url: string; token?: string | null };
 
 export class AbrufFehler extends Error {
@@ -109,7 +111,7 @@ async function holen(z: Ziel, pfad: string, { ms = 8000, ...init }: Anfrage): Pr
 /** Für Gegenstellen, deren Ablehnung etwas sagt (Pleje): Status und Körper, was auch immer kommt. */
 export async function anfragen(z: Ziel, pfad: string, init: Anfrage = {}): Promise<{ ok: boolean; status: number; daten: Record<string, unknown> | null }> {
 	const r = await holen(z, pfad, init);
-	return { ok: r.ok, status: r.status, daten: (await r.json().catch(() => null)) as Record<string, unknown> | null };
+	return { ok: r.ok, status: r.status, daten: await kurz_lesen(r).catch(() => null) };
 }
 
 export async function abrufen(z: Ziel, pfad: string, init: Anfrage = {}): Promise<Response> {

@@ -11,8 +11,9 @@
  *   Integration in Home Assistant.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
 import { EINGANG_SCHLUESSEL } from '$app/env/private';
+import { KLOPFEN_MS } from '#lib/nachbar';
 import { ist_uuid } from '#lib/uuid';
 import { beenden } from './alarme';
 import { db } from './db';
@@ -24,6 +25,8 @@ import { speicherbar } from './text';
 export const BEREICHE = ['melden', 'lesen', 'haushalt'] as const;
 export type SchluesselBereich = (typeof BEREICHE)[number];
 export const ist_bereich = (w: unknown): w is SchluesselBereich => BEREICHE.includes(w as SchluesselBereich);
+/** Dazu der vom Anklopfen (klopfen.ts): Er taugt nur dazu, sich zu verbinden (hooks.server.ts), und endet nach fünf Minuten. */
+export type Bereich = SchluesselBereich | 'klopfen';
 
 const MUSTER = /^vink_[A-Za-z0-9_-]{32}$/;
 /** Mehr braucht kein Haushalt; schützt vor einem Skript, das endlos welche anlegt. */
@@ -46,7 +49,7 @@ const VERBUND = 0x76657262;
  */
 export const verbund_sperren = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(${VERBUND})`);
 
-export async function schluessel_anlegen(o: { name: string; bereich: SchluesselBereich; von?: string | null; fuer?: string | null }, tx: Tx = db) {
+export async function schluessel_anlegen(o: { name: string; bereich: Bereich; von?: string | null; fuer?: string | null }, tx: Tx = db) {
 	const name = speicherbar(o.name).replace(/\s+/g, ' ').trim();
 	if (!name || name.length > 60) throw new EingabeFehler('Bitte einen Namen mit höchstens 60 Zeichen angeben.');
 	if (!o.fuer && (await tx.$count(apiSchluessel)) >= HOECHSTENS) {
@@ -83,6 +86,7 @@ export async function schluessel_liste() {
 		})
 		.from(apiSchluessel)
 		.leftJoin(benutzer, eq(apiSchluessel.angelegtVon, benutzer.id))
+		.where(ne(apiSchluessel.bereich, 'klopfen'))
 		.orderBy(desc(apiSchluessel.angelegtAm));
 }
 
@@ -98,6 +102,15 @@ export async function verstummen(ids: string[]) {
 		await beenden(eq(alarm.absender, absender_kennung(id)), { still: true });
 	}
 }
+
+/** Der Schlüssel vom Anklopfen hat ausgedient. Unter derselben Sperre, unter der Pleje sich einträgt: Danach kommt es damit nicht mehr herein. */
+export const klopfschluessel_verwerfen = (id: string) =>
+	db.transaction(async (tx) => {
+		await verbund_sperren(tx);
+		await weg(eq(apiSchluessel.id, id), tx);
+	});
+/** Beim Start: Was von einem Anklopfen übrig ist. Wer klopfte, weiß davon nichts mehr. */
+export const klopfschluessel_loeschen = () => weg(eq(apiSchluessel.bereich, 'klopfen'), db);
 
 export async function schluessel_widerrufen(id: string): Promise<boolean> {
 	if (!ist_uuid(id)) return false;
@@ -140,7 +153,7 @@ export const verbund_schluessel_aufraeumen = () =>
 		)
 	);
 
-export type Treffer = { id: string; name: string; bereich: SchluesselBereich; fuer: string | null };
+export type Treffer = { id: string; name: string; bereich: Bereich; fuer: string | null };
 
 function gleich(a: string, b: string) {
 	const x = Buffer.from(hash(a));
@@ -161,6 +174,7 @@ export async function schluessel_aufloesen(klartext: string, { probe = false } =
 	if (!MUSTER.test(klartext)) return null;
 	const [s] = await db.select().from(apiSchluessel).where(eq(apiSchluessel.hash, hash(klartext)));
 	if (!s) return null;
+	if (s.bereich === 'klopfen') return Date.now() - s.angelegtAm.getTime() < KLOPFEN_MS ? { id: s.id, name: s.name, bereich: 'klopfen', fuer: s.fuer } : null;
 	if (Date.now() - (s.zuletztBenutztAm?.getTime() ?? 0) > 60_000) {
 		await db.update(apiSchluessel).set({ zuletztBenutztAm: new Date() }).where(eq(apiSchluessel.id, s.id));
 		if (s.fuer && !probe) await fuer_widerrufen(and(eq(apiSchluessel.fuer, s.fuer), aelter_als(s.id), sql`${apiSchluessel.angelegtAm} < now() - interval '2 minutes'`));

@@ -6,7 +6,7 @@ import { ist_uuid } from '#lib/uuid';
 import { SCHEIN_BENUTZER } from '$app/env/private';
 import { abgleich_wenn_faellig, alle_wenn_faellig } from '#lib/server/abgleich';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
-import { aus_kopfzeile, schluessel_aufloesen, type SchluesselBereich } from '#lib/server/api_schluessel';
+import { aus_kopfzeile, schluessel_aufloesen, type Bereich, type SchluesselBereich } from '#lib/server/api_schluessel';
 import { nur_einmal } from '#lib/server/auftraege';
 import { SITZUNGS_COOKIE, benutzer_nach_namen, benutzer_uebernehmen, sitzung_pruefen, sitzungs_cookie_setzen, sitzungs_hash } from '#lib/server/auth';
 import { db_schliessen } from '#lib/server/db';
@@ -47,6 +47,8 @@ const offen = [
 	'/einladung',
 	'/passwort',
 	'/gesundheit',
+	// Pleje von nebenan (lib/server/klopfen.ts).
+	'/api/v1/anklopfen',
 	'/manifest.webmanifest',
 	// SvelteKit liefert den Service Worker unter diesem Namen aus. Er darf
 	// nicht in den Login umgeleitet werden, sonst gibt es keine Mitteilungen.
@@ -58,16 +60,17 @@ const unter = (pfad: string, wurzel: string) => pfad === wurzel || pfad.startsWi
 /**
  * Wege für Programme und welcher Bereich dort genügt; `haushalt` darf
  * überall hin. `null` heißt: kein solcher Weg. Prüfen, ob sich der
- * Schlüssel eignet, darf jeder (`GET /api/v1/info`).
+ * Schlüssel eignet, darf jeder (`GET /api/v1/info`). Der vom Anklopfen
+ * taugt nur dafür und zum Verbinden.
  */
-function verlangt(pfad: string, methode: string): SchluesselBereich[] | null {
+function verlangt(pfad: string, methode: string): Bereich[] | null {
 	if (pfad === '/eingang') return ['melden', 'haushalt'];
 	if (pfad === '/metrics') return ['lesen', 'haushalt'];
 	if (!unter(pfad, '/api')) return null;
-	if (pfad === '/api/v1/info') return ['melden', 'lesen', 'haushalt'];
+	if (pfad === '/api/v1/info') return ['melden', 'lesen', 'haushalt', 'klopfen'];
 	if (methode === 'GET' || methode === 'HEAD') return ['lesen', 'haushalt'];
 	// Eine verbundene App darf ihre eigene Verbindung erneuern und trennen. Ob es ihre ist, prüft der Weg.
-	if (unter(pfad, '/api/v1/verbund')) return ['melden', 'haushalt'];
+	if (unter(pfad, '/api/v1/verbund')) return ['melden', 'haushalt', 'klopfen'];
 	return pfad === '/api/v1/alarme' && methode === 'PUT' ? ['melden', 'haushalt'] : ['haushalt'];
 }
 
@@ -103,7 +106,7 @@ const einlassen: Handle = async ({ event, resolve }) => {
 			const treffer = await schluessel_aufloesen(klartext, { probe: pfad === '/api/v1/info' });
 			if (!treffer) return json({ fehler: 'Dieser Schlüssel gilt nicht (mehr).' }, { status: 401 });
 			if (!programm.includes(treffer.bereich)) {
-				return json({ fehler: `Dafür braucht es einen Schlüssel mit dem Bereich ${programm.map((b) => BEREICH_TEXT[b]).join(' oder ')}.` }, { status: 403 });
+				return json({ fehler: `Dafür braucht es einen Schlüssel mit dem Bereich ${programm.flatMap((b) => (b === 'klopfen' ? [] : BEREICH_TEXT[b])).join(' oder ')}.` }, { status: 403 });
 			}
 			event.locals.schluessel = treffer;
 			return resolve(event);

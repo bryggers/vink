@@ -31,11 +31,27 @@ Vertippt? **Rückgängig** nimmt den Wechsel überall zurück.
 
 ## Pleje
 
+Unterscheiden sich die Adressen nur im Namen, etwa `vink.example.org` und
+`pleje.example.org`, findet Vink Pleje selbst:
+
+1. In Vink **Profilbild › Apps**. Unter **Gefunden** bei Pleje auf
+   **Verbinden**, Vink zeigt eine Zahl.
+2. Pleje fragt nach, auch mit einer Mitteilung, wenn du sie dort eingeschaltet
+   hast. Steht dort dieselbe Zahl, **Erlauben** antippen.
+
+Aus Pleje geht es genauso. Die Adresse steht dabei: Unter einer geteilten Domain,
+etwa `vink.duckdns.org`, kann `pleje.duckdns.org` jemand anderem gehören. Verbinde
+und erlaube nur, was du kennst.
+
+Fehlt **Gefunden**, läuft Vink unter einer IP-Adresse, die Namen passen nicht
+zusammen, oder der Server erreicht Pleje nicht. Auch `vink-mueller.duckdns.org` genügt
+nicht, weil sich `pleje-mueller` jeder holen könnte. Dann geht es mit einem Schlüssel:
+
 1. In Pleje auf dein Profilbild, dann **Schlüssel**. Einen Schlüssel „Vink“
    anlegen, der **alles** darf, und kopieren. Er beginnt mit `pleje_` und ist
    nur dieses eine Mal zu sehen.
-2. In Vink **Profilbild › Apps › Pleje**: Adresse und Schlüssel einsetzen,
-   **Verbinden**.
+2. In Vink **Profilbild › Apps › Pleje** (oder **Andere Adresse …**): Adresse
+   und Schlüssel einsetzen, **Verbinden**.
 
 Vink meldet sich dabei auch bei Pleje an, dort musst du nichts eintragen.
 Andersherum geht es genauso: in Pleje unter Verbindungen „Vink“ eintragen.

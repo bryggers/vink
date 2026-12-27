@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
 import { VAPID_PUBLIC_KEY } from '$app/env/public';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
@@ -15,7 +15,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		db.select().from(pushAnmeldung).where(eq(pushAnmeldung.benutzerId, b.id)).orderBy(pushAnmeldung.angelegtAm),
 		db.$count(pushAnmeldung),
 		quellen_kurz(),
-		db.$count(apiSchluessel),
+		// Der vom Anklopfen steht auch nicht in der Liste.
+		db.$count(apiSchluessel, ne(apiSchluessel.bereich, 'klopfen')),
 		db.$count(bereich),
 		db.$count(benutzer, isNull(benutzer.entferntAm)),
 		db.$count(einladung, and(isNull(einladung.eingeloestAm), gt(einladung.laeuftAbAm, new Date()))),

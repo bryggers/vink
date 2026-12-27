@@ -36,6 +36,7 @@
 	import Aktualisieren from '#lib/components/Aktualisieren.svelte';
 	import Hinweis from '#lib/components/Hinweis.svelte';
 	import EinstellungenBlatt from '#lib/components/EinstellungenBlatt.svelte';
+	import Klopft from '#lib/components/Klopft.svelte';
 	import Plakette from '#lib/components/Plakette.svelte';
 	import { nach_tipp_sehen } from '#lib/angetippt';
 	import { fokus_bewahren, NIE_AUF_KNOEPFE } from '#lib/fokus';
@@ -359,6 +360,7 @@
 		{#if data.benutzer}<Aktualisieren />{/if}
 	</div>
 
+	{#if data.benutzer}<Klopft gaeste={data.klopft} />{/if}
 	{#if data.benutzer}<Hinweis />{/if}
 
 	{#if !ohne_leiste}

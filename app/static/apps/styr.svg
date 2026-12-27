@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+  <!--
+    App-Symbol von Styr: ein Vorratsglas, in dem ein Haken ausgespart
+    ist. Vorrat und Liste in einem Zeichen, in Petrol wie die App.
+    Gewaehlt am 2026-12-18 aus zwei Runden Entwuerfen.
+
+    Flach, ohne Schatten, Glanz und gerundete Ecken: Die Maske legt
+    das System darueber. Kraeftige Formen, damit bei 29 px nichts
+    verschwindet.
+  -->
+  <rect width="100" height="100" fill="#0b6274"/>
+  <rect x="31" y="15" width="38" height="12" rx="4" fill="#f3ead8"/>
+  <rect x="23" y="31" width="54" height="55" rx="14" fill="#f3ead8"/>
+  <polyline points="36,59 46,69 64,49" fill="none" stroke="#0b6274" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

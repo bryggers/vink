@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import { antworten } from '#lib/server/api_v1';
 import { EingabeFehler } from '#lib/server/fehler';
+import { getrennt_mit_klopfschluessel, ist_partner } from '#lib/server/klopfen';
 import { ist_app, nur_fuer_sich, verbund_trennen } from '#lib/server/verbund';
 
 /**
@@ -12,6 +13,7 @@ export const DELETE: RequestHandler = antworten(async ({ params, locals }) => {
 	if (!ist_app(params.app)) throw new EingabeFehler('Diese App gibt es im Verbund nicht.', 404);
 	const s = locals.schluessel;
 	nur_fuer_sich(params.app, s);
-	await verbund_trennen(params.app, s);
+	if (s?.bereich === 'klopfen' && ist_partner(params.app)) await getrennt_mit_klopfschluessel(params.app, s.id);
+	else await verbund_trennen(params.app, s);
 	return { app: params.app, getrennt: true };
 });

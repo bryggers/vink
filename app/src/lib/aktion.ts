@@ -17,6 +17,9 @@ import { neue_uuid } from './uuid';
 
 /** Etwas länger, als Vink selbst auf Alertmanager oder Pleje wartet (8 s): Dessen Fehlermeldung sagt mehr. */
 const FRIST_MS = 9000;
+/** Beim Verbinden und Anklopfen fragen sich zwei Apps gegenseitig, das dauert auch einmal länger. */
+const MIT_PLEJE = /^\/einstellungen\/apps\?\/(verbinden|klopfen(_erlauben|_zurueck)?)$/;
+const MIT_PLEJE_MS = 25_000;
 
 export type Ergebnis<T> = { ok: true; daten: T } | { ok: false; fehler: string; unklar?: true };
 
@@ -32,7 +35,7 @@ export async function aktion<T = Record<string, unknown>>(ziel: string, felder: 
 	const form = new FormData();
 	for (const [k, v] of Object.entries(felder)) form.set(k, v);
 	const halt = new AbortController();
-	const frist = setTimeout(() => halt.abort(), FRIST_MS);
+	const frist = setTimeout(() => halt.abort(), MIT_PLEJE.test(ziel) ? MIT_PLEJE_MS : FRIST_MS);
 	let r: Ergebnis<T> | null = null;
 	let stand = null;
 	try {
