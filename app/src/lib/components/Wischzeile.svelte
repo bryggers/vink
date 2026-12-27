@@ -298,7 +298,7 @@
 		if (gehalten && getippt && !offen) klick_schlucken();
 	}
 
-	onMount(() => zug(huelle, { achse: 'x', aufgesetzt, unserer: () => true, greift, bewegt, los, nichts }, { knoten: huelle }));
+	onMount(() => zug(huelle, { achse: 'x', abbrechbar: true, aufgesetzt, unserer: () => true, greift, bewegt, los, nichts }, { knoten: huelle }));
 
 	/**
 	 * Ein Tipp irgendwo sonst schließt die offene Zeile – wie im

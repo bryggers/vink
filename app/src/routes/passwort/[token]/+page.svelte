@@ -6,6 +6,7 @@
 	 */
 	import { TZ } from '$app/env/public';
 	import { enhance } from '$app/forms';
+	import { befristen } from '#lib/frist';
 	import { am_netz, keine_verbindung } from '#lib/netz';
 	import Anmeldeseite from '#lib/components/Anmeldeseite.svelte';
 	import Feld from '#lib/components/Feld.svelte';
@@ -34,9 +35,10 @@
 		{/if}
 		<form
 			method="POST"
-			use:enhance={({ cancel }) => {
+			use:enhance={({ cancel, controller }) => {
 				if (sendet) return cancel();
 				sendet = true;
+				befristen({ controller });
 				return async ({ result, update }) => {
 					if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Passwort', 'ist noch nicht gesetzt');
 					else await update({ reset: false });

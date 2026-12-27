@@ -39,6 +39,8 @@
 	import Klopft from '#lib/components/Klopft.svelte';
 	import Plakette from '#lib/components/Plakette.svelte';
 	import { nach_tipp_sehen } from '#lib/angetippt';
+	import { aufgesetzt, doppelklick, gehalten } from '#lib/doppelklick';
+	import { nicht_oeffnen } from '#lib/fallen';
 	import { fokus_bewahren, NIE_AUF_KNOEPFE } from '#lib/fokus';
 	import { nur_gemeintes } from '#lib/gemeint';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
@@ -54,7 +56,7 @@
 	import { neue_fassung } from '#lib/neue_fassung';
 	import { geht_los, seite_da, start_merken, wechsel_absichern } from '#lib/seitenwechsel';
 	import { zeitpunkt } from '#lib/zeit';
-	import { blatt_zuerst, ueber_den_einstellungen } from '#lib/zurueck';
+	import { blaetter_zu, blatt_zuerst, ueber_den_einstellungen } from '#lib/zurueck';
 	import { kapsel_gross, kapsel_rollen } from '#lib/kapsel';
 	import { bestaetigt, erneut, gepusht, gewissheit, live, live_bleiben, zweifeln } from '#lib/live.svelte';
 	import type { Symbolname } from '#lib/symbole';
@@ -240,9 +242,12 @@
 		};
 	});
 
+	/** Dorthin, wovon eine Mitteilung handelt. Was gerade offen ist, geht vorher zu. */
+	const hingehen = async (ziel: string) => void ((await blaetter_zu()) && (await goto(ziel)));
+
 	// Verschluckt iOS den Tipp auf eine Mitteilung, bietet Vink sie selbst an.
 	$effect(() => {
-		if (ich) return nach_tipp_sehen((pfad) => goto(pfad));
+		if (ich) return nach_tipp_sehen(hingehen);
 	});
 
 	/* Tipp auf eine Mitteilung, während Vink schon offen ist, oder es kam gerade eine an (service-worker.ts). */
@@ -251,7 +256,7 @@
 		const nachricht = (e: MessageEvent) => {
 			const d = e.data as { art?: string; pfad?: string; stand?: string } | null;
 			if (d?.art === 'gemeldet') gepusht(d.stand);
-			if (d?.art === 'oeffnen' && typeof d.pfad === 'string' && d.pfad.startsWith('/')) void goto(d.pfad);
+			if (d?.art === 'oeffnen' && typeof d.pfad === 'string' && d.pfad.startsWith('/')) void hingehen(d.pfad);
 		};
 		navigator.serviceWorker.addEventListener('message', nachricht);
 		return () => navigator.serviceWorker.removeEventListener('message', nachricht);
@@ -265,7 +270,8 @@
 	 * Seitenleiste ein und aus.
 	 */
 	function taste(e: KeyboardEvent) {
-		if (e.altKey || e.shiftKey || e.defaultPrevented || ohne_leiste) return;
+		// „/“ liegt auf einer deutschen Tastatur auf ⇧7.
+		if (e.altKey || (e.shiftKey && e.key !== '/') || e.defaultPrevented || ohne_leiste) return;
 		if (document.querySelector('dialog[open]') || page.state.einstellungen) return;
 		if (e.metaKey && e.ctrlKey) {
 			if (e.key.toLowerCase() === 's' && breit()) {
@@ -346,9 +352,18 @@
 
 <svelte:window
 	onkeydown={taste}
-	onclickcapture={tipp_weiterreichen}
-	onpointerdowncapture={() => document.documentElement.classList.add('zeiger')}
+	onclickcapture={(e) => {
+		doppelklick(e);
+		if (!e.defaultPrevented) tipp_weiterreichen(e);
+	}}
+	ondragover={nicht_oeffnen}
+	ondrop={nicht_oeffnen}
+	onpointerdowncapture={(e) => {
+		aufgesetzt(e);
+		document.documentElement.classList.add('zeiger');
+	}}
 	onkeydowncapture={(e) => {
+		gehalten(e);
 		// Fokusrahmen nur für die Tastatur (app.css, `html.zeiger`).
 		if (e.key === 'Tab' || e.key.startsWith('Arrow')) document.documentElement.classList.remove('zeiger');
 	}}

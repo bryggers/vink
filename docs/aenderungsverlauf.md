@@ -2,6 +2,23 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.5.1 (2026-12-27)
+
+Mit Maus und Tastatur durchgegangen:
+
+- „Wartung planen“ stürzte in Chrome ab, sobald man im Datum die erste Ziffer der Jahreszahl tippte, und alles Eingegebene war weg.
+- Stand ein Blatt offen und führte eine Mitteilung zu einem anderen Alarm, blieb das Blatt des ersten stehen. Jetzt geht es vorher zu und fragt, wenn etwas getippt ist.
+- Ein Doppelklick gilt dem, was der erste Klick traf, und nicht dem, was danach an derselben Stelle liegt. Eine gehaltene Taste drückt einmal.
+- Escape und die rechte Maustaste brechen das Ziehen einer Zeile ab. Bisher war der Alarm nach dem Loslassen trotzdem stumm.
+- Kommt „Rückgängig“, während ein Blatt offen ist, lässt es sich auch dort drücken. Geht das Blatt erst danach auf, wartet der Hinweis darunter.
+- Nach „Wartung jetzt …“ mit der Tastatur liegt der Fokus auf der neuen Zeile und nicht mehr auf nichts.
+- Wer bei der Kurve zwei Zeiträume kurz nacheinander wählt, bekommt den zweiten.
+- `/` springt auch auf einer deutschen Tastatur in den Verlauf, und nach dem Kreuz im Suchfeld schreibt man gleich weiter.
+- Hängt die Leitung beim Anmelden, sagt Vink das nach 15 Sekunden. Bisher stand der Knopf über eine Minute grau da.
+- Fällt eine Datei ins Fenster, öffnet der Browser sie nicht mehr anstelle von Vink. Gedruckt wird nur der Inhalt, ohne Seitenleiste.
+
+Einzustellen ist nichts, und eine Migration gibt es nicht.
+
 ## 0.5.0 (2026-12-27)
 
 - **Pleje verbinden, ohne einen Schlüssel zu kopieren.** Unterscheiden sich die Adressen nur im Namen, findet Vink Pleje selbst (Einstellungen › Apps). „Verbinden“ antippen, in Pleje die Zahl vergleichen und erlauben, fertig. Umgekehrt klopft Pleje auch bei Vink an. Pleje braucht dafür eine Fassung vom 27. Dezember oder neuer, bei einer älteren steht wenigstens die Adresse schon da.

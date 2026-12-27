@@ -54,17 +54,21 @@ eigene Bausteine, die Begründung steht im Kopf jeder Datei:
 | `lib/zug.ts`, `lib/feder.ts`, `lib/lauf.ts` | ein Finger zieht etwas: ab wann es ein Zug ist, Tempo, Gummiband, Feder auf dem Compositor |
 | `lib/dialog.ts`, `lib/blattzug.ts` | wie Blätter kommen, gehen und sich unterwegs greifen lassen |
 | `lib/uebergang.ts`, `lib/ebenen.ts` | Schieben zwischen den Ebenen, die Leiste unten bleibt stehen |
-| `lib/zurueck.ts`, `lib/verlauf.svelte.ts` | Zurückwischen schließt zuerst das Blatt, „‹ …“ findet die Liste wieder |
+| `lib/zurueck.ts`, `lib/verlauf.svelte.ts` | Zurückwischen schließt zuerst das Blatt, „‹ …“ findet die Liste wieder. Führt eine Mitteilung woandershin, gehen vorher alle Blätter zu |
 | `lib/nachschub.svelte.ts`, `ListenEnde.svelte` | eine lange Liste kommt beim Rollen nach. Wer zurückkommt, findet sie so lang vor, wie sie war, und Frisches holt sie in einem Zug |
 | `lib/haptik.ts`, `lib/eingabe.ts` | der spürbare Tipp, die Eingabetaste |
 | `lib/seitenwechsel.ts` | ohne Netz steht da, was dort zuletzt stand, oder die App bleibt, wo sie ist |
 | `lib/gemeint.ts` | ein Tipp gilt dem, worauf der Finger aufsetzte, nicht dem, was inzwischen dort steht |
 | `lib/tippen.ts`, `lib/stelle.ts` | der zweite Tipp eines Doppeltipps: „Wirklich löschen?“ und Rotes im Aktionsblatt gelten erst, wenn man die Frage lesen konnte, und wo eben noch „Rückgängig“ stand, gilt eine halbe Sekunde lang nichts |
+| `lib/doppelklick.ts` | ein Doppelklick gilt dem, was der erste Klick traf, und eine gehaltene Taste drückt einmal |
+| `lib/fallen.ts`, `lib/frist.ts` | eine Datei, die ins Fenster fällt, ersetzt die App nicht. Ein Formular wartet höchstens 15 Sekunden auf Antwort |
 | `lib/neue_fassung.ts` | nach einem Update lädt der nächste Wechsel ganz neu |
 | `lib/lage_ansage.svelte.ts`, `lib/ansage.ts`, `lib/fokus.ts`, `lib/vorlesen.ts` | VoiceOver, siehe [unten](#voiceover) |
 
 Was man dabei leicht wieder kaputtmacht:
 
+- **Ein Datumsfeld am Mac** meldet in Chromium jede Ziffer, erst das Jahr 2, dann 20. Safari meldet es erst mit Enter oder
+  wenn das Feld den Fokus verliert, also auch mit dem Klick auf „Abbrechen“.
 - **Haptik** gibt iOS seit 26.5 nur, wenn der Finger selbst ein Label trifft, zu
   dem ein `<input switch>` gehört. Aus Code ausgelöst bleibt es stumm. Der
   Schalter muss im Label liegen, sonst tut der Knopf mit VoiceOver nichts. Und

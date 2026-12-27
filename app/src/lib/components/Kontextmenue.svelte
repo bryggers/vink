@@ -180,7 +180,11 @@
 		if (menue) menue.inert = false;
 		if (offen) onschliessen();
 	}}
-	oncontextmenu={(e) => e.preventDefault()}
+	oncontextmenu={(e) => {
+		e.preventDefault();
+		// Rechts daneben geklickt: Es geht zu, wie jedes Menü am Mac. Android meldet so auch den langen Druck, der es eben geöffnet hat.
+		if (e.target === dialog && (e.button === 2 || e.ctrlKey)) onschliessen();
+	}}
 	aria-label={gezeigt.wert?.titel ?? 'Aktionen'}
 >
 	<div class="grund" bind:this={grund} aria-hidden="true"></div>

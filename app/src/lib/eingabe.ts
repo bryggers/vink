@@ -89,3 +89,23 @@ export const suchfeld: Action<HTMLInputElement, () => void> = (feld, leeren) => 
 		}
 	};
 };
+
+/** Ein Klick hat das Feld gefüllt oder geleert: Am Mac schreibt man darin weiter oder schickt es mit Enter ab. Am iPhone ginge davon die Tastatur auf. */
+export const zurueck_ins_feld = (feld: HTMLElement | null | undefined) => void (matchMedia('(pointer: fine)').matches && feld?.focus());
+
+/**
+ * Das Kreuz in einem Feld: Wer darin schrieb, schreibt danach weiter. Sonst nähme ihm der Klick den Fokus, und am
+ * Mac wechselte die nächste Ziffer den Bereich. Am iPhone bleibt eine offene Tastatur so auch stehen.
+ */
+export const kreuz: Action<HTMLButtonElement> = (knopf) => {
+	const halten = (e: Event) => e.preventDefault();
+	const weiter = () => zurueck_ins_feld(knopf.parentElement?.querySelector('input'));
+	knopf.addEventListener('mousedown', halten);
+	knopf.addEventListener('click', weiter);
+	return {
+		destroy() {
+			knopf.removeEventListener('mousedown', halten);
+			knopf.removeEventListener('click', weiter);
+		}
+	};
+};

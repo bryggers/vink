@@ -54,6 +54,32 @@ describe('Der Hinweis', () => {
 		expect(da()).toBeNull();
 	});
 
+	it('wartet, solange die Maus auf seinem Knopf oder ein Blatt über ihm liegt, und lässt danach noch Zeit', () => {
+		m.hinweis_zeigen({ text: 'Erledigt', rueckgaengig: () => {} });
+		vi.advanceTimersByTime(5900);
+		m.hinweis_halten(true);
+		expect(nach(20_000)).toBe('Erledigt');
+		m.hinweis_halten(false);
+		expect([nach(1400), nach(200)]).toEqual(['Erledigt', null]);
+	});
+
+	it('blieb die Maus dort nur liegen, geht er trotzdem, und der nächste wartet nicht mehr auf sie', () => {
+		m.hinweis_zeigen({ text: 'Erledigt', rueckgaengig: () => {} });
+		m.hinweis_halten(true);
+		expect([nach(29_000), nach(2000)]).toEqual(['Erledigt', null]);
+		m.hinweis_zeigen({ text: 'Gesichert' });
+		expect(nach(3100)).toBeNull();
+	});
+
+	it('hält jemand ihn nur kurz an, bleibt ihm, was er noch hatte', () => {
+		m.hinweis_zeigen({ text: 'Erledigt', rueckgaengig: () => {} });
+		vi.advanceTimersByTime(1000);
+		m.hinweis_halten(true);
+		vi.advanceTimersByTime(3000);
+		m.hinweis_halten(false);
+		expect([nach(4900), nach(200)]).toEqual(['Erledigt', null]);
+	});
+
 	it('was zurückkommt, nimmt nur diesen weg', () => {
 		const weg = m.hinweis_abnehmbar({ text: 'eins' });
 		m.hinweis_zeigen({ text: 'zwei' });

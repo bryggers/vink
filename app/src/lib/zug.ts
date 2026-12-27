@@ -5,6 +5,7 @@
  *   Tastatur auf oder kommt eine andere App nach vorn, ist der Zug vorbei, und nichts löst aus.
  * - **Die Richtung entscheidet sich einmal**, nach zehn Pixeln wie bei UIPanGestureRecognizer. Die zählen
  *   nicht mit: Das Element beginnt dort, wo der Finger dann ist, sonst spränge es beim Griff.
+ * - **Escape und die rechte Maustaste brechen ab**, wo `abbrechbar` steht, wie überall am Mac. Beim Blatt nicht: Dort heißt Escape schließen.
  * - **Tempo aus den letzten 80 ms.** Wer stehen bleibt und dann loslässt, hat keins.
  * - **Danach kommt kein Klick durch.**
  *
@@ -24,6 +25,7 @@ export type Richtung = 1 | -1;
 
 export type Zugregeln = {
 	achse: 'x' | 'y';
+	abbrechbar?: boolean;
 	/**
 	 * Ein Finger setzt auf. `null`: Er gehört uns nicht. Sonst, ab wie vielen Pixeln es ein Zug ist, und ob an
 	 * dieser Stelle auch jemand anders ziehen darf (`allein: true`: nein, dann stört eine Schräge nicht).
@@ -76,6 +78,22 @@ export function klick_schlucken() {
 	const uhr = setTimeout(vorbei, 400);
 	window.addEventListener('click', klick, true);
 	window.addEventListener('pointerdown', vorbei, true);
+}
+
+/** Mitten im Ziehen abgebrochen: Losgelassen wird erst noch, und auch der Klick danach meint nichts. */
+export function loslassen_schlucken() {
+	const los = () => {
+		weg();
+		klick_schlucken();
+	};
+	/** Kam es nie an, etwa weil der Browser sein Menü öffnete, gilt der nächste Klick wieder. */
+	const weg = () => {
+		window.removeEventListener('pointerup', los, true);
+		window.removeEventListener('pointerdown', weg, true);
+	};
+	klick_schlucken();
+	window.addEventListener('pointerup', los, true);
+	window.addEventListener('pointerdown', weg, true);
 }
 
 /**
@@ -139,6 +157,10 @@ export function zug(knoten: HTMLElement, r: Zugregeln, sperrt?: { knoten: HTMLEl
 		window.addEventListener('pointerup', hoch);
 		window.addEventListener('pointercancel', abgebrochen);
 		window.addEventListener('pointerdown', zweiter, true);
+		if (r.abbrechbar) {
+			window.addEventListener('keydown', escape, true);
+			window.addEventListener('contextmenu', menue, true);
+		}
 		window.addEventListener('blur', weg);
 		window.addEventListener('visibilitychange', weg);
 		window.addEventListener('resize', gedreht);
@@ -191,6 +213,18 @@ export function zug(knoten: HTMLElement, r: Zugregeln, sperrt?: { knoten: HTMLEl
 	const zweiter = (e: PointerEvent) => nichts(false, e.isPrimary);
 	/** Eine andere App ist vorn. Losgelassen wird dort. */
 	const weg = () => nichts(false);
+	function menue() {
+		if (!gegriffen) return;
+		nichts(false);
+		loslassen_schlucken();
+	}
+	function escape(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || !gegriffen) return;
+		// Das Blatt, in dem die Zeile steht, meint es nicht.
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		menue();
+	}
 	const sichthoehe = () => window.visualViewport?.height ?? window.innerHeight;
 	function gedreht() {
 		if (window.innerWidth !== breite || Math.abs(sichthoehe() - hoehe) > 60) nichts(false);
@@ -212,6 +246,8 @@ export function zug(knoten: HTMLElement, r: Zugregeln, sperrt?: { knoten: HTMLEl
 		window.removeEventListener('pointerup', hoch);
 		window.removeEventListener('pointercancel', abgebrochen);
 		window.removeEventListener('pointerdown', zweiter, true);
+		window.removeEventListener('keydown', escape, true);
+		window.removeEventListener('contextmenu', menue, true);
 		window.removeEventListener('blur', weg);
 		window.removeEventListener('visibilitychange', weg);
 		window.removeEventListener('resize', gedreht);

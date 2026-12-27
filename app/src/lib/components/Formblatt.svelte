@@ -138,7 +138,8 @@
 	/** Dasselbe für den Knopf rechts, nach jeder Eingabe neu. */
 	let geaendert = $state(false);
 	const nachsehen = () => (geaendert = ungesichert());
-	function beruehren() {
+	function beruehren(e?: Event) {
+		if ((e?.target as Element | undefined)?.closest?.('[data-sofort]')) return;
 		beruehrt = true;
 		// Erst muss dastehen, was die Eingabe sonst noch auslöst.
 		void tick().then(nachsehen);
@@ -149,15 +150,23 @@
 		void tick().then(() => (waehlt || eingaben().length < wie_viele) && beruehren());
 	}
 
+	/* Steht im selben Blatt ein anderes Formular oder keins mehr, etwa nach „Sichern“ in der Anleitung, zählt es von vorn. */
+	$effect(() => {
+		if (fragt) untrack(() => (beruehrt = geaendert = false));
+	});
+
 	let frage = $state(false);
+	let danach: () => void = () => {};
 	/**
 	 * Die eine Stelle, an der sich entscheidet, ob das Blatt einfach zugeht. Escape, der Grund, Zurück und der
-	 * Zug mit dem Finger kommen hier an. Schon auf dem Weg hinaus gilt es nicht noch einmal.
+	 * Zug mit dem Finger kommen hier an. Schon auf dem Weg hinaus gilt es nicht noch einmal. `statt`: Ein Knopf
+	 * darin führt woandershin (über `bind:this`), und auch dann ginge verloren, was dasteht.
 	 */
-	function weg() {
+	export function weg(statt?: unknown) {
 		if (!offen) return;
+		danach = typeof statt === 'function' ? (statt as () => void) : onschliessen;
 		if (fragt && ungesichert()) frage = true;
-		else onschliessen();
+		else danach();
 	}
 
 	/* Escape und ein Tipp auf den Grund: nicht der Browser schließt,
@@ -375,7 +384,7 @@
 				zerstoerend: true,
 				tun: () => {
 					frage = false;
-					onschliessen();
+					danach();
 				}
 			}
 		]}

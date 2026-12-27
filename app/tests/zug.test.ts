@@ -78,6 +78,64 @@ function aufbau(regeln: Partial<Zugregeln> = {}, sperrt?: { kante?: () => boolea
 	};
 }
 
+describe('Am Mac', () => {
+	/** Kommt der Klick nach dem Loslassen noch an? */
+	const klick = () => {
+		const e = new Event('click', { cancelable: true });
+		fenster.dispatchEvent(e);
+		return !e.defaultPrevented;
+	};
+	const escape = () => {
+		const e = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+		fenster.dispatchEvent(e);
+		return !e.defaultPrevented;
+	};
+	it('bricht Escape den Zug ab: Nichts löst aus, auch nicht beim späteren Loslassen, und das Blatt darunter bleibt offen', () => {
+		vi.useFakeTimers();
+		const a = aufbau({ abbrechbar: true });
+		a.runter(100, 100);
+		for (const y of [120, 300]) a.weiter(100, y);
+		expect(escape()).toBe(false);
+		vi.advanceTimersByTime(3000);
+		a.hoch(100, 300);
+		expect([a.ablauf, klick()]).toEqual([['greift', 'nichts'], false]);
+		// Der nächste Klick ist wieder einer.
+		a.runter(100, 100);
+		a.hoch(100, 100);
+		expect(klick()).toBe(true);
+		vi.useRealTimers();
+	});
+	it('bricht die rechte Taste ihn ab', () => {
+		const a = aufbau({ abbrechbar: true });
+		a.runter(100, 100);
+		for (const y of [120, 300]) a.weiter(100, y);
+		fenster.dispatchEvent(new Event('contextmenu'));
+		a.hoch(100, 300);
+		expect([a.ablauf, klick()]).toEqual([['greift', 'nichts'], false]);
+	});
+	it('kommt das Loslassen nie an, etwa hinter dem Menü des Browsers, gilt der nächste Klick wieder', () => {
+		const a = aufbau({ abbrechbar: true });
+		a.runter(100, 100);
+		for (const y of [120, 300]) a.weiter(100, y);
+		fenster.dispatchEvent(new Event('contextmenu'));
+		a.runter(100, 100);
+		a.hoch(100, 100);
+		expect(klick()).toBe(true);
+	});
+	it('ein Blatt schließt Escape auch, während jemand es zieht', () => {
+		const a = aufbau();
+		a.runter(100, 100);
+		for (const y of [120, 300]) a.weiter(100, y);
+		expect([escape(), a.ablauf]).toEqual([true, ['greift']]);
+	});
+	it('gehört Escape sonst dem Blatt, auch wenn die Maus nur gedrückt ist', () => {
+		const a = aufbau({ abbrechbar: true });
+		expect(escape()).toBe(true);
+		a.runter(100, 100);
+		expect(escape()).toBe(true);
+	});
+});
+
 describe('Griff', () => {
 	it('die Schwelle zählt nicht mit: Das Element beginnt bei null', () => {
 		const a = aufbau();

@@ -191,6 +191,40 @@ describe('Blätter und Hinweis', () => {
 		expect(auf()).toBe('b');
 	});
 
+	it('auch, wenn er im Blatt mit Tab einmal herumlief und dabei kurz auf nichts lag', async () => {
+		finde('a[href="/a"]').focus();
+		const blatt = h('dialog', h('div.blatt', h('button', 'In einer Woche'), h('button', 'Abbrechen')));
+		anhaengen(d.body, blatt);
+		const [woche, abbrechen] = blatt.querySelectorAll('button');
+		abbrechen.focus();
+		Object.assign(document, { activeElement: d.body });
+		melden('focusout', abbrechen);
+		await d.ruhe();
+		expect(auf()).toBe('nichts');
+		woche.focus();
+		d.setzen(blatt.children[0], 'inert', '');
+		await hinausgleiten(li('a'));
+		melden('close', blatt);
+		await d.ruhe();
+		expect(auf()).toBe('b');
+	});
+
+	it('auch, wenn er im Blatt zuletzt auf nichts mehr lag', async () => {
+		finde('a[href="/a"]').focus();
+		const blatt = h('dialog[open]', h('div.blatt', h('button', 'In einer Woche')));
+		anhaengen(d.body, blatt);
+		blatt.querySelector('button')!.focus();
+		Object.assign(document, { activeElement: d.body });
+		melden('focusout', blatt.querySelector('button'));
+		await d.ruhe();
+		await verschwinden(li('a'));
+		expect(auf()).toBe('nichts');
+		d.setzen(blatt, 'open', null);
+		melden('close', blatt);
+		await d.ruhe();
+		expect(auf()).toBe('b');
+	});
+
 	it('geht im Blatt etwas, bleibt er im Blatt, zuletzt auf dessen Titel', async () => {
 		const blatt = h('dialog', h('div.blatt', h('header', h('h2', 'Personen'), h('button', 'Fertig')), h('div.inhalt', h('button', 'Entfernen'))));
 		anhaengen(d.body, blatt);

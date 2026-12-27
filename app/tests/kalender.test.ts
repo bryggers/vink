@@ -51,6 +51,9 @@ describe('Tag und Uhrzeit aus einem Formular', () => {
 
 	it('sind ungültig, solange ein Feld leer ist', () => {
 		expect(an_der_wand('', '10:00').getTime()).toBeNaN();
+		// Wer das Jahr am Mac tippt, ist erst im Jahr 2, dann im Jahr 20.
+		for (const j of ['0002', '0020', '0202']) expect(an_der_wand(`${j}-01-15`, '10:00').getTime()).toBeNaN();
+		expect(an_der_wand('2027-01-15', '10:00').toISOString()).toBe('2027-01-15T09:00:00.000Z');
 		expect(an_der_wand('2026-12-24', '').getTime()).toBeNaN();
 	});
 });

@@ -28,7 +28,7 @@ afterEach(() => {
 describe('Die Stelle eines Knopfs, der eben ging', () => {
 	it('fängt den Finger genau dort und ein wenig daneben', () => {
 		stelle_halten(knopf(), ueber);
-		expect(liegt.map((p) => p.style)).toEqual([expect.objectContaining({ position: 'fixed', left: '268px', top: '688px', width: '114px', height: '68px', pointerEvents: 'auto' })]);
+		expect(liegt.map((p) => p.style)).toEqual([expect.objectContaining({ position: 'fixed', left: '268px', top: '688px', width: '114px', height: '68px', pointerEvents: 'auto', zIndex: '1000' })]);
 	});
 
 	it('ist nach einer halben Sekunde wieder frei', () => {

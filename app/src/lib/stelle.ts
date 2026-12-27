@@ -26,6 +26,8 @@ export function stelle_halten(knopf: Element | null | undefined, ueber: Element 
 		width: `${r.width + 2 * RAND_PX}px`,
 		height: `${r.height + 2 * RAND_PX}px`,
 		pointerEvents: 'auto',
+		// Sonst läge eine Zeile darüber, die selbst einen `z-index` trägt.
+		zIndex: '1000',
 		webkitTapHighlightColor: 'transparent'
 	});
 	// Safari am iPhone sucht rund um den Finger nach etwas, das auf Klicks hört. Hörte der Platz nicht selbst darauf, fände es die Zeile daneben.

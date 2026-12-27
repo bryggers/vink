@@ -18,7 +18,7 @@
 	import EinstellungenKnopf from '#lib/components/EinstellungenKnopf.svelte';
 	import RegelZeile from '#lib/components/RegelZeile.svelte';
 	import Ungewiss from '#lib/components/Ungewiss.svelte';
-	import { suchfeld } from '#lib/eingabe';
+	import { kreuz, suchfeld } from '#lib/eingabe';
 	import { treffer_ansagen } from '#lib/gefunden.svelte';
 	import { zweifel_ansagen } from '#lib/lage_ansage.svelte';
 	import { gewissheit } from '#lib/live.svelte';
@@ -85,7 +85,7 @@
 				use:suchfeld={() => (suche = '')}
 			/>
 			{#if suche}
-				<button type="button" class="leeren" aria-label="Suche leeren" onclick={() => (suche = '')}>
+				<button type="button" class="leeren" aria-label="Suche leeren" use:kreuz onclick={() => (suche = '')}>
 					<Symbol name="leeren" groesse="1.05em" />
 				</button>
 			{/if}

@@ -100,6 +100,9 @@ export class Element {
 	focus() {
 		// Wie im Browser: Was weg, gesperrt oder unterwegs hinaus ist, nimmt keinen.
 		if (!this.isConnected || this.closest('[inert]') || this.matches(':disabled')) return;
+		// Und was hinter einem offenen Blatt liegt.
+		const blatt = document.querySelector('dialog[open]') as unknown as Element | null;
+		if (blatt && !blatt.contains(this)) return;
 		const alt = document.activeElement as unknown as Element;
 		if (alt === this) return;
 		Object.assign(document, { activeElement: this });

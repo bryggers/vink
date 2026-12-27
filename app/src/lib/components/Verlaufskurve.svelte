@@ -68,13 +68,15 @@
 	}
 
 	async function waehlen(b: Zeitbereich) {
-		if (b === bereich || laedt) return;
-		const vorher = bereich;
+		if (b === bereich) return;
 		bereich = b;
 		laedt = true;
-		if (!(await holen(b))) {
+		const da = await holen(b);
+		// Inzwischen etwas anderes gewählt: Das gilt.
+		if (bereich !== b) return;
+		if (!da) {
 			// „Keine Werte“ wäre gelogen: Niemand hat geantwortet.
-			bereich = vorher;
+			bereich = k?.bereich ?? '24h';
 			keine_verbindung();
 		} else if (!weg) ansagen(leer || !k ? OHNE_WERTE : kurve_satz(k, !ende));
 		laedt = false;

@@ -194,19 +194,21 @@ export function fokus_bewahren(nur = ALLES): () => void {
 		}
 		wachen();
 	};
-	/** Woandershin getippt: Dann soll er auch weg sein. Verschwand sein Element oder ist es gesperrt, bleibt es gemerkt. */
-	const hinaus = () =>
+	/**
+	 * Woandershin getippt: Dann soll er auch weg sein. Verschwand sein Element oder ist es gesperrt, bleibt es gemerkt. In einem
+	 * Blatt gilt das nur für das Blatt selbst: Auch mit Tab verlässt er es am Ende kurz, und unter ihm wartet noch die Seite.
+	 */
+	const hinaus = (e: FocusEvent) =>
 		queueMicrotask(() => {
 			nachsehen(wache.takeRecords());
 			const el = lagen.at(-1)?.el;
-			if (el && verloren() && steht(el) && !el.matches(':disabled')) lagen = [];
+			if (el && el === e.target && verloren() && steht(el) && !el.matches(':disabled')) lagen = lagen.slice(0, -1);
 			wachen();
 		});
 	/** Meist gibt der Browser den Fokus an den Knopf zurück, der das Blatt öffnete. Es sei denn, der ging inzwischen. */
 	const zu = (e: Event) => {
 		const i = lagen.findIndex((l) => l.wurzel === e.target);
-		if (i < 0) return;
-		lagen = lagen.slice(0, i);
+		if (i >= 0) lagen = lagen.slice(0, i);
 		setTimeout(() => lagen.length && verloren() && hinunter());
 	};
 

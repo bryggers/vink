@@ -1496,3 +1496,33 @@ html.einstellungen-offen body {
 	color: var(--text-dritt);
 	cursor: pointer;
 }
+
+/* --- Drucken (aus Styr, 2026-12-27) ---------------------------------------
+   Aufs Papier kommt nur der Inhalt, über die ganze Breite. Safari bricht eine
+   Flexbox und alles mit `overflow: hidden` nicht um, im Druck sind die Rahmen
+   deshalb gewöhnliche Blöcke. Was nur eine Seite betrifft, steht bei ihr. */
+@media print {
+	.navigation,
+	.rand-unten,
+	main .leiste:has(> .leisten-grund),
+	.titelleiste {
+		display: none !important;
+	}
+
+	html,
+	body {
+		height: auto !important;
+	}
+
+	.geruest,
+	.geruest > .inhalt,
+	main,
+	.seite {
+		display: block !important;
+		min-height: 0 !important;
+		max-width: none !important;
+		margin: 0 !important;
+		padding: 0 !important;
+		overflow: visible !important;
+	}
+}

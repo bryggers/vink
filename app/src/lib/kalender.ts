@@ -16,11 +16,12 @@ const wand = (t: number) => Date.parse(`${tag_schluessel(new Date(t))}T${uhrzeit
 /**
  * Tag („JJJJ-MM-TT“) und Uhrzeit („HH:MM“) aus einem Formular als Zeitpunkt,
  * in der eingestellten Zone und nicht in der des Geräts: 10 Uhr meint auch
- * auf Reisen 10 Uhr zu Hause, so wie Vink es danach anzeigt.
+ * auf Reisen 10 Uhr zu Hause, so wie Vink es danach anzeigt. Wer am Mac das
+ * Jahr tippt, ist erst im Jahr 2, dann im Jahr 20: Das ist noch keins.
  */
 export function an_der_wand(tag: string, zeit: string): Date {
 	const gemeint = Date.parse(`${tag}T${zeit}:00Z`);
-	if (Number.isNaN(gemeint)) return new Date(NaN);
+	if (Number.isNaN(gemeint) || tag < '1000') return new Date(NaN);
 	// Zweimal: Um die Zeitumstellung gilt am geratenen Zeitpunkt noch der andere Versatz.
 	const geraten = gemeint - (wand(gemeint) - gemeint);
 	return new Date(gemeint - (wand(geraten) - geraten));

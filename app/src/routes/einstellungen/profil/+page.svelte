@@ -11,6 +11,7 @@
 	import Seite from '#lib/components/Seite.svelte';
 	import { bild_verkleinern } from '#lib/bild';
 	import { aktualisieren } from '#lib/nachladen';
+	import { befristen } from '#lib/frist';
 	import { am_netz, keine_verbindung } from '#lib/netz';
 
 	let { data, form } = $props();
@@ -84,13 +85,17 @@
 			<form
 				method="POST"
 				action="/einstellungen/profil?/passwort"
-				use:enhance={({ formElement, cancel }) => {
+				use:enhance={({ formElement, cancel, controller }) => {
 					if (sendet) return cancel();
 					sendet = true;
+					befristen({ controller });
 					return async ({ result, update }) => {
+						const hier = document.activeElement;
 						if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Passwort');
 						// Neu laden muss danach nichts. Ohne Netz ersetzte SvelteKit dabei die Seite, und niemand läse, dass es geklappt hat.
 						else await update({ reset: false, refreshAll: false });
+						// SvelteKit setzt den Fokus dabei an den Anfang der Seite. Mit Tab ginge es sonst wieder von oben los.
+						if (document.activeElement === document.body && hier instanceof HTMLElement && hier.isConnected) hier.focus({ preventScroll: true });
 						if (result.type === 'success') formElement.reset();
 						// Hinter dem Formular steht es auch. Bis dahin ist es noch weit.
 						if (result.type === 'success') ansagen(geaendert_satz);

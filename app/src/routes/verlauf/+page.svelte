@@ -19,7 +19,7 @@
 	 */
 	import { untrack } from 'svelte';
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
-	import { suchfeld } from '#lib/eingabe';
+	import { kreuz, suchfeld } from '#lib/eingabe';
 	import { treffer_ansagen } from '#lib/gefunden.svelte';
 	import { SCHWERE, schwere as schwere_von } from '#lib/schwere';
 	import Seite from '#lib/components/Seite.svelte';
@@ -163,7 +163,7 @@
 			use:suchfeld={() => (suche = '')}
 		/>
 		{#if suche}
-			<button type="button" class="leeren" aria-label="Suche leeren" onclick={() => (suche = '')}>
+			<button type="button" class="leeren" aria-label="Suche leeren" use:kreuz onclick={() => (suche = '')}>
 				<Symbol name="leeren" groesse="1.05em" />
 			</button>
 		{/if}

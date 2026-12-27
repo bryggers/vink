@@ -6,6 +6,7 @@
 	 */
 	import { enhance } from '$app/forms';
 	import { eingabe } from '#lib/eingabe';
+	import { befristen } from '#lib/frist';
 	import { am_netz, keine_verbindung } from '#lib/netz';
 	import Feld from './Feld.svelte';
 
@@ -24,9 +25,10 @@
 <form
 	method="POST"
 	use:eingabe
-	use:enhance={({ cancel }) => {
+	use:enhance={({ cancel, controller }) => {
 		if (sendet) return cancel();
 		sendet = true;
+		befristen({ controller });
 		return async ({ result, update }) => {
 			if (result.type === 'error' && am_netz(result.error)) keine_verbindung('das Konto', 'ist noch nicht angelegt');
 			else await update({ reset: false });
