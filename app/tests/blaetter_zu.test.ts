@@ -8,8 +8,9 @@ let stapel: Blatt[] = [];
 class Blatt {
 	open = true;
 	gebeten = 0;
-	constructor(private beim_schliessen: (b: Blatt) => void) {}
+	constructor(private beim_schliessen: (b: Blatt) => void, private bleibt = false) {}
 	closest = () => this;
+	matches = (was: string) => was === '[data-bleibt]' && this.bleibt;
 	requestClose() {
 		this.gebeten++;
 		this.beim_schliessen(this);
@@ -31,7 +32,7 @@ describe('Vor dem Wechsel gehen die Blätter zu', () => {
 		stapel = [];
 		ergebnis = undefined;
 		vi.useFakeTimers();
-		vi.stubGlobal('document', { elementFromPoint: () => stapel.at(-1) ?? null });
+		vi.stubGlobal('document', { elementFromPoint: () => stapel.at(-1) ?? null, querySelectorAll: () => stapel });
 		({ blaetter_zu } = await import('#lib/zurueck'));
 	});
 	afterEach(() => {
@@ -53,6 +54,21 @@ describe('Vor dem Wechsel gehen die Blätter zu', () => {
 		expect([oben.gebeten, unten.gebeten, ergebnis]).toEqual([1, 0, undefined]);
 		await vi.advanceTimersByTimeAsync(700);
 		expect([oben.open, unten.open, ergebnis]).toEqual([false, false, true]);
+	});
+
+	it('nur die Frage beim Anklopfen bleibt stehen, auch wenn darunter noch etwas zugeht', async () => {
+		const [unten, frage] = [new Blatt(geht), new Blatt(geht, true)];
+		stapel = [unten, frage];
+		los();
+		await vi.advanceTimersByTimeAsync(700);
+		expect([unten.open, frage.gebeten, ergebnis]).toEqual([false, 0, true]);
+	});
+
+	it('hält unter der Frage etwas ein Blatt offen, bleibt man genauso schnell dort', async () => {
+		stapel = [new Blatt(() => {}), new Blatt(geht, true)];
+		los();
+		await vi.advanceTimersByTimeAsync(1400);
+		expect(ergebnis).toBe(false);
 	});
 
 	it('hält etwas das Blatt offen, bleibt man dort', async () => {

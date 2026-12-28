@@ -1,12 +1,12 @@
 /**
- * Wer nebenan wohnt. Pleje, Styr und Vink stehen meist unter Adressen, die gleich gebaut sind: `pleje.example.net`,
+ * Wer nebenan wohnt. Kvit, Pleje, Styr und Vink stehen meist unter Adressen, die gleich gebaut sind: `pleje.example.net`,
  * `vink.example.net`. Tauscht man in der eigenen den Namen, hat man die der anderen. So finden sie sich, und so weiß jede, von wo
  * eine andere anklopfen darf (lib/server/klopfen.ts). Rein und getestet (tests/nachbar.test.ts).
  *
- * Die Datei ist in allen drei Apps dieselbe.
+ * Die Datei ist in allen vier Apps dieselbe.
  */
-export type App = 'pleje' | 'styr' | 'vink';
-export const NAMEN: Record<App, string> = { pleje: 'Pleje', styr: 'Styr', vink: 'Vink' };
+export type App = 'kvit' | 'pleje' | 'styr' | 'vink';
+export const NAMEN: Record<App, string> = { kvit: 'Kvit', pleje: 'Pleje', styr: 'Styr', vink: 'Vink' };
 
 /** Endungen, die es nur im eigenen Netz gibt. Ein Name ohne Punkt gehört auch dazu. */
 const IM_NETZ = /^(lan|local|localdomain|localhost|home|heimnetz|internal|intern|intranet|private|corp|test)$/;

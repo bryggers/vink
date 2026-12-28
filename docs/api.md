@@ -228,7 +228,9 @@ Taugt auch, um Adresse und Schlüssel zu prüfen.
 ```
 
 `instanz_id` bleibt über Neustarts und Updates gleich. `bereich` ist der des
-Schlüssels, mit dem gefragt wurde. `funktionen` sagt, was eingerichtet ist,
+Schlüssels, mit dem gefragt wurde. Beim Schlüssel vom [Anklopfen](#anklopfen) steht
+dazu `klopft_bei`, die App, bei der es klopft, oder `null`, wenn bei keiner mehr.
+`funktionen` sagt, was eingerichtet ist,
 nicht ob es gerade antwortet. `ha_pfad` ist für
 einen Betrieb in Home Assistant vorgesehen und bisher immer `null`.
 
@@ -305,7 +307,7 @@ von dort klopft. Mehr erfährt hier niemand.
 | Feld | |
 |---|---|
 | `url` | die eigene Adresse des Absenders. Sie muss die sein, die Vink für diesen Nachbarn selbst ausrechnet, sonst **403** |
-| `schluessel` | der vom Klopfen. Vink fragt damit beim Absender nach, und dessen `GET /api/v1/info` muss `"bereich": "klopfen"` sagen, sonst **422**. Ein anderer Schlüssel genügt nicht |
+| `schluessel` | der vom Klopfen. Vink fragt damit beim Absender nach, und dessen `GET /api/v1/info` muss `"bereich": "klopfen"` und `"klopft_bei": "vink"` sagen, sonst **422**. Ein anderer Schlüssel genügt nicht. Fehlt `klopft_bei`, ist es eine ältere Fassung, dann zählt der Bereich allein |
 | `zahl` | zweistellig, steht auf beiden Bildschirmen, damit man sie vergleicht |
 | `wer` | Benutzername dessen, der getippt hat, freiwillig. Heißt hier jemand so, geht die Mitteilung nur an diese Person, sonst an alle |
 

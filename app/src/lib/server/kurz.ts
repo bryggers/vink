@@ -1,7 +1,7 @@
 /**
  * Was eine andere App beim Verbinden antwortet, gedeckelt: Vertraut hat ihr da vielleicht noch niemand (klopfen.ts, verbund.ts).
  *
- * Die Datei ist in Pleje, Styr und Vink dieselbe.
+ * Die Datei ist in Kvit, Pleje, Styr und Vink dieselbe.
  */
 export async function kurz_lesen(r: Response, hoechstens = 2 * 1024 * 1024): Promise<Record<string, unknown> | null> {
 	const leser = r.body?.getReader();

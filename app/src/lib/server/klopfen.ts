@@ -11,7 +11,7 @@
  *
  * Wer klopft und bei wem, steht nur im Speicher. Nach einem Neustart klopft man noch einmal.
  *
- * Die Datei ist in Pleje, Styr und Vink dieselbe. Was hier anders ist als dort, steht in klopfen_hier.ts.
+ * Die Datei ist in Kvit, Pleje, Styr und Vink dieselbe. Was hier anders ist als dort, steht in klopfen_hier.ts.
  */
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Partner } from '#lib/klopfen';
@@ -168,7 +168,8 @@ export const zuruecknehmen = (app: Partner): Promise<void> => der_reihe_nach(() 
 
 async function anklopfen(app: Partner, url: string, b: Wer): Promise<Lage> {
 	const name = NAMEN[app];
-	if (await hier.verbindung(app)) throw new hier.Fehler(`${name} ist schon verbunden.`, 409);
+	// Jemand hat sie inzwischen woanders verbunden, und die Seite hier wusste es noch nicht.
+	if (await hier.verbindung(app)) return { stand: 'verbunden' };
 	await weggehen(app);
 	const paar = nachbarn(hier.adressen(), hier.app, app).find((n) => n.dort === url);
 	const da = paar && (await ansehen(app, paar));
@@ -214,6 +215,12 @@ export async function mit_klopfschluessel<T>(app: Partner, schluessel_id: string
 		throw e;
 	}
 }
+
+/**
+ * Bei wem klopft es gerade mit diesem Schlüssel? Das steht in `GET /api/v1/info`, wenn jemand damit nachfragt. `null`: bei niemandem mehr, auch
+ * weil die andere App schon hereinkam. Sonst ließe sich mit ihm noch einmal klingeln oder woanders.
+ */
+export const klopft_bei = (schluessel_id: string): Partner | null => [...hinaus].find(([, h]) => h.id === schluessel_id && !h.ausgang && !h.kommt)?.[0] ?? null;
 
 /** Drüben wurde mitten im „Erlauben“ getrennt, und sie sagt es mit dem Schlüssel vom Klopfen. Es endet nur, was über ihn kam. */
 export async function getrennt_mit_klopfschluessel(app: Partner, schluessel_id: string): Promise<void> {
@@ -290,12 +297,15 @@ export const kann_klopfen = async () =>
 export const ist_nachbar = (url: string | null) => PARTNER.some((app) => nachbarn(hier.adressen(), hier.app, app).some((n) => n.dort === url));
 
 const wort = (w: unknown) => (typeof w === 'string' && w ? w : null);
-/** Klopft der Nachbar gerade, mit genau diesem Schlüssel? Nur dann nennt er ihn so, ein anderer von ihm genügt nicht. `stumm`: Er antwortet nicht. */
+/** Klopft der Nachbar gerade hier, mit genau diesem Schlüssel? Nur dann nennt er ihn so, ein anderer von ihm genügt nicht. `stumm`: Er antwortet nicht. */
 async function nachfragen(app: Partner, z: Zugang): Promise<{ link: string | null; instanzId: string | null } | 'nein' | 'stumm'> {
 	if (!/^[\x21-\x7e]{1,200}$/.test(z.schluessel)) return 'nein';
 	const r = await beim_nachbarn(`${z.url}/api/v1/info`, { headers: { Authorization: `Bearer ${z.schluessel}` } }, FRIST.pruefen);
 	if (!r) return 'stumm';
-	return r.status === 200 && r.daten?.app === app && r.daten.bereich === 'klopfen' ? { link: wort(r.daten.link), instanzId: wort(r.daten.instanz_id) } : 'nein';
+	if (r.status !== 200 || r.daten?.app !== app || r.daten.bereich !== 'klopfen') return 'nein';
+	// Eine ältere Fassung sagt nicht, bei wem.
+	const { klopft_bei: bei = hier.app } = r.daten;
+	return bei === hier.app ? { link: wort(r.daten.link), instanzId: wort(r.daten.instanz_id) } : 'nein';
 }
 
 export async function es_klopft(o: Zugang & { app: Partner; zahl: string; wer: string | null }): Promise<{ bis: number }> {

@@ -2,6 +2,17 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.5.2 (2026-12-28)
+
+Beim Anklopfen nachgebessert:
+
+- Klopfte Pleje, während Vink offen war, und man tippte auf die Mitteilung davon, ging die Frage zu, statt stehen zu bleiben.
+- Kam auf „Erlauben“ keine Antwort an, obwohl es geklappt hat, blieb das unklar. Jetzt fragt Vink nach und sagt es.
+- „Fertig“ wartet nicht mehr auf die Seite dahinter.
+- Der Einmalschlüssel gilt nur noch bei der App, bei der es klopft, und nur, bis sie verbunden ist. Vorher ließ sich damit danach noch einmal klingeln.
+
+Einzustellen ist nichts, und eine Migration gibt es nicht.
+
 ## 0.5.1 (2026-12-27)
 
 Mit Maus und Tastatur durchgegangen:

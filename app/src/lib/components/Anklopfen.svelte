@@ -46,14 +46,18 @@
 		const meine = ++nr;
 		lage = { stand: 'klopft' };
 		const r = await aktion<Lage>('/einstellungen/apps?/klopfen', { app, url });
-		if (meine === nr) lage = r.ok ? r.daten : { stand: 'fehler', fehler: r.fehler };
+		if (meine === nr) zeigen(r.ok ? r.daten : { stand: 'fehler', fehler: r.fehler });
 	}
 	async function nachsehen(meine: number) {
 		const r = await fetch(`/einstellungen/apps/klopfen?app=${ziel.app}`, { redirect: 'manual' }).catch(() => null);
 		// Ohne Antwort weiß es niemand. Dann fragt das Blatt gleich noch einmal.
 		if (!r || r.status >= 500 || meine !== nr || lage.stand !== 'wartet') return;
-		lage = r.ok ? ((await r.json()) as Lage) : { stand: 'fehler', fehler: 'Du bist nicht mehr angemeldet.' };
-		if (lage.stand !== 'verbunden') return;
+		zeigen(r.ok ? ((await r.json()) as Lage) : { stand: 'fehler', fehler: 'Du bist nicht mehr angemeldet.' });
+	}
+	/** Verbunden sind sie manchmal schon beim Klopfen: Beide klopften zugleich, oder jemand war woanders schneller. */
+	function zeigen(neu: Lage) {
+		lage = neu;
+		if (neu.stand !== 'verbunden') return;
 		void onverbunden();
 		// Klopften beide zugleich, sagt es schon das andere Blatt.
 		if (document.querySelectorAll('dialog[open][data-klopfen]').length > 1) onschliessen();

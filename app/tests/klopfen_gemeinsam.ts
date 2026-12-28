@@ -1,7 +1,7 @@
 /**
  * Anklopfen statt Schlüssel kopieren (lib/server/klopfen.ts): finden, klopfen, erlauben, ablehnen, und alles, was dazwischenkommt.
  *
- * Die Datei ist in Pleje, Styr und Vink dieselbe. Womit sie läuft, steht in klopfen.test.ts.
+ * Die Datei ist in Kvit, Pleje, Styr und Vink dieselbe. Womit sie läuft, steht in klopfen.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Partner } from '#lib/klopfen';
@@ -13,6 +13,11 @@ type Antwort = { status: number; daten: any };
 type Verbindung = { url: string; schluessel: string; gegenseitig?: boolean };
 export type Womit = {
 	er: Partner;
+	/**
+	 * Zwischen Kvit und Styr hat nur eine Seite einen Schlüssel: Styr `gibt` ihn, Kvit `nimmt` ihn. Styr erkennt die Verbindung dann an der
+	 * Kennung des Schlüssels, den es ausgestellt hat. Ohne Angabe hat jede einen von der anderen.
+	 */
+	einseitig?: 'gibt' | 'nimmt';
 	/** Durch den Wächter bis zum Weg, mit Schlüssel oder ohne. */
 	rufen: (methode: string, pfad: string, o?: { token?: string; body?: unknown }) => Promise<Antwort>;
 	/** Leert alles und legt Anna an. */
@@ -39,7 +44,7 @@ export type Womit = {
 
 const warten = (ms: number) => new Promise((f) => setTimeout(f, ms));
 
-type Ruf = { method: string; url: string; auth: string | null; body: any };
+type Ruf = { method: string; url: string; auth: string | null; typ: string | null; body: any };
 type Reaktion = [number, object | string] | 'reißt ab';
 export type Nebenan = {
 	/** `neu` kennt das Klopfen, `alt` nur sein Manifest, `fremd` ist etwas anderes, `null`: nichts. */
@@ -50,10 +55,14 @@ export type Nebenan = {
 	verbund?: Reaktion | (() => Reaktion | undefined | Promise<Reaktion | undefined>);
 	absage?: () => Reaktion | undefined;
 	info?: () => [number, object | string] | 'stumm' | undefined;
+	/** Was sie antwortet, wenn sich jemand abmeldet. */
+	trennen?: () => [number, object | string] | 'stumm' | undefined;
 	vorher?: () => Promise<unknown>;
 };
 /** Der eine taugt nur zum Klopfen, den anderen gibt es im Tausch dafür. */
 export const seine = (app: App) => ({ KLOPF: `${app}_${'k'.repeat(32)}`, KEY: `${app}_${'a'.repeat(32)}` });
+/** Bekommt Kvit einen Schlüssel gebracht, meldet es sich damit gleich an. */
+let meldet_sich: ((body: any) => Promise<unknown>) | null = null;
 /** Was nebenan steht: unter jeder Adresse die App, nach der sie heißt. */
 export function nebenan(o: Nebenan = {}) {
 	const rufe: Ruf[] = [];
@@ -65,7 +74,7 @@ export function nebenan(o: Nebenan = {}) {
 	const j = (status: number, d: unknown) => new Response(typeof d === 'string' ? d : JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
 	vi.stubGlobal('fetch', async (ziel: string | URL, init: RequestInit = {}) => {
 		const url = new URL(String(ziel));
-		const r: Ruf = { method: init.method ?? 'GET', url: url.href, auth: new Headers(init.headers).get('authorization'), body: typeof init.body === 'string' ? JSON.parse(init.body) : null };
+		const r: Ruf = { method: init.method ?? 'GET', url: url.href, auth: new Headers(init.headers).get('authorization'), typ: new Headers(init.headers).get('content-type'), body: typeof init.body === 'string' ? JSON.parse(init.body) : null };
 		rufe.push(r);
 		await o.vorher?.();
 		const app = url.hostname.split('.')[0].replace('-intern', '') as App;
@@ -82,25 +91,41 @@ export function nebenan(o: Nebenan = {}) {
 			if (eigen === 'stumm') throw new TypeError('fetch failed');
 			if (eigen) return j(...eigen);
 			const bereich = r.auth === `Bearer ${KLOPF}` ? 'klopfen' : r.auth === `Bearer ${KEY}` ? 'haushalt' : null;
-			return bereich ? j(200, { app, version: '9.0.0', instanz_id: `${app}-1`, haushalt_name: null, link: url.origin, ha_pfad: null, funktionen: {}, bereich }) : j(401, { fehler: 'nein' });
+			return bereich ? j(200, { app, version: '9.0.0', instanz_id: `${app}-1`, haushalt_name: null, link: url.origin, ha_pfad: null, funktionen: { kassenbons: true }, bereich }) : j(401, { fehler: 'nein' });
 		}
-		if (was === 'POST /api/v1/verbund') return oder_ab((typeof o.verbund === 'function' ? await o.verbund() : o.verbund) ?? [200, { app, instanz_id: `${app}-1`, version: '9.0.0', link: url.origin, gegenseitig: true, ...(r.body.brauche_schluessel ? { schluessel: KEY } : {}) }]);
+		if (r.method === 'DELETE' && url.pathname.startsWith('/api/v1/verbund/')) {
+			const eigen = o.trennen?.();
+			if (eigen === 'stumm') throw new TypeError('fetch failed');
+			if (eigen) return j(...eigen);
+		}
+		const eigene = was === 'POST /api/v1/verbund' ? ((typeof o.verbund === 'function' ? await o.verbund() : o.verbund) ?? null) : null;
+		if (was === 'POST /api/v1/verbund' && !eigene) await meldet_sich?.(r.body);
+		if (was === 'POST /api/v1/verbund') return oder_ab(eigene ?? [200, { app, instanz_id: `${app}-1`, version: '9.0.0', link: url.origin, gegenseitig: true, ...(r.body.brauche_schluessel ? { schluessel: KEY } : {}) }]);
 		return j(200, {});
 	});
 	return { rufe, was: (w: string) => rufe.filter((r) => `${r.method} ${new URL(r.url).pathname}` === w) };
 }
 
-export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung, schluessel, altern, widerrufen, beim_start, liste, bereich: eigener_bereich, zu }: Womit) {
+export function klopf_tests({ er, einseitig, rufen, anfang, adressen, eintragen, verbindung, schluessel, altern, widerrufen, beim_start, liste, bereich: eigener_bereich, zu }: Womit) {
 	const ich = hier.app;
 	const [ICH, ER] = [NAMEN[ich], NAMEN[er]];
 	const [HIER, DORT] = [`https://${ich}.example.net`, `https://${er}.example.net`];
 	const { KLOPF, KEY } = seine(er);
+	/** Was nur geht, wenn jede Seite einen Schlüssel von der anderen hat. */
+	const beidseitig = it.skipIf(einseitig);
+	/** Ein Name für einen Schlüssel von drüben. Hat Styr keinen, ist es die Kennung des eigenen. */
+	const key = (name: string) => (einseitig === 'gibt' ? `00000000-0000-4000-8000-${Buffer.from(name).toString('hex').slice(0, 12).padEnd(12, '0')}` : name);
+	/** Der, mit dem es am Ende steht. */
+	const SEINER = einseitig === 'gibt' ? expect.stringMatching(/^[0-9a-f-]{36}$/) : KEY;
+	/** Anmeldungen drüben im Tausch gegen den Schlüssel vom Klopfen. Die von Kvit, dass es da ist, zählt nicht dazu. */
+	const getauscht = (w: ReturnType<typeof nebenan>) => w.was('POST /api/v1/verbund').filter((r) => r.auth === `Bearer ${KLOPF}`);
 	let anna: { id: string; benutzername: string };
 	beforeEach(async () => {
 		anna = await anfang();
 		klopfen_vergessen();
 		Object.assign(FRIST, { hinaus: 300_000, herein: 270_000, suchen: 200, pruefen: 200, fragen: 400, karte: 0, nochmal: [5, 5] });
 		adressen(HIER);
+		meldet_sich = einseitig === 'gibt' ? (body) => rufen('POST', '/api/v1/verbund', { token: body.schluessel, body: { app: er, url: DORT } }) : null;
 		for (const m of ['log', 'warn'] as const) vi.spyOn(console, m).mockImplementation(() => {});
 	});
 	afterEach(async () => {
@@ -108,6 +133,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 		const noch = await hier.verbindung(er);
 		if (noch) await hier.trennen(er, noch);
 		klopfen_vergessen();
+		meldet_sich = null;
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 	});
@@ -118,7 +144,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 	const er_sagt_ab = (key: string, gescheitert = false) => rufen('DELETE', '/api/v1/anklopfen', { body: { app: er, schluessel: key, gescheitert } });
 	/** Mitten im „Erlauben“ wurde drüben getrennt: Dann hat sie noch keinen anderen Schlüssel. */
 	const er_trennt = (token: string) => rufen('DELETE', `/api/v1/verbund/${er}`, { token });
-	const WOANDERS = { url: 'https://woanders.example.org', schluessel: 'x_anderes' };
+	const WOANDERS = { url: 'https://woanders.example.org', schluessel: key('x_anderes') };
 	const nichts = async () => expect([await verbindung(), await schluessel()]).toEqual([null, []]);
 
 	describe('Finden', () => {
@@ -140,7 +166,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			const ohne = nebenan();
 			expect([await ihn(), ohne.rufe]).toEqual([[], []]);
 			adressen(HIER);
-			await eintragen({ url: DORT, schluessel: KEY });
+			await eintragen({ url: DORT, schluessel: key(KEY) });
 			const w = nebenan();
 			expect([await ihn(), w.rufe.filter((r) => r.url.startsWith(DORT))]).toEqual([[], []]);
 		});
@@ -167,6 +193,12 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			await klopfen(er, DORT, anna);
 			return w.was('POST /api/v1/anklopfen').at(-1)!.body as { schluessel: string; zahl: string; url: string };
 		}
+		it('Hat sie inzwischen jemand woanders verbunden, klopft es nicht erst, und das ist kein Fehler', async () => {
+			await eintragen({ url: DORT, schluessel: key(KEY) });
+			const w = nebenan();
+			expect(await klopfen(er, DORT, anna)).toEqual({ stand: 'verbunden' });
+			expect(w.was('POST /api/v1/anklopfen')).toEqual([]);
+		});
 		it('Der Schlüssel, der mitgeht, taugt nur zum Verbinden, und in den Einstellungen steht er nicht', async () => {
 			const k = await los(nebenan());
 			expect(k).toEqual({ app: ich, url: HIER, schluessel: expect.stringMatching(new RegExp(`^${ich}_`)), zahl: expect.stringMatching(/^[1-9]\d$/), wer: 'anna' });
@@ -175,14 +207,22 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			for (const [m, p] of zu) expect((await rufen(m, p, { token: k.schluessel, body: m === 'GET' ? undefined : {} })).status, `${m} ${p}`).toBe(403);
 			expect(await liste()).toEqual([]);
 		});
+		it('Wer mit ihm nachfragt, erfährt, bei wem es klopft. Kam sie damit herein, bei niemandem mehr', async () => {
+			const k = await los(nebenan());
+			const bei = async () => (await rufen('GET', '/api/v1/info', { token: k.schluessel })).daten.klopft_bei;
+			expect(await bei()).toBe(er);
+			await er_kommt(k.schluessel);
+			expect(await bei()).toBeNull();
+		});
 		it('Drüben erlaubt es jemand: Die andere App bekommt einen eigenen Schlüssel, und der vom Klopfen endet trotzdem', async () => {
 			Object.assign(FRIST, { hinaus: 700 });
 			const k = await los(nebenan());
 			const r = await er_kommt(k.schluessel);
-			expect(r).toMatchObject({ status: 200, daten: { gegenseitig: true, schluessel: expect.stringMatching(new RegExp(`^${ich}_`)) } });
-			expect([await lage(er), await verbindung()]).toMatchObject([{ stand: 'verbunden' }, { url: DORT, schluessel: KEY, gegenseitig: true }]);
+			expect(r).toMatchObject({ status: 200, daten: { gegenseitig: true, ...(einseitig !== 'nimmt' ? { schluessel: expect.stringMatching(new RegExp(`^${ich}_`)) } : {}) } });
+			expect([await lage(er), await verbindung()]).toMatchObject([{ stand: 'verbunden' }, { url: DORT, schluessel: SEINER, gegenseitig: true }]);
 			await vi.waitFor(async () => expect(await darf(k.schluessel)).toBeNull(), 3000);
-			expect(await darf(r.daten.schluessel)).toBe(eigener_bereich);
+			if (einseitig === 'nimmt') expect(r.daten).not.toHaveProperty('schluessel');
+			else expect(await darf(r.daten.schluessel)).toBe(eigener_bereich);
 		});
 		it('Mehr als sich eintragen kann sie damit nicht, auch wenn sie mehr verlangt', async () => {
 			const k = await los(nebenan());
@@ -196,7 +236,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			expect((await er_kommt(k.schluessel, { url: 'http://127.0.0.1:5604' })).status).toBe(200);
 			expect([await verbindung(), w.rufe.filter((r) => !r.url.startsWith(DORT))]).toMatchObject([{ url: DORT }, []]);
 		});
-		it('Es geht nur einmal: Hat jemand ihren neuen Schlüssel widerrufen, holt sie sich mit dem vom Klopfen keinen zweiten', async () => {
+		it.skipIf(einseitig === 'nimmt')('Es geht nur einmal: Hat jemand ihren neuen Schlüssel widerrufen, holt sie sich mit dem vom Klopfen keinen zweiten', async () => {
 			const k = await los(nebenan());
 			const neuer = (await er_kommt(k.schluessel)).daten.schluessel;
 			for (const s of (await liste()) as { id: string }[]) await widerrufen(s.id);
@@ -209,7 +249,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			await zuruecknehmen(er);
 			await nichts();
 		});
-		it('Reicht sie danach mit ihrem neuen Schlüssel einen anderen nach, nimmt „Abbrechen“ auch das zurück', async () => {
+		beidseitig('Reicht sie danach mit ihrem neuen Schlüssel einen anderen nach, nimmt „Abbrechen“ auch das zurück', async () => {
 			const k = await los(nebenan());
 			const ihrer = (await er_kommt(k.schluessel)).daten.schluessel;
 			const nachgereicht = `${er}_${'z'.repeat(32)}`;
@@ -236,7 +276,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			}
 		});
 		it('Kommt ihre Absage erst an, wenn sich beide längst neu verbunden haben, bleibt die neue Verbindung stehen', async () => {
-			const neu = { url: DORT, schluessel: `${er}_${'n'.repeat(32)}`, gegenseitig: true };
+			const neu = { url: DORT, schluessel: key(`n_${er}`), gegenseitig: true };
 			for (const absagen of [er_sagt_ab, er_trennt]) {
 				const k = await los(nebenan());
 				await er_kommt(k.schluessel);
@@ -270,9 +310,9 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			await vi.waitFor(async () => expect(await darf(erster.schluessel)).toBeNull());
 			expect(await lage(er)).toEqual({ stand: 'abgelaufen' });
 			const zweiter = await los(w);
-			await eintragen({ url: DORT, schluessel: KEY });
+			await eintragen({ url: DORT, schluessel: key(KEY) });
 			await vi.waitFor(async () => expect(await darf(zweiter.schluessel)).toBeNull());
-			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: KEY });
+			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: key(KEY) });
 		});
 		it('Ist die Zeit um, trennt ein „Abbrechen“ aus einem vergessenen Fenster nichts mehr', async () => {
 			Object.assign(FRIST, { hinaus: 700 });
@@ -280,7 +320,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			await er_kommt(k.schluessel);
 			await vi.waitFor(async () => expect(await darf(k.schluessel)).toBeNull(), 3000);
 			await zuruecknehmen(er);
-			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: KEY });
+			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: SEINER });
 		});
 		it('Abbrechen nimmt den Schlüssel zurück und sagt es drüben, noch einmal, wenn es nicht ankam', async () => {
 			const w = nebenan();
@@ -370,7 +410,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			await beim_start();
 			await nichts();
 		});
-		it('Auch beim Eintragen liest sie keine endlose Antwort', async () => {
+		it.skipIf(einseitig === 'gibt')('Auch beim Eintragen liest sie keine endlose Antwort', async () => {
 			const k = await los(nebenan());
 			nebenan({ info: () => [200, JSON.stringify({ app: er, version: '9.0.0', instanz_id: `${er}-1`, bereich: 'haushalt', x: 'x'.repeat(3 * 1024 * 1024) })] });
 			expect((await er_kommt(k.schluessel)).status).toBe(422);
@@ -393,10 +433,12 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			await klopft();
 			const n = await nr();
 			await erlauben(er, n, anna);
-			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: KEY, gegenseitig: true, instanzId: `${er}-1` });
+			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: SEINER, gegenseitig: true, ...(einseitig ? {} : { instanzId: `${er}-1` }) });
 			const [{ auth, body }] = w.was('POST /api/v1/verbund');
-			expect([auth, body]).toMatchObject([`Bearer ${KLOPF}`, { app: ich, url: HIER, brauche_schluessel: true }]);
-			expect([await darf(body.schluessel), await gaeste()]).toEqual([eigener_bereich, []]);
+			expect([auth, body]).toMatchObject([`Bearer ${KLOPF}`, { app: ich, url: HIER, ...(einseitig === 'gibt' ? {} : { brauche_schluessel: true }) }]);
+			if (einseitig === 'nimmt') expect(body).not.toHaveProperty('schluessel');
+			else expect(await darf(body.schluessel)).toBe(eigener_bereich);
+			expect(await gaeste()).toEqual([]);
 			await erlauben(er, n, anna);
 			expect(w.was('POST /api/v1/verbund')).toHaveLength(1);
 		});
@@ -416,6 +458,19 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			await hier.trennen(er, (await hier.verbindung(er))!);
 			expect(await beide()).toEqual(Array(2).fill(`${ER} klopft nicht mehr. Bitte dort noch einmal auf „Verbinden“ tippen.`));
 		});
+		it('Klopft es mit diesem Schlüssel woanders oder nirgends mehr, klingelt es hier nicht, und die Verbindung bleibt', async () => {
+			const da = { url: DORT, schluessel: key(KEY), gegenseitig: true };
+			await eintragen(da);
+			const sagt = (klopft_bei: unknown) => nebenan({ info: () => [200, { app: er, version: '9.0.0', instanz_id: `${er}-1`, link: DORT, bereich: 'klopfen', klopft_bei }] });
+			for (const bei of ['woanders', null]) {
+				sagt(bei);
+				// Öfter als zehnmal: Mitgezählt wird es nicht.
+				for (let i = 0; i < 11; i++) expect(await klopft()).toMatchObject({ status: 422, daten: { fehler: `Unter dieser Adresse klopft gerade kein ${ER}.` } });
+			}
+			expect([await gaeste(), await verbindung()]).toMatchObject([[], da]);
+			sagt(ich);
+			expect((await klopft()).status).toBe(200);
+		});
 		it('Hat es inzwischen neu geklopft, gilt die alte Antwort nicht, auch nicht bei derselben Zahl', async () => {
 			nebenan();
 			await klopft();
@@ -433,7 +488,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			await nichts();
 		});
 		it('Geht es nach dem Erlauben schief, steht hier wieder, was vorher dastand, und drüben, dass es nicht ging', async () => {
-			for (const [verbund, grund] of [[[409, { fehler: `${ER} klopft nicht mehr.` }], `${ER} klopft nicht mehr.`], ['reißt ab', `${ER} antwortet nicht.`], [[500, { fehler: 'x'.repeat(5000) }], /^x{200}$/], [[200, { app: er }], `${ER} antwortet nicht.`], [[200, '{"app":'], `${ER} antwortet nicht.`]] as [Reaktion, string | RegExp][]) {
+			for (const [verbund, grund] of [[[409, { fehler: `${ER} klopft nicht mehr.` }], `${ER} klopft nicht mehr.`], ['reißt ab', `${ER} antwortet nicht.`], [[500, { fehler: 'x'.repeat(5000) }], /^x{200}$/], [[200, { app: er }], einseitig === 'gibt' ? `${ER} wurde inzwischen getrennt.` : `${ER} antwortet nicht.`], [[200, '{"app":'], `${ER} antwortet nicht.`]] as [Reaktion, string | RegExp][]) {
 				const w = nebenan({ verbund });
 				await klopft();
 				await expect(erlauben(er, await nr(), anna)).rejects.toThrow(grund);
@@ -442,7 +497,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 				await vi.waitFor(() => expect(w.was('DELETE /api/v1/anklopfen').map((r) => r.body)).toEqual([{ app: ich, schluessel: KLOPF, gescheitert: true }]));
 			}
 			// Es gab schon eine Verbindung: Sie bleibt, wie sie war.
-			await eintragen({ url: DORT, schluessel: 'x_alt', gegenseitig: true });
+			await eintragen({ url: DORT, schluessel: key('x_alt'), gegenseitig: true });
 			const vorher = await verbindung();
 			nebenan({ verbund: [500, {}] });
 			await klopft();
@@ -450,17 +505,20 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			expect(await verbindung()).toEqual(vorher);
 		});
 		it('Kam die andere App im selben Augenblick schon auf ihrem Weg herein, überschreibt „Erlauben“ das nicht', async () => {
-			let einmal = true;
+			let jetzt = false;
 			const w = nebenan({
-				// Zwischen „Klopfst du noch?“ und dem Eintragen steht sie auf einmal da.
-				info: () => (einmal ? undefined : void eintragen({ url: DORT, schluessel: 'x_anderer_weg', gegenseitig: true }))
+				// Während sie nach „Klopfst du noch?“ gefragt wird, steht sie auf einmal da.
+				vorher: async () => {
+					if (jetzt) await eintragen({ url: DORT, schluessel: key('x_ander'), gegenseitig: true });
+					jetzt = false;
+				}
 			});
 			await klopft();
-			einmal = false;
+			jetzt = true;
 			await erlauben(er, await nr(), anna);
-			expect([await verbindung(), w.was('POST /api/v1/verbund')]).toMatchObject([{ schluessel: 'x_anderer_weg' }, []]);
+			expect([await verbindung(), w.was('POST /api/v1/verbund')]).toMatchObject([{ schluessel: key('x_ander') }, []]);
 		});
-		it('Vermittelt Home Assistant im selben Augenblick, geht es mit dessen Schlüssel weiter statt mit einem Fehler', async () => {
+		beidseitig('Vermittelt Home Assistant im selben Augenblick, geht es mit dessen Schlüssel weiter statt mit einem Fehler', async () => {
 			let einmal = true;
 			const w = nebenan({ info: () => (einmal ? undefined : void eintragen({ url: DORT, schluessel: 'x_vermittelt', gegenseitig: false })) });
 			await klopft();
@@ -469,7 +527,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			expect(w.was('POST /api/v1/verbund').map((r) => r.auth)).toEqual(['Bearer x_vermittelt']);
 			expect(await verbindung()).toMatchObject({ url: DORT, gegenseitig: true });
 		});
-		it('Erlauben beide zugleich, und eine Antwort geht verloren: Weiter geht es mit dem Schlüssel, den die andere mitbrachte. Hilft auch das nicht, steht nirgends etwas', async () => {
+		beidseitig('Erlauben beide zugleich, und eine Antwort geht verloren: Weiter geht es mit dem Schlüssel, den die andere mitbrachte. Hilft auch das nicht, steht nirgends etwas', async () => {
 			const kommt_selbst = { url: DORT, schluessel: `${er}_${'s'.repeat(32)}`, gegenseitig: true };
 			for (const danach of [undefined, 'reißt ab'] as const) {
 				let mal = 0;
@@ -486,7 +544,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 				await nichts();
 			}
 		});
-		it('Trägt im selben Augenblick jemand eine andere App ein, bleibt die stehen', async () => {
+		beidseitig('Trägt im selben Augenblick jemand eine andere App ein, bleibt die stehen', async () => {
 			let dabei = false;
 			nebenan({
 				verbund: [500, {}],
@@ -511,7 +569,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			expect([await nr(), w.was('DELETE /api/v1/anklopfen')]).toEqual([n, []]);
 			stumm = false;
 			await erlauben(er, n, anna);
-			expect(await verbindung()).toMatchObject({ schluessel: KEY });
+			expect(await verbindung()).toMatchObject({ schluessel: SEINER });
 		});
 		it('Hat sie es zurückgenommen, ohne dass es hier ankam, steht das da', async () => {
 			let weg = false;
@@ -525,7 +583,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 		it('Kam sie gerade selbst herein, während hier noch gefragt wird, ist das keine Rücknahme', async () => {
 			let jetzt = false;
 			nebenan({
-				vorher: async () => void (jetzt && (await eintragen({ url: DORT, schluessel: 'x_selbst', gegenseitig: true }))),
+				vorher: async () => void (jetzt && (await eintragen({ url: DORT, schluessel: key('x_selbst'), gegenseitig: true }))),
 				info: () => (jetzt ? [401, { fehler: 'nein' }] : undefined)
 			});
 			await klopft();
@@ -533,7 +591,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			jetzt = true;
 			await erlauben(er, n, anna);
 			jetzt = false;
-			expect(await verbindung()).toMatchObject({ schluessel: 'x_selbst' });
+			expect(await verbindung()).toMatchObject({ schluessel: key('x_selbst') });
 		});
 		it('Klopfen beide zugleich, genügt ein „Erlauben“: Danach fragt hier niemand mehr', async () => {
 			const w = nebenan();
@@ -545,7 +603,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 			// Wer es im selben Augenblick auch hier tippt, liest keinen Fehler, und noch einmal angemeldet wird sich nicht.
 			await erlauben(er, n, anna);
 			await expect(ablehnen(er, n)).rejects.toThrow(`${ER} ist schon verbunden.`);
-			expect([await verbindung(), w.was('POST /api/v1/verbund')]).toMatchObject([{ url: DORT }, []]);
+			expect([await verbindung(), getauscht(w)]).toMatchObject([{ url: DORT }, []]);
 			// Ist es wieder vorbei, gilt der Tipp von vorhin nicht mehr.
 			await zuruecknehmen(er);
 			await expect(erlauben(er, n, anna)).rejects.toThrow('klopft nicht mehr');
@@ -553,13 +611,14 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 		});
 		it('Hat sie uns vergessen, darf sie wieder anklopfen, auch wenn sie hier noch als verbunden gilt', async () => {
 			nebenan();
-			await eintragen({ url: DORT, schluessel: 'x_alt', gegenseitig: true });
+			await eintragen({ url: DORT, schluessel: key('x_alt'), gegenseitig: true });
 			await klopft();
 			await erlauben(er, await nr(), anna);
-			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: KEY, gegenseitig: true });
+			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: SEINER, gegenseitig: true });
+			expect((await verbindung())?.schluessel).not.toBe(key('x_alt'));
 		});
 		it('Geht die alte Verbindung, während die Frage dasteht, gilt die Frage weiter, auch mitten im „Erlauben“', async () => {
-			const alt = { url: DORT, schluessel: 'x_alt', gegenseitig: true };
+			const alt = { url: DORT, schluessel: key('x_alt'), gegenseitig: true };
 			for (const mittendrin of [false, true]) {
 				let jetzt = false;
 				nebenan({
@@ -574,7 +633,7 @@ export function klopf_tests({ er, rufen, anfang, adressen, eintragen, verbindung
 				if (mittendrin) jetzt = true;
 				else await hier.trennen(er, alt);
 				await erlauben(er, await nr(), anna);
-				expect(await verbindung()).toMatchObject({ url: DORT, schluessel: KEY, gegenseitig: true });
+				expect(await verbindung()).toMatchObject({ url: DORT, schluessel: SEINER, gegenseitig: true });
 			}
 		});
 		it('Fremde klingeln nicht, und niemand fragt dort auch nur nach', async () => {

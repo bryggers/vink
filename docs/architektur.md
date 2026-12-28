@@ -426,9 +426,8 @@ geht bis zu viermal hinaus, wenn sie nicht ankommt, und trennt nur, was über di
 Klopfen kam: Bis dahin kann längst wieder jemand verbunden haben. Wer klopft, steht nur
 im Speicher, nach einem Neustart klopft man noch einmal.
 
-`lib/nachbar.ts`, `klopfen.ts`, `kurz.ts` und ihre Tests sind in Pleje, Styr und Vink
-gleich.
-Was hier anders ist, steht in `klopfen_hier.ts`.
+`lib/nachbar.ts`, `klopfen.ts`, `kurz.ts` und ihre Tests sind in Kvit, Pleje, Styr und Vink
+gleich. Was hier anders ist, steht in `klopfen_hier.ts`.
 
 **Pleje ist Beiwerk, der Alarm die Hauptsache.** Welche Batterie gemeint ist,
 liest Vink an den Labels ab (`lib/pleje.ts`). Die Liste liegt im Speicher und

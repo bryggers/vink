@@ -46,6 +46,14 @@ export function ueber_den_einstellungen(e: PopStateEvent) {
 	schliessen(blatt);
 }
 
+/** Die Frage beim Anklopfen (components/Klopft.svelte) gehört zu keiner Seite, und vielleicht handelt die Mitteilung gerade von ihr. */
+const bleibt = (blatt: HTMLDialogElement) => blatt.matches('[data-bleibt]');
+/** Das oberste, das zugehen soll, auch wenn die Frage darüber liegt. */
+function zuoberst() {
+	const blatt = oberstes();
+	return blatt && bleibt(blatt) ? [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((b) => !bleibt(b)).at(-1) : blatt;
+}
+
 /** So lange darf ein Blatt hinausfahren. */
 const GEHT_MS = 1200;
 /** Und so lange wartet es auf die Antwort, ob Getipptes weg kann. */
@@ -56,7 +64,7 @@ async function ist_zu(blatt: HTMLDialogElement): Promise<boolean> {
 	let bis = Date.now() + GEHT_MS;
 	while (blatt.open) {
 		// Liegt etwas darüber, fragt es gerade nach.
-		if (document.elementFromPoint(1, 1)?.closest('dialog') !== blatt) bis = Date.now() + GEHT_MS;
+		if (zuoberst() !== blatt) bis = Date.now() + GEHT_MS;
 		if (Date.now() > Math.min(bis, ende)) return false;
 		await new Promise((weiter) => setTimeout(weiter, 50));
 	}
@@ -67,12 +75,12 @@ async function ist_zu(blatt: HTMLDialogElement): Promise<boolean> {
  * Ein Tipp auf eine Mitteilung führt weg von hier, auch wenn gerade ein Blatt offen ist. Führt er auf
  * dieselbe Art Seite, etwa von einem Gerät zum anderen, baut SvelteKit sie nicht neu: Das Blatt des
  * einen bliebe offen und gehörte danach zum anderen, und „Sichern“ schriebe dorthin. Deshalb gehen
- * zuerst alle Blätter zu, wie mit Escape. Fragt eins, ob Getipptes weg kann, entscheidet die Antwort.
+ * zuerst alle Blätter zu, wie mit Escape, nur die Frage beim Anklopfen nicht. Fragt eins, ob Getipptes weg kann, entscheidet die Antwort.
  * `false`: Man bleibt, wo man ist.
  */
 export async function blaetter_zu(): Promise<boolean> {
 	for (let mal = 0; mal < 6; mal++) {
-		const blatt = document.elementFromPoint(1, 1)?.closest('dialog');
+		const blatt = zuoberst();
 		if (!blatt) return true;
 		schliessen(blatt);
 		if (!(await ist_zu(blatt))) return false;

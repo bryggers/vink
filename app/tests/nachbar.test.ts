@@ -1,4 +1,4 @@
-/** Aus der eigenen Adresse die der Nachbarn (lib/nachbar.ts). In allen drei Apps derselbe Test. */
+/** Aus der eigenen Adresse die der Nachbarn (lib/nachbar.ts). In allen vier Apps derselbe Test. */
 import { expect, it } from 'vitest';
 import { ist_zahl, nachbar, nachbarn } from '#lib/nachbar';
 

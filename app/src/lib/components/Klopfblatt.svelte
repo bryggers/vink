@@ -19,6 +19,7 @@
 		satz,
 		klopft = false,
 		fertig = false,
+		bleibt = false,
 		children,
 		onschliessen,
 		onweg
@@ -33,6 +34,8 @@
 		/** Es ist noch offen: Das linke Symbol stupst, und die Punkte laufen. */
 		klopft?: boolean;
 		fertig?: boolean;
+		/** Auch wenn man über eine Mitteilung woandershin geht (lib/zurueck.ts). */
+		bleibt?: boolean;
 		children: Snippet;
 		onschliessen: () => void;
 		/** Ist hinausgefahren und zu. */
@@ -74,6 +77,7 @@
 	use:schliessbar={onschliessen}
 	aria-labelledby={kennung}
 	data-klopfen
+	data-bleibt={bleibt || undefined}
 	onclose={() => {
 		if (dialog?.open) return;
 		auftritt().aufraeumen();
