@@ -45,8 +45,9 @@ Aus Pleje geht es genauso. Die Adresse steht dabei: Unter einer geteilten Domain
 etwa `vink.duckdns.org`, kann `pleje.duckdns.org` jemand anderem gehören. Verbinde
 und erlaube nur, was du kennst.
 
-Fehlt **Gefunden**, läuft Vink unter einer IP-Adresse, die Namen passen nicht
-zusammen, oder der Server erreicht Pleje nicht. Auch `vink-mueller.duckdns.org` genügt
+Fehlt **Gefunden**, prüfe die Ports und die Namen. Aus einem Container
+verweist `localhost` auf ihn selbst. Verwende eine Adresse, die beide Apps
+erreichen können. Auch `vink-mueller.duckdns.org` genügt
 nicht, weil sich `pleje-mueller` jeder holen könnte. Dann geht es mit einem Schlüssel:
 
 1. In Pleje auf dein Profilbild, dann **Schlüssel**. Einen Schlüssel „Vink“
