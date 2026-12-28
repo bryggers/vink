@@ -1331,11 +1331,18 @@ html.einstellungen-offen body {
 		view-transition-name: hinweis;
 	}
 	/* Oben bleiben die beiden Ecken auch stehen: „‹ …“ und die Knöpfe rechts blenden an ihrem Platz über, nur der Inhalt schiebt. */
-	html[data-richtung] .leiste > .ecke:nth-of-type(1) {
+	html[data-richtung] .leiste:where(:has(.zurueck)) > .ecke:nth-of-type(1) {
 		view-transition-name: ecke-links;
 	}
 	html[data-richtung] .leiste > .ecke:nth-of-type(2) {
 		view-transition-name: ecke-rechts;
+	}
+	/* In den Bereichen steht an der Stelle von „‹ …“ der große Titel und schiebt mit der Seite: „‹ …“ kommt, wenn er weg ist, und geht, ehe er kommt. */
+	::view-transition-new(ecke-links):only-child {
+		animation: blende 0.2s 0.14s both;
+	}
+	::view-transition-old(ecke-links):only-child {
+		animation: blende-weg 0.09s both;
 	}
 	/* So und nicht anders: Mit bewegter Gruppe wandert die Leiste in Safari weg, ohne das alte Bild darin verschwindet sie. */
 	::view-transition-group(leiste),

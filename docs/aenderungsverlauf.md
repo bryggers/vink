@@ -2,6 +2,12 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.6.1 (2026-12-28)
+
+- **Der Titel steht auf der Höhe des Profilbilds.** In „Aktiv“, „Verlauf“, „Stumm“ und „Regeln“ stand er bisher eine Zeile tiefer, jetzt passt mehr auf den Schirm. Auf iPad und Mac steht er neben „Vink“ in der Seitenleiste auf einer Linie. Reicht der Platz bei sehr großer Schrift nicht, rückt er wieder darunter.
+
+Einzustellen ist nichts, und eine Migration gibt es nicht.
+
 ## 0.6.0 (2026-12-28)
 
 - 2026-12-28: **Installation mit Docker Compose.** Die Standarddatei sichert nachts die Datenbank

@@ -92,6 +92,9 @@ Was man dabei leicht wieder kaputtmacht:
 
 ## Entscheidungen
 
+- **Der Titel eines Bereichs steht auf der Höhe des Profilbilds,** auf
+  Unterseiten unter „‹ …“ (`Seite.svelte`). Links oben steht in den Bereichen
+  deshalb kein Knopf. Passt der Titel nicht neben die Knöpfe, steht er darunter.
 - **Verschluckt iOS den Tipp auf eine Mitteilung, springt Vink nicht von selbst.**
   Angetippt und weggewischt sieht für die App gleich aus. Sie fragt deshalb
   unten nach (`lib/angetippt.ts`), statt jemanden auf eine Seite zu schicken,
