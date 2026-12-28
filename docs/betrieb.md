@@ -16,7 +16,7 @@ Wer lieber bei einer bestimmten Fassung bleibt, trägt sie in `.env` ein, etwa
 `VINK_IMAGE=ghcr.io/bryggers/vink:0.5`. Welche es gibt, steht bei den
 [Releases](https://github.com/bryggers/vink/releases).
 
-## Nächtliche Sicherung
+## Sicherung
 
 Mit der Standarddatei läuft ein dritter Dienst. Er sichert zwischen 3 und 4 Uhr
 die mitgelieferte Datenbank und das Volume `geheim`. Er prüft den Dump und

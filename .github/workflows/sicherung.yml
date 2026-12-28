@@ -36,7 +36,15 @@ jobs:
           # Ist es beim Start gerade drei Uhr, ist der Tagesstand schon da.
           if sudo test -d "$ziel"; then sudo mv "$ziel" /tmp/beim-start; fi
           db "create table probe (zahl integer); insert into probe values (42)"
+          fremd=sicherungen/vink-2001-02-03
+          alt=sicherungen/vink-2001-02-04
+          sudo mkdir -p "$fremd" "$alt/geheim"
+          sudo touch "$fremd/behalten" "$alt/SHA256SUMS" "$alt/daten.dump" "$alt/geheim/db_passwort"
+          sudo touch -d '35 days ago' "$fremd" "$alt"
           sichern jetzt
+          sudo test -f "$fremd/behalten"
+          sudo test ! -e "$alt"
+          if sichern jetzt; then echo 'Tagesstand überschrieben'; exit 1; fi
           if sichern zurueck "$tag"; then echo 'Nicht leere Datenbank überschrieben'; exit 1; fi
           test "$(db 'select zahl from probe')" = 42
           docker compose down -v

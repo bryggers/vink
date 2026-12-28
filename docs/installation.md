@@ -1,6 +1,6 @@
 # Installation
 
-Vink besteht aus zwei Containern: der App und einer PostgreSQL-Datenbank.
+Die Standarddatei startet Vink, PostgreSQL und die nächtliche Sicherung.
 Das Abbild `ghcr.io/bryggers/vink` gibt es für amd64 und arm64.
 
 ## Mit Docker Compose
@@ -39,7 +39,7 @@ erledigen.
 - **Noch keine Überwachung:** [docker/beispiele/komplett](../docker/beispiele/komplett/LIESMICH.md)
   bringt node-exporter, VictoriaMetrics, vmalert und Alertmanager mit, fertig
   verbunden.
-- **Eigene Datenbank:** `DATABASE_URL` in `.env` setzen und den Dienst `db`
+- **Eigene Datenbank:** `DATABASE_URL` in `.env` setzen und die Dienste `db` und `sicherung`
   samt `depends_on` aus der Compose-Datei nehmen. Seine Tabellen legt Vink
   beim Start selbst an. Getestet ist PostgreSQL 18.
 - **Selbst gebautes Abbild:** im geklonten Repo `docker build -t vink:lokal app`,
