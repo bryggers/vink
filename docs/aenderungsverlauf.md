@@ -6,7 +6,7 @@ Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
 - Endet eine stummgeschaltete Warnung, weil derselbe Alarm kritisch wird, steht unter „Stumm“ nicht mehr „Zuletzt: Der Strom ist weg“. Das las sich wie Entwarnung. Jetzt steht dort, was der kritische sagt.
 - Nach einem Netzausfall kam die Zusammenfassung der Nacht manchmal bis zu einer Viertelstunde zu spät, wenn der Push-Dienst unter mehreren Adressen steht.
-- **Dunkles Symbol für den Home-Bildschirm.** Wer das Symbol auch im hellen Stil dunkel haben möchte, wählt in Safari unter `/dunkel/akzent.html` zwischen einem farbigen Detail und dem ganzen Zeichen in Farbe. Das bisherige Symbol bleibt unverändert.
+- **Dunkles Symbol für den Home-Bildschirm.** Wer das Symbol auch im hellen Stil dunkel haben möchte, öffnet in Safari `/dunkel/farbe.html` und fügt das Zeichen in der App-Farbe hinzu. Das bisherige Symbol bleibt unverändert.
 
 Einzustellen ist nichts, und eine Migration gibt es nicht.
 

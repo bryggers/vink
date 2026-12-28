@@ -8,33 +8,15 @@
 }
 body { margin: 0; }
 main { max-width: 28rem; margin: auto; padding: 32px 16px; }
+header { text-align: center; margin-bottom: 24px; }
+header img { display: block; margin: 0 auto 22px; border-radius: 22.5%; }
 .app { color: var(--akzent); font-weight: 600; margin: 0; }
 h1 { margin: 4px 0 12px; font-size: 2rem; line-height: 1.12; letter-spacing: -.03em; }
-h2 { font-size: 1.25rem; margin: 24px 0 8px; }
 p, ol { margin: 0 0 16px; }
 ol { padding-left: 1.4em; }
 li { padding-left: 4px; margin-bottom: 8px; }
 li::marker { font-weight: 600; color: var(--akzent); }
 a { color: var(--akzent); }
 a:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
-nav { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7.5rem),1fr)); gap: 12px; margin: 24px 0; }
-nav a {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 12px;
-  padding: 16px 6px 12px;
-  background: #1c1c1e;
-  color: inherit;
-  border-radius: 26px;
-  text-decoration: none;
-  text-align: center;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-nav img { border-radius: 22.5%; max-width: 100%; height: auto; }
-nav [aria-current] { outline: 2px solid currentColor; outline-offset: -2px; color: var(--akzent); }
-nav [aria-current] span::before { content: '✓ '; }
-nav [aria-current]:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .hinweis { color: #bcbcc2; font-size: .9rem; }
 #start { display: inline-block; line-height: 44px; }
