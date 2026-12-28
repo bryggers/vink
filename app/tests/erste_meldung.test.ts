@@ -38,7 +38,7 @@ const { WebPushError } = (await import('web-push')) as unknown as { WebPushError
 type Post = { an: string; um: number; eilt: boolean; daneben?: boolean; marke?: string; ttl: number; titel: string; text: string; pfad: string; schwere: string; aktiv?: number; folge: number; nr: string };
 let post: Post[] = [];
 /** Wie es dem Push-Dienst mit einem Gerät geht. Eine Zahl ist sein Status, eine Funktion sagt, wann er weitermacht. */
-let zustand: Record<string, 'haengt' | 'langsam' | 'reisst' | 'kein Netz' | 'antwortet nicht' | number | (() => Promise<void>)> = {};
+let zustand: Record<string, 'haengt' | 'langsam' | 'reisst' | 'kein Netz' | 'keine Adresse' | 'antwortet nicht' | number | (() => Promise<void>)> = {};
 let ersatz: Awaited<ReturnType<typeof gegenstelle>>;
 let ersatz_geht = true;
 /** Nur Endpunkte, die noch kein Test benutzt hat: Vink merkt sich eine Weile, wer geschwiegen hat. */
@@ -63,6 +63,8 @@ beforeEach(async () => {
 		if (z === 'langsam') await new Promise((f) => setTimeout(f, 3000));
 		if (z === 'reisst') throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
 		if (z === 'kein Netz') throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' });
+		// So wirft es Node, wenn der Push-Dienst mehrere Adressen hat (abruf.test.ts).
+		if (z === 'keine Adresse') throw Object.assign(new AggregateError([]), { code: 'ETIMEDOUT' });
 		if (typeof z === 'number') throw new WebPushError('Received unexpected response code', z);
 		post.push({ an, um: Date.now(), eilt: urgency === 'high', ttl: TTL, ...JSON.parse(inhalt) });
 		// Es kam an, nur Vink erfährt es nicht.
@@ -3173,7 +3175,9 @@ describe('Was ein Gerät erst später bekommt, sagt, was dann gilt', () => {
 				['Der Push-Dienst kann gerade nicht', 10, 503],
 				['Der Push-Dienst kann gerade nicht', 11, 503],
 				['Es kommt keine Verbindung zustande', 10, 'kein Netz'],
-				['Es kommt keine Verbindung zustande', 11, 'kein Netz']
+				['Es kommt keine Verbindung zustande', 11, 'kein Netz'],
+				['Keine seiner Adressen nimmt eine an', 10, 'keine Adresse'],
+				['Keine seiner Adressen nimmt eine an', 11, 'keine Adresse']
 			] as const)('%s: Nach %i Minuten geht es wieder, dann kommt sie gleich und klingelt', async (_, n, warum) => {
 				zustand.ipad = warum;
 				await morgens(n);

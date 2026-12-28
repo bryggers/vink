@@ -67,6 +67,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 	const neben = (a: (typeof feuernd)[number]) => einzelne.filter((x) => wer.get(x) !== wer.get(a));
 	// Sagen zwei Alarme einer Regel dasselbe, etwa „Startet ständig neu“, unterscheiden sie nur die Labels.
 	const worte = (a: (typeof feuernd)[number]) => `${a.name}\n${ohne_messwert(a)}`;
+	const ohne_schwere = (a: (typeof feuernd)[number]) => JSON.stringify([a.name, ...Object.entries(a.labels).filter(([k]) => k !== 'severity').sort()]);
 	const gesagt = new Map<string, Set<string>>();
 	for (const [a, w] of wer) gesagt.set(worte(a), (gesagt.get(worte(a)) ?? new Set()).add(w));
 
@@ -75,6 +76,8 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 		const name = name_aus(s);
 		const wartung = s.comment === WARTUNG_KOMMENTAR;
 		const umfang = umfang_lesen([s.matchers], umfeld);
+		// Endet die Warnung, weil es kritisch wurde, ist es nicht vorbei: „Zuletzt: Akku 15 %“ läse sich wie Entwarnung. Dann stehen da die Worte von jetzt.
+		const noch = einer && !getroffen.length ? feuernd.find((x) => ohne_schwere(x) === ohne_schwere(einer)) : undefined;
 		// Überschrift wie in der Mitteilung. Nennt die Regel darin das Gerät, trägt jeder Alarm eine andere, und keine gilt für alle.
 		const [ueberschrift_aller, ...weitere] = new Set(bekannt.map(ueberschrift));
 		const titel = wartung ? 'Wartung' : ueberschrift_aller && !weitere.length ? ueberschrift_aller : (name ?? 'Mehrere Alarme');
@@ -89,7 +92,7 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			titel,
 			heisst: einer ? benannt(einer, neben(einer)) : titel,
 			// Dieselben Worte wie auf „Aktiv“, denn Labels sagen oft nur dem Programm etwas, das sie schreibt. Nach dem Ende stimmen sie nicht mehr: „Zuletzt: Der Strom ist weg“.
-			zeile: einer && beschreibung(einer) && gesagt.get(worte(einer))?.size === 1 ? `${getroffen.length ? '' : 'Zuletzt: '}${beschreibung(einer)}` : null,
+			zeile: einer && beschreibung(einer) && gesagt.get(worte(einer))?.size === 1 ? (noch && beschreibung(noch)) || `${getroffen.length ? '' : 'Zuletzt: '}${beschreibung(einer)}` : null,
 			wartung,
 			geplant: false,
 			// Über die Schnittstelle kann eine Wartung auch Kritisches stummschalten.

@@ -497,7 +497,8 @@ export async function nachtruhe_pruefen(jetzt = new Date()) {
 const ZUSAMMENFASSUNG = 'nachtruhe';
 /**
  * Kam vom Push-Dienst keine Antwort, ist die Zusammenfassung vielleicht trotzdem da. Dann schickt
- * Vink sie immer seltener noch einmal, nach zwei Minuten, vier, acht und dann alle fünfzehn:
+ * Vink sie immer seltener noch einmal, nach zwei Minuten, vier, acht und dann alle fünfzehn.
+ * Riss die Verbindung zweimal ab, zählt der Anlauf doppelt (`an_geraet`), dann nach vier und fünfzehn.
  * Klingeln tut sie nicht mehr, aber sie läge sonst jede Minute wieder obenauf.
  */
 function liegt_wohl_da(g: PushAnmeldung, jetzt: Date): boolean {

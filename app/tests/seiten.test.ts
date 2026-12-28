@@ -213,6 +213,21 @@ describe('Einer von mehreren heißt wie sein Gerät, sonst läse es sich, als w�
 		expect(await unter_stumm()).toEqual([[summary, `Zuletzt: ${zeile('Fensterkontakt Bad')}`, summary]]);
 	});
 
+	it('ohne „Zuletzt“, wenn die Warnung nur endet, weil es kritisch wurde: Vorbei ist es dann nicht', async () => {
+		const labels = { instanz: '9f574e065cef1589', quelle: 'nord' };
+		const bad = await funk('Fensterkontakt Bad', { ...labels, severity: 'warning' });
+		await schalten(bad, 'dieser');
+		await vorbei(bad);
+		// Dasselbe aus einer anderen Quelle ist nicht dasselbe.
+		await funk('Fensterkontakt Bad', { ...labels, severity: 'warning', quelle: 'sued' });
+		expect((await unter_stumm()).map(([, z]) => z)).toEqual([`Zuletzt: ${zeile('Fensterkontakt Bad')}`]);
+		// Mit den Worten von jetzt: Der Messwert von vorhin stimmt nicht mehr.
+		const ernst = await funk('Fensterkontakt Bad', { ...labels, severity: 'critical' }, { schwere: 'critical', annotationen: { summary, description: 'Noch 2 % Batterie.' } });
+		expect((await unter_stumm()).map(([, z]) => z)).toEqual(['Noch 2 % Batterie.']);
+		await vorbei(ernst);
+		expect((await unter_stumm()).map(([, z]) => z)).toEqual([`Zuletzt: ${zeile('Fensterkontakt Bad')}`]);
+	});
+
 	it('sind zwei stumm und beide vorbei, heißt jeder weiter wie sein Gerät', async () => {
 		for (const d of ['Fensterkontakt Bad', 'Bewegungsmelder Flur']) {
 			const id = await funk(d);

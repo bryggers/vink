@@ -2,6 +2,13 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.5.3 (2026-12-28)
+
+- Endet eine stummgeschaltete Warnung, weil derselbe Alarm kritisch wird, steht unter „Stumm“ nicht mehr „Zuletzt: Der Strom ist weg“. Das las sich wie Entwarnung. Jetzt steht dort, was der kritische sagt.
+- Nach einem Netzausfall kam die Zusammenfassung der Nacht manchmal bis zu einer Viertelstunde zu spät, wenn der Push-Dienst unter mehreren Adressen steht.
+
+Einzustellen ist nichts, und eine Migration gibt es nicht.
+
 ## 0.5.2 (2026-12-28)
 
 Beim Anklopfen nachgebessert:

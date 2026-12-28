@@ -127,13 +127,16 @@ export async function abrufen(z: Ziel, pfad: string, init: Anfrage = {}): Promis
 /** Die Verbindung kam gar nicht erst zustande: Geschickt ist dann sicher nichts. */
 export class NichtErreicht extends AbrufFehler {}
 const NIE_VERBUNDEN = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'];
-/** Dasselbe, wo es nicht `fetch` war: Da steht der Grund am Fehler selbst. */
-export const nie_verbunden = (f: unknown) => NIE_VERBUNDEN.includes(String((f as { code?: unknown } | null)?.code));
+/**
+ * Dasselbe, wo es nicht `fetch` war: Da steht der Grund am Fehler selbst. Hat das Ziel mehrere Adressen, probiert Node sie durch. Nimmt keine die
+ * Verbindung an, wirft es alles in einem `AggregateError`, und dessen `code` nennt nur die erste, etwa `ETIMEDOUT`.
+ */
+export const nie_verbunden = (f: unknown) => f instanceof AggregateError || NIE_VERBUNDEN.includes(String((f as { code?: unknown } | null)?.code));
 
 function abgebrochen(wo: string, f: unknown, ms = 8000): AbrufFehler {
 	if (f instanceof Error && f.name === 'TimeoutError') return new Verstummt(wo, ms);
 	const grund = ursache(f);
-	return new (NIE_VERBUNDEN.includes(grund) ? NichtErreicht : AbrufFehler)(`${wo}: ${grund}`, 0);
+	return new (nie_verbunden((f as Error | null)?.cause) ? NichtErreicht : AbrufFehler)(`${wo}: ${grund}`, 0);
 }
 
 /** `fetch` sagt nur „fetch failed“; der Grund steckt in `cause`. */
