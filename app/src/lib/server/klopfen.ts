@@ -171,10 +171,13 @@ async function anklopfen(app: Partner, url: string, b: Wer): Promise<Lage> {
 	// Jemand hat sie inzwischen woanders verbunden, und die Seite hier wusste es noch nicht.
 	if (await hier.verbindung(app)) return { stand: 'verbunden' };
 	await weggehen(app);
-	const paar = nachbarn(hier.adressen(), hier.app, app).find((n) => n.dort === url);
-	const da = paar && (await ansehen(app, paar));
-	if (!da) throw new hier.Fehler(`${name} antwortet gerade nicht.`, 422);
-	if (!da.klopfen) throw new hier.Fehler(`Anklopfen geht bei diesem ${name} nicht, nur von Hand.`, 409);
+	// Zwei eigene Adressen können dasselbe Ziel ergeben. Wie bei der Suche zählt
+	// das Paar, dessen Rückadresse der Nachbar tatsächlich erkennt.
+	const paare = nachbarn(hier.adressen(), hier.app, app).filter((n) => n.dort === url);
+	const antworten = await Promise.all(paare.map((n) => ansehen(app, n)));
+	if (!antworten.some(Boolean)) throw new hier.Fehler(`${name} antwortet gerade nicht.`, 422);
+	const paar = paare.find((_, i) => antworten[i]?.klopfen);
+	if (!paar) throw new hier.Fehler(`Anklopfen geht bei diesem ${name} nicht, nur von Hand.`, 409);
 	const { id, klartext: schluessel } = await hier.schluessel(app, b.id);
 	const uhr = setTimeout(() => void ablaufen(h), FRIST.hinaus);
 	uhr.unref?.();
@@ -287,8 +290,8 @@ export async function gaeste(): Promise<Gast[]> {
 }
 
 /**
- * Könnte es klopfen? Dann hält eine offene Seite eine Leitung (components/Klopft.svelte). Sind alle verbunden oder ist die eigene Adresse
- * eine IP, nicht. Steht schon eine Frage da, auch dann: Sonst ginge sie nicht von selbst wieder weg.
+ * Könnte es klopfen? Dann hält eine offene Seite eine Leitung (components/Klopft.svelte). Sind alle verbunden oder gibt es keine mögliche
+ * Nachbaradresse, nicht. Steht schon eine Frage da, auch dann: Sonst ginge sie nicht von selbst wieder weg.
  */
 export const kann_klopfen = async () =>
 	herein.size > 0 || (await Promise.all(PARTNER.map(async (app) => nachbarn(hier.adressen(), hier.app, app).length > 0 && !(await hier.verbindung(app))))).includes(true);

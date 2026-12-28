@@ -27,3 +27,30 @@ it('die Zahl hat zwei Stellen und keine Null vorn', () => {
 	expect(['10', '47', '99'].every(ist_zahl)).toBe(true);
 	expect(['07', '7', '100', '4 7', 47, null, '４７'].some(ist_zahl)).toBe(false);
 });
+
+it('wechselt auf einem Rechner die Standardports in beiden Richtungen', () => {
+	const ports = { styr: 3000, pleje: 3100, vink: 3300, kvit: 3400 };
+	const apps = Object.keys(ports) as (keyof typeof ports)[];
+	for (const ich of apps) for (const wer of apps) {
+		if (ich === wer) continue;
+		for (const host of ['192.0.2.1', '[2001:db8::1]', 'haus.lan', 'haus.example.net', ich + '.lan']) {
+			const hier = 'https://' + host + ':' + ports[ich];
+			const dort = 'https://' + host.replace(ich + '.lan', wer + '.lan') + ':' + ports[wer];
+			expect(nachbar(hier, ich, wer)).toBe(dort);
+			expect(nachbar(dort, wer, ich)).toBe(hier);
+		}
+	}
+});
+it('bewahrt den Rückweg bei gleichem Docker-Port und verschiedenen Namen', () => {
+	expect(nachbarn(['http://styr:3000'], 'styr', 'pleje')).toContainEqual({ eigene: 'http://styr:3000', dort: 'http://pleje:3000' });
+	expect(nachbar('http://pleje:3000', 'pleje', 'styr')).toBe('http://styr:3000');
+});
+it('rät bei mehrdeutigen Namen und freien Ports keine Adresse', () => {
+	for (const a of ['http://vink.lan:3100', 'http://pleje-vink.lan:3100', 'http://haus.lan:8443', 'http://haus.lan:3300', 'ftp://haus.lan:3100']) {
+		expect(nachbarn([a], 'pleje', 'vink')).toEqual([]);
+	}
+});
+it('behält den DNS-Schlusspunkt und tauscht keine Teile von Punycode aus', () => {
+	expect(nachbar('http://pleje.lan.:3100', 'pleje', 'vink')).toBe('http://vink.lan.:3300');
+	expect(nachbar('http://büro-pleje.lan:3100', 'pleje', 'vink')).toBe(new URL('http://büro-pleje.lan:3300').origin);
+});

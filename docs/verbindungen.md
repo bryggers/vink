@@ -31,8 +31,11 @@ Vertippt? **Rückgängig** nimmt den Wechsel überall zurück.
 
 ## Pleje
 
-Unterscheiden sich die Adressen nur im Namen, etwa `vink.example.org` und
-`pleje.example.org`, findet Vink Pleje selbst:
+Ein Beispiel für Vink und Pleje. Auf einem Rechner genügt ein gemeinsamer Hostname
+oder eine IP mit den Standardports (Styr 3000, Pleje 3100, Vink 3300, Kvit 3400).
+Auch getrennte Namen wie `vink.example.net` und `pleje.example.net` gehen.
+Beide Adressen müssen aus den Containern erreichbar sein. Prüfe vor dem Verbinden
+die angezeigte Adresse und vergleiche die Zahl auf beiden Seiten. Dann findet Vink Pleje selbst:
 
 1. In Vink **Profilbild › Apps**. Unter **Gefunden** bei Pleje auf
    **Verbinden**, Vink zeigt eine Zahl.

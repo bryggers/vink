@@ -4,6 +4,9 @@ Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
 ## Noch ohne Nummer
 
+- 2026-12-28: **Installation mit Docker Compose.** Die Standarddatei sichert nachts die Datenbank
+  und die Schlüssel. Einstellungen stehen in `.env`. Apps auf demselben Rechner finden sich
+  auch über ihre Standardports. Die Dateien fürs Anklopfen kommen aus Pleje.
 - Vink gibt es fertig gebaut für amd64 und arm64: `ghcr.io/bryggers/vink`. Zum Installieren genügt die Compose-Datei, das Repo braucht man
   nicht mehr.
 - Die mitgelieferten Compose-Dateien nehmen Port 3300 statt 3000. Den hatten Styr, Kvit und Grafana auch, auf einem Rechner stießen sie

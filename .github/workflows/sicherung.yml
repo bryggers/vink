@@ -1,0 +1,51 @@
+name: Erster Start und Sicherung
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  wiederherstellen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VINK_IMAGE: app:probe
+      TZ: Etc/UTC
+    defaults:
+      run:
+        working-directory: docker
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t app:probe ../app
+      - name: Auf leerer Datenbank starten
+        run: |
+          echo 'HAUSHALT_NAME=Beispiel' > .env
+          docker compose up -d --wait --wait-timeout 180
+          docker compose exec -T vink sh -ec 'test "$HAUSHALT_NAME" = Beispiel'
+          curl -fsSL http://127.0.0.1:3300/ -o /tmp/start
+          test -s /tmp/start
+          docker compose exec -T vink sha256sum /geheim/vapid.json > /tmp/schluessel
+      - name: Bestand, Schlüssel und Abbruch bei defektem Dump prüfen
+        run: |
+          db() { docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -At -U vink -d vink -c "$1"; }
+          sichern() { docker compose run --rm -T sicherung "$@"; }
+          tag=$(date +%F)
+          ziel="sicherungen/vink-$tag"
+          docker compose stop sicherung
+          # Ist es beim Start gerade drei Uhr, ist der Tagesstand schon da.
+          if sudo test -d "$ziel"; then sudo mv "$ziel" /tmp/beim-start; fi
+          db "create table probe (zahl integer); insert into probe values (42)"
+          sichern jetzt
+          if sichern zurueck "$tag"; then echo 'Nicht leere Datenbank überschrieben'; exit 1; fi
+          test "$(db 'select zahl from probe')" = 42
+          docker compose down -v
+          sudo mv "$ziel/daten.dump" /tmp/dump
+          sudo touch "$ziel/daten.dump"
+          if sichern zurueck "$tag"; then echo 'Kaputter Dump akzeptiert'; exit 1; fi
+          sudo mv /tmp/dump "$ziel/daten.dump"
+          sichern zurueck "$tag"
+          docker compose up -d --wait --wait-timeout 180
+          test "$(db 'select zahl from probe')" = 42
+          docker compose exec -T vink sha256sum /geheim/vapid.json | cmp /tmp/schluessel -
+          curl -fsS http://127.0.0.1:3300/gesundheit >/dev/null

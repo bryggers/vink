@@ -77,6 +77,8 @@ export function nebenan(o: Nebenan = {}) {
 		const r: Ruf = { method: init.method ?? 'GET', url: url.href, auth: new Headers(init.headers).get('authorization'), typ: new Headers(init.headers).get('content-type'), body: typeof init.body === 'string' ? JSON.parse(init.body) : null };
 		rufe.push(r);
 		await o.vorher?.();
+		// Im internen Docker-Netz lauschen alle auf demselben Port.
+		if (url.hostname.endsWith('-intern') && url.port !== '3000') throw new TypeError('fetch failed');
 		const app = url.hostname.split('.')[0].replace('-intern', '') as App;
 		if (!wie || !(app in NAMEN)) throw new TypeError('fetch failed');
 		const { KLOPF, KEY } = seine(app);
@@ -162,13 +164,23 @@ export function klopf_tests({ er, einseitig, rufen, anfang, adressen, eintragen,
 				nebenan({ wie });
 				expect(await ihn()).toEqual([]);
 			}
-			adressen('http://192.168.1.5:3000');
+			adressen('http://192.168.1.5:8443');
 			const ohne = nebenan();
 			expect([await ihn(), ohne.rufe]).toEqual([[], []]);
 			adressen(HIER);
 			await eintragen({ url: DORT, schluessel: key(KEY) });
 			const w = nebenan();
 			expect([await ihn(), w.rufe.filter((r) => r.url.startsWith(DORT))]).toEqual([[], []]);
+		});
+		it('benutzt von zwei Rückadressen zum selben Ziel die erkannte', async () => {
+			const port = { pleje: 3100, styr: 3000, kvit: 3400, vink: 3300 };
+			const alt = `http://${ich}.lan:${port[er]}`;
+			const ziel = `http://${er}.lan:${port[er]}`;
+			adressen(alt, `http://${ich}.lan:${port[ich]}`);
+			const w = nebenan({ kennt: (von) => von === alt });
+			expect(await ihn()).toEqual([{ app: er, url: ziel, klopfen: true }]);
+			await klopfen(er, ziel, anna);
+			expect(w.was('POST /api/v1/anklopfen').map((r) => r.body.url)).toEqual([alt]);
 		});
 		it('Antwortet sie unter zwei Adressen, steht die da, unter der sie aufmacht', async () => {
 			adressen(HIER, `http://${ich}-intern:3000`);

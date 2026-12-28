@@ -16,7 +16,33 @@ Wer lieber bei einer bestimmten Fassung bleibt, trägt sie in `.env` ein, etwa
 `VINK_IMAGE=ghcr.io/bryggers/vink:0.5`. Welche es gibt, steht bei den
 [Releases](https://github.com/bryggers/vink/releases).
 
-## Sicherung
+## Nächtliche Sicherung
+
+Mit der Standarddatei läuft ein dritter Dienst. Er sichert zwischen 3 und 4 Uhr
+die mitgelieferte Datenbank und das Volume `geheim`. Er prüft den Dump und
+löscht erst nach einer erfolgreichen Sicherung Stände ab 30 Tagen.
+Pro Tag gibt es einen Stand. Vorzeitig sichern geht mit
+`docker compose run --rm sicherung jetzt`. Die Meldungen stehen in
+`docker compose logs sicherung`.
+
+Kopiere `sicherungen/`, die Compose-Datei und deine `.env` regelmäßig
+verschlüsselt auf einen anderen Rechner. Die Dateien enthalten Schlüssel.
+Für eine externe Datenbank brauchst du eine eigene Sicherung.
+
+Auf einem leeren Rechner vor dem ersten Start die Dateien zurückkopieren.
+Das Datum aus `sicherungen/vink-JJJJ-MM-TT` einsetzen.
+
+```sh
+docker compose run --rm sicherung zurueck 2026-12-28
+docker compose up -d
+```
+
+Der erste Befehl startet die Datenbank, prüft die Prüfsummen und spielt den
+Stand in einer Transaktion ein. Die Datenbank behält ihr neues Passwort.
+Die Schlüssel für Mitteilungen kommen aus der Sicherung. Bei vorhandenen
+Tabellen bricht der Befehl ab.
+
+## Alternative mit eigener Sicherung
 
 Wichtig sind zwei Dinge: die Datenbank und `/geheim` mit dem
 Datenbank-Passwort und den VAPID-Schlüsseln. Beides sichert
