@@ -1,23 +1,23 @@
 # Installation
 
 Vink besteht aus zwei Containern: der App und einer PostgreSQL-Datenbank.
-Das Abbild baut sich auf amd64 und arm64.
+Das Abbild `ghcr.io/bryggers/vink` gibt es für amd64 und arm64.
 
 ## Mit Docker Compose
 
 Voraussetzung ist Docker mit Compose ab 2.24.
 
 ```sh
-git clone https://github.com/bryggers/vink.git
-cd vink/docker
-echo 'ORIGIN=http://192.168.1.20:3000' > .env   # Adresse dieses Rechners
-docker compose up -d --build
+mkdir vink && cd vink
+curl -LO https://raw.githubusercontent.com/bryggers/vink/main/docker/docker-compose.yml
+echo 'ORIGIN=http://192.168.1.20:3300' > .env   # Adresse dieses Rechners
+docker compose up -d
 ```
 
 `ORIGIN` ist die Adresse, unter der du Vink im Browser öffnest, mit Port und
 ohne Schrägstrich am Ende. Stimmt sie nicht, lassen sich keine Formulare
 abschicken; Vink weist auf der Anmeldeseite darauf hin. Ohne `.env` gilt
-`http://localhost:3000`.
+`http://localhost:3300`.
 
 Beim ersten Start entstehen von selbst:
 
@@ -42,6 +42,8 @@ erledigen.
 - **Eigene Datenbank:** `DATABASE_URL` in `.env` setzen und den Dienst `db`
   samt `depends_on` aus der Compose-Datei nehmen. Seine Tabellen legt Vink
   beim Start selbst an. Getestet ist PostgreSQL 18.
+- **Selbst gebautes Abbild:** im geklonten Repo `docker build -t vink:lokal app`,
+  dann `VINK_IMAGE=vink:lokal` in `.env`.
 - **Ohne Docker:** mit Node.js 26 in `app/` nacheinander `npm ci`,
   `npm run build`, `npm run db:migrate` und `npm start`. Alle
   Einstellungen kommen aus der Umgebung, `DATABASE_URL` schon beim Bauen.
@@ -61,11 +63,11 @@ selbst kümmert:
 
 ```
 vink.example.org {
-	reverse_proxy 127.0.0.1:3000
+	reverse_proxy 127.0.0.1:3300
 }
 ```
 
-Dazu in `docker/.env`:
+Dazu in `.env`:
 
 ```sh
 ORIGIN=https://vink.example.org

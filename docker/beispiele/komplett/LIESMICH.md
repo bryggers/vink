@@ -10,7 +10,7 @@ node-exporter ─> VictoriaMetrics <─ vmalert ─> Alertmanager ─> Vink ─>
 
 | Dienst | Was | Von außen |
 |---|---|---|
-| `vink` | Die App | Port 3000 |
+| `vink` | Die App | Port 3300 |
 | `db` | PostgreSQL für Vink | nein |
 | `alertmanager` | Bündelt Alarme und schickt sie an Vink | nein |
 | `vmalert` | Prüft die Regeln aus [regeln/](regeln/) | nein |
@@ -22,8 +22,8 @@ node-exporter ─> VictoriaMetrics <─ vmalert ─> Alertmanager ─> Vink ─>
 ```sh
 git clone https://github.com/bryggers/vink.git
 cd vink/docker/beispiele/komplett
-echo 'ORIGIN=http://192.168.1.20:3000' > .env   # Adresse dieses Rechners
-docker compose up -d --build
+echo 'ORIGIN=http://192.168.1.20:3300' > .env   # Adresse dieses Rechners
+docker compose up -d
 ```
 
 Dann die Adresse öffnen und das erste Konto anlegen. Alertmanager, Regeln

@@ -1,10 +1,10 @@
 # Vink mit Datenbank. Start ohne weitere Vorbereitung:
 #
-#   docker compose up -d --build
+#   docker compose up -d
 #
-# Danach läuft Vink unter http://localhost:3000, und die erste Person legt
+# Danach läuft Vink unter http://localhost:3300, und die erste Person legt
 # ihr Konto an. Wer es über die Adresse des Servers öffnet, schreibt diese
-# vorher in eine .env daneben, etwa ORIGIN=http://192.168.1.20:3000. Sonst
+# vorher in eine .env daneben, etwa ORIGIN=http://192.168.1.20:3300. Sonst
 # braucht es keine .env: Das Datenbank-Passwort und die Schlüssel für
 # Mitteilungen werden beim ersten Start erzeugt und im Volume `geheim`
 # abgelegt.
@@ -19,22 +19,22 @@ name: vink
 
 services:
   vink:
-    build: ../app
-    image: vink:lokal
+    image: ${VINK_IMAGE:-ghcr.io/bryggers/vink:latest}
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - ${VINK_PORT:-3000}:3000
-    # Alle Einstellungen aus .env, wenn es sie gibt (Vorlage: ../app/.env.example).
+      - ${VINK_PORT:-3300}:3000
+    # Alle Einstellungen aus .env, wenn es sie gibt. Vorlage:
+    # https://github.com/bryggers/vink/blob/main/app/.env.example
     env_file:
       - path: .env
         required: false
     environment:
       # Die Adresse, unter der Vink im Browser aufgerufen wird. SvelteKit
       # lehnt Formulare von anderen Adressen ab.
-      ORIGIN: ${ORIGIN:-http://localhost:${VINK_PORT:-3000}}
+      ORIGIN: ${ORIGIN:-http://localhost:${VINK_PORT:-3300}}
       TZ: ${TZ:-Europe/Berlin}
       # DATABASE_URL baut start.sh aus /geheim/db_passwort. Wer eine
       # eigene Datenbank nimmt, setzt sie in .env.

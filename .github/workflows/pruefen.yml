@@ -44,16 +44,20 @@ jobs:
   compose:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # Das eben gebaute statt des veröffentlichten.
+      VINK_IMAGE: vink:lokal
     steps:
       - uses: actions/checkout@v7
+      - run: docker build -t vink:lokal app
 
       - name: Nur Vink
         working-directory: docker
         run: |
-          docker compose up -d --build --wait --wait-timeout 180
-          curl -fsS http://localhost:3000/gesundheit
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://localhost:3300/gesundheit
           # Ohne Konto führt jeder Weg zum Einrichten.
-          test "$(curl -fsS -o /dev/null -L -w '%{url_effective}' http://localhost:3000/)" = http://localhost:3000/einrichten
+          test "$(curl -fsS -o /dev/null -L -w '%{url_effective}' http://localhost:3300/)" = http://localhost:3300/einrichten
           # Passwort und Schlüssel sind entstanden und überleben einen Neustart.
           docker compose exec -T vink sha256sum /geheim/db_passwort /geheim/vapid.json > /tmp/vorher
           docker compose down
@@ -90,7 +94,7 @@ jobs:
       - name: Komplette Überwachung
         working-directory: docker/beispiele/komplett
         run: |
-          docker compose up -d --build --wait --wait-timeout 180
+          docker compose up -d --wait --wait-timeout 180
           docker compose exec -T alertmanager amtool alert add Probealarm severity=warning \
             --annotation=summary='Nur eine Probe' --alertmanager.url=http://localhost:9093
           frage() { docker compose exec -T db psql -U vink -d vink -tAc "$1"; }

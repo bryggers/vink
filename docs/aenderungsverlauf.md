@@ -2,6 +2,16 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## Noch ohne Nummer
+
+- Vink gibt es fertig gebaut für amd64 und arm64: `ghcr.io/bryggers/vink`. Zum Installieren genügt die Compose-Datei, das Repo braucht man
+  nicht mehr.
+- Die mitgelieferten Compose-Dateien nehmen Port 3300 statt 3000. Den hatten Styr, Kvit und Grafana auch, auf einem Rechner stießen sie
+  zusammen.
+- Im Beispiel mit Tailscale zählt die Bremse gegen Passwortraten je Gerät und nicht mehr für alle zusammen.
+
+**Beim Update:** Wer die Compose-Datei neu holt und bei Port 3000 bleiben will, schreibt `VINK_PORT=3000` in die `.env`.
+
 ## 0.5.3 (2026-12-28)
 
 - Endet eine stummgeschaltete Warnung, weil derselbe Alarm kritisch wird, steht unter „Stumm“ nicht mehr „Zuletzt: Der Strom ist weg“. Das las sich wie Entwarnung. Jetzt steht dort, was der kritische sagt.

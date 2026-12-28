@@ -1,5 +1,5 @@
-# Vink – Abbild für amd64 und arm64, gebaut aus diesem Ordner. Start mit
-# docker/docker-compose.yml.
+# Vink – Abbild für amd64 und arm64. Fertig gebaut unter
+# ghcr.io/bryggers/vink, Start mit docker/docker-compose.yml.
 FROM node:26-alpine AS bau
 
 WORKDIR /bau

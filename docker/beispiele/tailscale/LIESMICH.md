@@ -48,7 +48,7 @@ lässt den Init-Container weg.
 Dann starten:
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 curl -s https://vink.tailnet-name.ts.net/gesundheit   # ok
 ```
 
@@ -70,8 +70,7 @@ Alertmanager unter dessen Containernamen.
 ## Aktualisieren
 
 ```sh
-git pull
-docker compose up -d --build --no-deps vink
+docker compose pull vink && docker compose up -d --no-deps vink
 ```
 
 `--no-deps` lässt den Sidecar in Ruhe. Migrationen laufen beim Start von Vink.

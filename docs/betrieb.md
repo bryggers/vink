@@ -1,40 +1,31 @@
 # Betrieb
 
-Alle Befehle laufen im Ordner mit der Compose-Datei (`docker/`).
+Alle Befehle laufen im Ordner mit der Compose-Datei.
 
 ## Aktualisieren
 
 ```sh
-git pull
-docker compose up -d --build vink
+docker compose pull && docker compose up -d
 ```
 
 Vorher sichern. Migrationen laufen beim Start, vor dem Server; scheitert
 eine, startet Vink nicht und lässt die Datenbank, wie sie war. Was sich
 geändert hat, steht im [Änderungsverlauf](aenderungsverlauf.md).
 
-`git pull` holt den Stand von `main`, auch zwischen zwei
-[Releases](https://github.com/bryggers/vink/releases). Wer lieber bei denen
-bleibt, nimmt stattdessen die Nummer, hier die von 0.4.6:
-
-```sh
-git fetch --tags
-git checkout v0.4.6
-docker compose up -d --build vink
-```
-
-Danach geht `git pull` erst wieder nach `git checkout main`.
+Wer lieber bei einer bestimmten Fassung bleibt, trägt sie in `.env` ein, etwa
+`VINK_IMAGE=ghcr.io/bryggers/vink:0.5`. Welche es gibt, steht bei den
+[Releases](https://github.com/bryggers/vink/releases).
 
 ## Sicherung
 
 Wichtig sind zwei Dinge: die Datenbank und `/geheim` mit dem
 Datenbank-Passwort und den VAPID-Schlüsseln. Beides sichert
 [docker/sicherung/backup_run.sh](../docker/sicherung/backup_run.sh), prüft den
-Dump und räumt nach 30 Tagen auf. Per Cron, hier für ein Repo unter
-`/opt/vink`:
+Dump und räumt nach 30 Tagen auf. Einmal neben die Compose-Datei legen, hier
+unter `/opt/vink`, dann per Cron:
 
 ```
-10 3 * * * root VINK_DIR=/opt/vink/docker VINK_BACKUP_ZIEL=/backup/vink /opt/vink/docker/sicherung/backup_run.sh
+10 3 * * * root VINK_DIR=/opt/vink VINK_BACKUP_ZIEL=/backup/vink /opt/vink/backup_run.sh
 ```
 
 `VINK_DIR` ist der Ordner mit deiner Compose-Datei; die übrigen Einstellungen

@@ -75,13 +75,13 @@ Wie die Apps zusammenarbeiten, steht bei [Bryggers](https://github.com/bryggers)
 ## Installieren
 
 ```sh
-git clone https://github.com/bryggers/vink.git
-cd vink/docker
-echo 'ORIGIN=http://192.168.1.20:3000' > .env   # Adresse dieses Rechners
-docker compose up -d --build
+mkdir vink && cd vink
+curl -LO https://raw.githubusercontent.com/bryggers/vink/main/docker/docker-compose.yml
+echo 'ORIGIN=http://192.168.1.20:3300' > .env   # Adresse dieses Rechners
+docker compose up -d
 ```
 
-Danach die Adresse öffnen und das erste Konto anlegen. Den Eintrag für Alertmanager, Grafana oder ein Skript gibt es unter **Einstellungen › Schlüssel** fertig zum Kopieren.
+Das Abbild gibt es für amd64 und arm64. Danach die Adresse öffnen und das erste Konto anlegen. Den Eintrag für Alertmanager, Grafana oder ein Skript gibt es unter **Einstellungen › Schlüssel** fertig zum Kopieren.
 
 Mitteilungen brauchen [HTTPS](docs/installation.md#https). Auf dem iPhone muss Vink dafür auf dem Home-Bildschirm liegen, das will Apple so.
 

@@ -2,14 +2,13 @@
 # VictoriaMetrics speichert, vmalert prüft die Regeln, Alertmanager
 # bündelt, Vink meldet. Anleitung: LIESMICH.md in diesem Ordner.
 #
-#   docker compose up -d --build
+#   docker compose up -d
 
 name: vink-komplett
 
 services:
   vink:
-    build: ../../../app
-    image: vink:lokal
+    image: ${VINK_IMAGE:-ghcr.io/bryggers/vink:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -17,12 +16,12 @@ services:
       schluessel:
         condition: service_completed_successfully
     ports:
-      - ${VINK_PORT:-3000}:3000
+      - ${VINK_PORT:-3300}:3000
     env_file:
       - path: .env
         required: false
     environment:
-      ORIGIN: ${ORIGIN:-http://localhost:${VINK_PORT:-3000}}
+      ORIGIN: ${ORIGIN:-http://localhost:${VINK_PORT:-3300}}
       TZ: ${TZ:-Europe/Berlin}
       EINGANG_SCHLUESSEL_DATEI: /schluessel/eingang
       ALERTMANAGER_URL: http://alertmanager:9093

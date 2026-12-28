@@ -44,8 +44,10 @@ services:
       options: { max-size: '20m', max-file: '3' }
 
   vink:
-    build: ${VINK_QUELLEN:-../../../app}
-    image: vink:lokal
+    image: ${VINK_IMAGE:-ghcr.io/bryggers/vink:latest}
+    # Selbst bauen statt das fertige Abbild zu ziehen: die Quellen nach
+    # ./app legen und die Zeile darunter einschalten.
+    # build: ./app
     container_name: vink
     restart: unless-stopped
     # Startet der Sidecar neu, bleibt die App im alten, verwaisten
@@ -64,6 +66,9 @@ services:
       ORIGIN: ${ORIGIN:?ORIGIN in .env setzen, z. B. https://vink.tailnet-name.ts.net}
       TZ: ${TZ:-Europe/Berlin}
       PORT: 3000
+      # `tailscale serve` nennt darin das Gerät. Ohne kämen alle von 127.0.0.1,
+      # und wer sich dort vertippt, sperrte die anderen mit.
+      ADDRESS_HEADER: x-forwarded-for
       VINK_DB_HOST: vink-db
     volumes:
       - ./geheim:/geheim

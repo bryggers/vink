@@ -1,0 +1,116 @@
+name: Abbild
+
+# Baut ghcr.io/bryggers/vink für amd64 und arm64, jede Architektur auf
+# einem eigenen Runner ohne Emulation, und führt beide zu einem
+# Manifest zusammen.
+#
+# Solange das Repo privat ist, baut der Lauf nur zur Probe und legt nichts
+# ab: Ein Paket erbt die Sichtbarkeit des Repos, aus dem es zuerst kommt.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  ABBILD: ghcr.io/bryggers/vink
+  ABLEGEN: ${{ !github.event.repository.private }}
+
+jobs:
+  bauen:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - plattform: linux/amd64
+            runner: ubuntu-24.04
+          - plattform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: name
+        run: echo "paar=$(echo '${{ matrix.plattform }}' | tr / -)" >> "$GITHUB_OUTPUT"
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.ABBILD }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.ABLEGEN == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          platforms: ${{ matrix.plattform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.ABBILD }},push-by-digest=true,name-canonical=true,push=${{ env.ABLEGEN }}
+          cache-from: type=gha,scope=${{ steps.name.outputs.paar }}
+          cache-to: type=gha,scope=${{ steps.name.outputs.paar }},mode=max
+      - name: Digest ablegen
+        if: env.ABLEGEN == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          digest='${{ steps.build.outputs.digest }}'
+          touch "$RUNNER_TEMP/digests/${digest#sha256:}"
+      - if: env.ABLEGEN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ steps.name.outputs.paar }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  manifest:
+    needs: bauen
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.ABBILD }}
+          # main: latest und main, Tags v1.2.3: 1.2.3 und 1.2, immer der Commit.
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Manifest zusammenführen
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          mapfile -t tags < <(jq -r '.tags[] | "-t", .' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          quellen=()
+          for d in *; do quellen+=("$ABBILD@sha256:$d"); done
+          docker buildx imagetools create "${tags[@]}" "${quellen[@]}"
+      - run: docker buildx imagetools inspect '${{ env.ABBILD }}:${{ steps.meta.outputs.version }}'
