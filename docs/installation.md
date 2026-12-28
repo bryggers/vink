@@ -101,6 +101,11 @@ offenen Port.
 3. Vink vom Home-Bildschirm öffnen, noch einmal anmelden.
 4. Profilbild oben rechts › **Mitteilungen** einschalten, dann „Probe senden“.
 
+**Ein dauerhaft dunkles Symbol** gibt es auf Wunsch. Öffne in Safari die Adresse von Vink
+mit `/dunkel/akzent.html` am Ende. Wähle „Akzent“ oder „Ganz in Farbe“ und tippe dann auf
+**Teilen › Zum Home-Bildschirm**. Dieser Eintrag bleibt auch im hellen Stil dunkel.
+Dein bisheriger Eintrag bleibt erhalten. Prüfe Anmeldung und Mitteilungen im neuen Eintrag.
+
 In Safari selbst gibt es keine Mitteilungen, das ist eine Vorgabe von iOS.
 
 **Mac:** in Safari Ablage › **Zum Dock hinzufügen**, dann ebenso. In Chrome,
