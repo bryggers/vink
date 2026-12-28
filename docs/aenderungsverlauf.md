@@ -2,7 +2,7 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
-## Noch ohne Nummer
+## 0.6.0 (2026-12-28)
 
 - 2026-12-28: **Installation mit Docker Compose.** Die Standarddatei sichert nachts die Datenbank
   und die Schlüssel. Einstellungen stehen in `.env`. Apps auf demselben Rechner finden sich

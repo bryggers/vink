@@ -13,7 +13,7 @@ eine, startet Vink nicht und lässt die Datenbank, wie sie war. Was sich
 geändert hat, steht im [Änderungsverlauf](aenderungsverlauf.md).
 
 Wer lieber bei einer bestimmten Fassung bleibt, trägt sie in `.env` ein, etwa
-`VINK_IMAGE=ghcr.io/bryggers/vink:0.5`. Welche es gibt, steht bei den
+`VINK_IMAGE=ghcr.io/bryggers/vink:0.6.0`. Welche es gibt, steht bei den
 [Releases](https://github.com/bryggers/vink/releases).
 
 ## Sicherung
