@@ -109,25 +109,6 @@ describe('Pleje in Vink eintragen', () => {
 		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false });
 	});
 
-	it.each([
-		['haushalt', true],
-		// Damit ließe sich in Pleje nichts eintragen. Das steht dann weiter da.
-		['lesen', false]
-	] as const)('kennen sich beide, weil auch Pleje Vink von Hand eingetragen hat, zeigt Vink es (Schlüssel für %s: %s)', async (bereich, gegenseitig) => {
-		// Pleje erreicht Vink nicht unter ORIGIN, sondern nur unter der Adresse, die dort jemand eingetippt hat.
-		p = await pleje({ bereich });
-		p.welt.erreicht_nicht = () => true;
-		expect(await verbinden({ melden: false })).toMatchObject({ gegenseitig: false });
-		p.welt.vink = { url: 'http://vink:3000', schluessel: 'vink_hand', melden: true };
-		p.welt.vink_instanz = await instanz_id();
-		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig, melden: gegenseitig });
-		// Ein anderes Vink zählt nicht, und ein älteres Pleje sagt nicht, welches es kennt.
-		for (const anderes of ['vink-2', undefined]) {
-			p.welt.vink_instanz = anderes;
-			expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false, melden: false });
-		}
-	});
-
 	it('hält den Rückweg nicht für verloren, nur weil Plejes eigene Anmeldung zuletzt scheiterte', async () => {
 		// In Pleje hat jemand den Schlüssel von Vink neu eingetragen, und Vink kam unter der Adresse nicht zurück: Pleje erreicht Vink trotzdem.
 		await verbinden();

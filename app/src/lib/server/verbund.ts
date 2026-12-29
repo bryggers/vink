@@ -515,37 +515,29 @@ export type PlejeAnzeige = PlejeStand & { url: string | null; link: string | nul
 /**
  * Wie Pleje die Verbindung sieht; `stand: null`, wenn es das nicht sagt. Vink kennt nur, was zuletzt vereinbart war: Trennt Pleje, während Vink
  * aus ist, oder erreicht es Vink nach einem Umzug nicht mehr, steht es nur dort. Was es zu `gegenseitig` sagt, zählt hier nicht: Das heißt, ob
- * Vink Pleje kennt, und das weiß Vink selbst. `dieses`: Pleje nennt dazu die Kennung dieses Vink (ab 0.5.0).
+ * Vink Pleje kennt, und das weiß Vink selbst.
  */
-async function sicht_von_pleje(z: Pick<PlejeZugang, 'url' | 'schluessel'>): Promise<{ stand: string | null; dieses: boolean; melden: boolean | null }> {
+async function sicht_von_pleje(z: Pick<PlejeZugang, 'url' | 'schluessel'>): Promise<{ stand: string | null; melden: boolean | null }> {
 	// Pleje probiert dafür selbst die Adresse, die es von Vink kennt, und wartet dort fünf Sekunden.
 	const r = await an_pleje(z, 'GET', '/api/v1/verbund', undefined, 7000).catch(() => null);
 	const v = r?.ok ? (r.daten?.vink as { stand?: unknown; instanz_id?: unknown; melden?: unknown } | undefined) : undefined;
-	const dieses = v?.instanz_id === (await instanz_id());
 	// Dort steht inzwischen ein anderes Vink.
-	const fremd = typeof v?.instanz_id === 'string' && !dieses;
-	return { stand: fremd ? 'aus' : wort(v?.stand), dieses, melden: typeof v?.melden === 'boolean' ? v.melden : null };
+	const fremd = typeof v?.instanz_id === 'string' && v.instanz_id !== (await instanz_id());
+	return { stand: fremd ? 'aus' : wort(v?.stand), melden: typeof v?.melden === 'boolean' ? v.melden : null };
 }
 
 /** Pleje merkt sich eine Antwort 30 Sekunden lang, auch die aus der Zeit, in der Vink neu startete. So lange zählt ein „nicht erreicht“ nicht. */
 export const ANLAUF_S = 45;
-
-/** Kennt und erreicht Pleje dieses Vink? Sind beide von Hand eingetragen, hat sich Vink dort nie angemeldet, dann zählt, was Pleje sagt. */
-function kennt_uns(vereinbart: boolean, dort: { stand: string | null; dieses: boolean }): boolean {
-	if (dort.stand === null) return vereinbart;
-	if (dort.stand === 'verbunden') return vereinbart || dort.dieses;
-	return vereinbart && dort.stand === 'fehler' && process.uptime() < ANLAUF_S;
-}
 
 /** Für Einstellungen und Schnittstelle: Adresse und Stand, nie der Schlüssel. */
 export async function pleje_stand(): Promise<PlejeAnzeige> {
 	const z = await zeile('pleje');
 	if (!z?.url || !z.schluessel) return { stand: 'aus', url: null, link: null, gegenseitig: false, melden: null };
 	const an = { url: z.url, schluessel: z.schluessel };
-	const [info, dort] = await Promise.all([pruefen(an), sicht_von_pleje(an)]);
-	// Eine Störung dort ändert die Anzeige, nicht den gespeicherten Zugang. Mit einem Schlüssel, der nur lesen darf, fehlt der Rückweg auch dann, wenn Pleje Vink kennt.
-	const gegenseitig = kennt_uns(z.gegenseitig, dort) && (z.gegenseitig || !(info.stand === 'verbunden' && info.nur_lesen));
-	return { ...info, url: z.url, link: z.link, gegenseitig, melden: (z.gegenseitig || gegenseitig ? dort.melden : null) ?? z.melden };
+	const [info, dort] = await Promise.all([pruefen(an), z.gegenseitig ? sicht_von_pleje(an) : null]);
+	// Eine Störung dort ändert die Anzeige, nicht den gespeicherten Zugang.
+	const verloren = dort?.stand === 'aus' || (dort?.stand === 'fehler' && process.uptime() >= ANLAUF_S);
+	return { ...info, url: z.url, link: z.link, gegenseitig: z.gegenseitig && !verloren, melden: dort?.melden ?? z.melden };
 }
 
 export async function ha_stand() {
