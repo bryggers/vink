@@ -293,9 +293,9 @@ es trotzdem.
   selbst, dann sagt Vink dort nicht noch einmal Bescheid. Mit jedem anderen
   erfährt sie es.
 - Erst ab 0.6.2: `instanz_id` in `GET /api/v1/verbund`, diese Abfrage auch mit
-  dem Schlüssel aus dem Verbund, `grund` in der Antwort auf `leihweise` und die
-  Kopfzeile `x-instanz`. Auch dass `gegenseitig` einen später gestörten Rückweg
-  zeigt, gilt erst seitdem.
+  dem Schlüssel aus dem Verbund (die Antwort enthält dann nur `pleje`), `grund`
+  in der Antwort auf `leihweise` und die Kopfzeile `x-instanz`. Auch dass
+  `gegenseitig` einen später gestörten Rückweg zeigt, gilt erst seitdem.
 
 ## Anklopfen
 
