@@ -10,7 +10,7 @@ Voraussetzung ist Docker Engine ab 25 mit Compose ab 2.24.
 ```sh
 mkdir vink && cd vink
 curl -LO https://raw.githubusercontent.com/bryggers/vink/main/docker/docker-compose.yml
-echo 'ORIGIN=http://192.168.1.20:3300' > .env   # Adresse dieses Rechners
+echo 'ORIGIN=http://192.168.1.20:3300' >> .env   # Adresse dieses Rechners
 docker compose up -d
 ```
 
