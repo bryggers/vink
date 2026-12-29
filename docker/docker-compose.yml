@@ -24,8 +24,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Auch mit IP-Bindung (z. B. 127.0.0.1:3300) nutzt die App ohne
+    # ORIGIN localhost und den Port nach dem letzten Doppelpunkt.
     ports:
       - ${VINK_PORT:-3300}:3000
+    # Die Bindung als eigenes Argument übergeben. Compose selbst kann
+    # die IP nicht abtrennen. Danach wie im Image ./start.sh ausführen.
+    command:
+      - sh
+      - -c
+      - |
+        export ORIGIN="$${ORIGIN:-http://localhost:$${1##*:}}"
+        exec ./start.sh
+      - sh
+      - "${VINK_PORT:-3300}"
     # Alle Einstellungen aus .env, wenn es sie gibt. Vorlage:
     # https://github.com/bryggers/vink/blob/main/app/.env.example
     env_file:
@@ -34,7 +46,7 @@ services:
     environment:
       # Die Adresse, unter der Vink im Browser aufgerufen wird. SvelteKit
       # lehnt Formulare von anderen Adressen ab.
-      ORIGIN: ${ORIGIN:-http://localhost:${VINK_PORT:-3300}}
+      ORIGIN: ${ORIGIN:-}
       TZ: ${TZ:-Europe/Berlin}
       # DATABASE_URL baut start.sh aus /geheim/db_passwort. Wer eine
       # eigene Datenbank nimmt, setzt sie in .env.

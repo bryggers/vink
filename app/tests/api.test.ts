@@ -27,9 +27,9 @@ async function schluessel(name: string, bereich: SchluesselBereich = 'haushalt')
 }
 
 /** Ruft einen Weg auf, wie es hooks.server.ts nach dem Einlass täte. */
-async function ruf(weg: unknown, o: { pfad?: string; koerper?: unknown; params?: Record<string, string>; als?: Treffer } = {}) {
+async function ruf(weg: unknown, o: { pfad?: string; koerper?: unknown; params?: Record<string, string>; als?: Treffer; kopf?: Record<string, string> } = {}) {
 	const url = new URL(o.pfad ?? '/api/v1/', VINK);
-	const request = new Request(url, o.koerper === undefined ? {} : { method: 'POST', body: typeof o.koerper === 'string' ? o.koerper : JSON.stringify(o.koerper) });
+	const request = new Request(url, { headers: o.kopf, ...(o.koerper === undefined ? {} : { method: 'POST', body: typeof o.koerper === 'string' ? o.koerper : JSON.stringify(o.koerper) }) });
 	const r = await (weg as (e: RequestEvent) => Promise<Response>)({ request, url, params: o.params ?? {}, locals: { schluessel: o.als ?? ha } } as unknown as RequestEvent);
 	return { status: r.status, daten: (await r.json()) as Record<string, any> };
 }
@@ -223,14 +223,15 @@ describe('Info und Verbund', () => {
 		expect((await ruf(verbinden, { koerper: { app: 'home_assistant', link: 'https://ha.example.net' } })).daten).toMatchObject({ app: 'vink', gegenseitig: true });
 		expect((await ruf(info)).daten.funktionen.home_assistant).toBe(true);
 		expect((await ruf(verbund)).daten).toEqual({
-			pleje: { stand: 'aus', url: null, gegenseitig: false, melden: null },
+			pleje: { stand: 'aus', url: null, gegenseitig: false, melden: null, instanz_id: null },
 			home_assistant: { stand: 'verbunden', url: 'https://ha.example.net', ersatzweg: false }
 		});
 		expect((await ruf(verbinden, { koerper: { app: 'styr' } })).status).toBe(400);
 		expect((await ruf(verbinden, { koerper: { app: 'pleje', url: 'https://pleje.example.net' } })).status).toBe(400);
 
-		// Ein Schlüssel zum Melden darf nur die eigene Verbindung trennen.
+		// Ein Schlüssel zum Melden darf nur die eigene Verbindung sehen und trennen.
 		const fremd = { ...(await schluessel('Pleje', 'melden')), fuer: 'pleje' };
+		expect((await ruf(verbund, { als: fremd })).daten).toEqual({ pleje: { stand: 'aus', url: null, gegenseitig: false, melden: null, instanz_id: null } });
 		expect((await ruf(verbund_trennen, { params: { app: 'home_assistant' }, als: fremd })).status).toBe(403);
 		expect((await ruf(verbund_trennen, { params: { app: 'pleje' }, als: fremd })).status).toBe(200);
 		expect((await ruf(verbund_trennen, { params: { app: 'home_assistant' } })).daten).toEqual({ app: 'home_assistant', getrennt: true });
@@ -263,6 +264,18 @@ describe('Info und Verbund', () => {
 			expect((await ruf(verbund_trennen, { params: { app: 'pleje' } })).daten).toEqual({ app: 'pleje', getrennt: true });
 			expect(abgemeldet()).toBe(1);
 			expect(p.welt.vink).toBeNull();
+		});
+
+		it('meldet sich ein anderes Pleje ab, das Vink nie angenommen hat, bleibt die Verbindung', async () => {
+			const abmelden = (instanz: string) => ruf(verbund_trennen, { params: { app: 'pleje' }, kopf: { 'x-instanz': instanz } });
+			await abmelden('pleje-2');
+			expect(abgemeldet()).toBe(0);
+			expect(p.welt.vink).not.toBeNull();
+			expect(await schluessel_aufloesen(p.welt.vink!.schluessel)).not.toBeNull();
+			await abmelden('pleje-1');
+			expect(await pleje_zugang()).toBeNull();
+			// Auch Vink sagt dazu, wer sich abmeldet.
+			expect(p.anfragen.at(-1)).toMatchObject({ methode: 'DELETE', kopf: { 'x-instanz': (await ruf(info)).daten.instanz_id } });
 		});
 
 		it('trennt Pleje selbst, gibt es keinen Rückruf', async () => {

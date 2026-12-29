@@ -10,6 +10,13 @@ export const NAMEN: Record<App, string> = { kvit: 'Kvit', pleje: 'Pleje', styr: 
 
 const PORT: Record<App, string> = { styr: '3000', pleje: '3100', vink: '3300', kvit: '3400' };
 
+// Supervisor bildet den Hostnamen aus Repository-ID und App-Slug.
+// Die beiden offiziellen Apps kommen aus verschiedenen Repositories.
+const HA: Partial<Record<App, string>> = {
+	styr: 'http://caed59fb-styr:3000',
+	pleje: 'http://58ade7f9-pleje:3000'
+};
+
 /** Endungen, die es nur im eigenen Netz gibt. Ein Name ohne Punkt gehört auch dazu. */
 const IM_NETZ = /^(lan|local|localdomain|localhost|home|heimnetz|internal|intern|intranet|private|corp|test)$/;
 
@@ -29,6 +36,8 @@ function ziele(eigene: string, ich: App, wer: App): string[] {
 		return [];
 	}
 	if (!/^https?:$/.test(u.protocol) || ich === wer) return [];
+	const ha_ziel = HA[wer];
+	if (ha_ziel && u.origin === HA[ich]) return [ha_ziel];
 	const punkt = u.hostname.endsWith('.') ? '.' : '';
 	const [erster, ...rest] = u.hostname.replace(/\.$/, '').split('.');
 	const im_netz = !rest.length || (rest.length === 1 && IM_NETZ.test(rest[0]));

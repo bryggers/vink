@@ -58,7 +58,7 @@
 			onschliessen();
 			hinweis_zeigen({
 				text:
-					was === 'trennen' ? 'Pleje getrennt' : r.daten.gegenseitig ? 'Verbunden. Pleje kennt Vink jetzt auch.' : `Verbunden, nur in eine Richtung: ${r.daten.grund}`
+					was === 'trennen' ? (r.daten.grund ?? 'Pleje getrennt') : r.daten.gegenseitig ? 'Verbunden. Pleje kennt Vink jetzt auch.' : `Verbunden, nur in eine Richtung: ${r.daten.grund}`
 			});
 		} else fehler = r.fehler;
 		sendet = false;
@@ -124,7 +124,7 @@
 		<h3 class="blatt-kopf">So geht’s</h3>
 		<div class="blatt-karte">
 			<ol class="anleitung">
-				<li {...EIN_SATZ} use:schritt>Oben die Adresse eintragen, unter der du Pleje öffnest.</li>
+				<li {...EIN_SATZ} use:schritt>Die Adresse eintragen, unter der Vink Pleje erreicht. Bei der Home-Assistant-App den freigegebenen Port verwenden, etwa http://192.168.1.20:3100.</li>
 				<li {...EIN_SATZ} use:schritt>In Pleje auf dein Profilbild tippen, dann auf <strong>Schlüssel</strong>.</li>
 				<li {...EIN_SATZ} use:schritt>Einen Schlüssel „Vink“ anlegen, der <strong>alles</strong> darf, und kopieren. Pleje zeigt ihn nur dieses eine Mal.</li>
 				<li {...EIN_SATZ} use:schritt>Oben einsetzen und auf <strong>Verbinden</strong> tippen.</li>

@@ -105,7 +105,9 @@ const einlassen: Handle = async ({ event, resolve }) => {
 		if (klartext) {
 			const treffer = await schluessel_aufloesen(klartext, { probe: pfad === '/api/v1/info' });
 			if (!treffer) return json({ fehler: 'Dieser Schlüssel gilt nicht (mehr).' }, { status: 401 });
-			if (!programm.includes(treffer.bereich)) {
+			// Mit dem Schlüssel aus dem Verbund sieht Pleje nach, ob Vink es noch kennt und erreicht. Mehr zeigt der Weg ihm nicht.
+			const eigene_verbindung = treffer.fuer === 'pleje' && treffer.bereich === 'melden' && pfad === '/api/v1/verbund' && event.request.method === 'GET';
+			if (!programm.includes(treffer.bereich) && !eigene_verbindung) {
 				return json({ fehler: `Dafür braucht es einen Schlüssel mit dem Bereich ${programm.flatMap((b) => (b === 'klopfen' ? [] : BEREICH_TEXT[b])).join(' oder ')}.` }, { status: 403 });
 			}
 			event.locals.schluessel = treffer;

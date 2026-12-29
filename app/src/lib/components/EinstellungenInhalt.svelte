@@ -23,6 +23,7 @@
 		anmelden,
 		eigener_endpunkt,
 		einstellen,
+		ohne_https,
 		probe_senden,
 		vom_konto_abmelden,
 		zustand_lesen,
@@ -161,7 +162,9 @@
 	<h2>Mitteilungen auf diesem Gerät</h2>
 	{#if zustand === 'unmoeglich'}
 		<div class="liste hinweis">
-			{#if !installiert}
+			{#if ohne_https()}
+				<p>Mitteilungen lässt der Browser nur unter einer Adresse mit https zu. Gerade ist Vink über http geöffnet.</p>
+			{:else if !installiert}
 				<p><strong>Erst zum Home-Bildschirm hinzufügen.</strong></p>
 				<p>
 					Auf dem iPhone kommen Mitteilungen nur in der installierten Fassung an: in Safari unten auf

@@ -25,15 +25,18 @@ Pro Tag gibt es einen Stand. Vorzeitig sichern geht mit
 `docker compose run --rm sicherung jetzt`. Die Meldungen stehen in
 `docker compose logs sicherung`.
 
-Kopiere `sicherungen/`, die Compose-Datei und deine `.env` regelmäßig
-verschlüsselt auf einen anderen Rechner. Die Dateien enthalten Schlüssel.
+Kopiere `sicherungen/`, deine `.env` und die Compose-Dateien, auch eine
+`docker-compose.override.yml`, regelmäßig verschlüsselt auf einen anderen
+Rechner. Die Dateien enthalten Schlüssel.
 Für eine externe Datenbank brauchst du eine eigene Sicherung.
 
 Auf einem leeren Rechner vor dem ersten Start die Dateien zurückkopieren.
+Steht in der `docker-compose.override.yml` ein gemeinsames Netz, legst du es
+zuerst an, etwa mit `docker network create bryggers`.
 Das Datum aus `sicherungen/vink-JJJJ-MM-TT` einsetzen.
 
 ```sh
-docker compose run --rm sicherung zurueck 2026-12-28
+docker compose run --rm sicherung zurueck 2026-12-28 &&
 docker compose up -d
 ```
 
@@ -70,9 +73,9 @@ docker compose exec -T db pg_dump -U vink vink | gzip > vink-$(date +%Y%m%d).sql
 **Zurückspielen** in eine leere Datenbank:
 
 ```sh
-docker compose stop vink
-docker compose exec -T db psql -U vink -d postgres -c 'drop database vink' -c 'create database vink'
-gunzip -c vink-20270105.sql.gz | docker compose exec -T db psql -q -U vink -d vink
+docker compose stop vink &&
+docker compose exec -T db psql -U vink -d postgres -c 'drop database vink' -c 'create database vink' &&
+gunzip -c vink-20270105.sql.gz | docker compose exec -T db psql -q -U vink -d vink &&
 docker compose start vink
 ```
 
@@ -81,14 +84,15 @@ Datenbank zum ersten Mal startet: Sie übernimmt daraus ihr Passwort, und die
 Geräte behalten ihre Mitteilungen.
 
 ```sh
-docker compose run --rm -T --no-deps --user root --entrypoint tar vink xzf - -C / < geheim-20270105-031000.tar.gz
-docker compose up -d --wait db
-gunzip -c vink-db-20270105-031000.sql.gz | docker compose exec -T db psql -q -U vink -d vink
+docker compose run --rm -T --no-deps --user root --entrypoint tar vink xzf - -C / < geheim-20270105-031000.tar.gz &&
+docker compose up -d --wait db &&
+gunzip -c vink-db-20270105-031000.sql.gz | docker compose exec -T db psql -q -U vink -d vink &&
 docker compose up -d
 ```
 
-Im Tailscale-Beispiel ist `geheim` ein Ordner neben der Compose-Datei, dort
-genügt für den ersten Schritt `sudo tar xzf geheim-….tar.gz`.
+Im Tailscale-Beispiel heißt der Dienst überall `vink-db` statt `db`, und `geheim`
+ist ein Ordner. Der ganze Weg steht
+[dort](../docker/beispiele/tailscale/LIESMICH.md#sicherung).
 
 ## Vink selbst überwachen
 

@@ -41,7 +41,7 @@ const aufgabe = {
 	pfad: '/geraete/6'
 };
 
-export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instanz?: string; kennt_vink?: boolean; vink_pruefen?: (a: { url: string; schluessel: string }) => Promise<boolean> } = {}) {
+export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instanz?: string; kennt_vink?: boolean; antwort?: Record<string, unknown>; vink_pruefen?: (a: { url: string; schluessel: string }) => Promise<boolean> } = {}) {
 	/** Was gerade gilt; Tests ändern es zwischendurch. */
 	const welt = {
 		batterien: [batterie()],
@@ -49,12 +49,21 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 		styr: true,
 		aus: false,
 		langsam_ms: 0,
+		rueckweg_gestoert: false,
+		/** Was Pleje zu `gegenseitig` sagt: ob seine eigene letzte Anmeldung bei Vink geklappt hat. */
+		angemeldet: true,
+		/** Mit welchem Vink Pleje verbunden ist, wenn es das sagt. */
+		vink_instanz: undefined as string | undefined,
+		/** Läuft einmal vor der Antwort auf die erste Prüfung. */
+		bei_info: null as (() => Promise<unknown>) | null,
 		vink: null as { url: string; schluessel: string; melden: boolean } | null,
 		neuer_schluessel: 'pleje_eigener',
 		/** Läuft einmal, nachdem Pleje zugesagt hat und bevor die Antwort in Vink ankommt. */
 		unterwegs: null as (() => Promise<unknown>) | null,
 		/** Läuft einmal, bevor Pleje ein Trennen ausführt. */
 		vor_dem_trennen: null as (() => Promise<unknown>) | null,
+		/** Was statt Pleje auf das Trennen antwortet, etwa ein Proxy davor. */
+		statt_trennen: null as { status: number; json: object } | null,
 		/** Unter welcher Adresse Pleje niemanden findet, wenn Vink sich anmeldet. */
 		erreicht_nicht: undefined as ((url: string) => boolean) | undefined
 	};
@@ -68,8 +77,12 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 		if (o.bereich === 'lesen' && a.methode !== 'GET') return { status: 403, json: { fehler: 'Dieser Schlüssel darf nur lesen.' } };
 		const d = a.koerper ? JSON.parse(a.koerper) : {};
 		switch (`${a.methode} ${a.pfad}`) {
-			case 'GET /api/v1/info':
-				return { json: { app: 'pleje', version: '0.2.0', instanz_id: o.instanz ?? 'pleje-1', haushalt_name: null, link: 'https://pleje.example.net', ha_pfad: null, funktionen: { styr: welt.styr } } };
+			case 'GET /api/v1/info': {
+				const f = welt.bei_info;
+				welt.bei_info = null;
+				await f?.();
+				return { json: { app: 'pleje', bereich: o.bereich ?? 'haushalt', version: '0.2.0', instanz_id: o.instanz ?? 'pleje-1', haushalt_name: null, link: 'https://pleje.example.net', ha_pfad: null, funktionen: { styr: welt.styr } } };
+			}
 			case 'GET /api/v1/batterien':
 				return { json: { bekannt: true, styr: welt.styr, zahlen: {}, batterien: welt.batterien, zettel: welt.zettel } };
 			case 'POST /api/v1/batterien/gewechselt':
@@ -87,8 +100,9 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 			case 'DELETE /api/v1/erledigt/7':
 				return { json: { id: 7, zurueckgenommen: true } };
 			case 'GET /api/v1/verbund':
-				return { json: { home_assistant: {}, styr: {}, vink: { stand: welt.vink ? 'verbunden' : 'aus', url: welt.vink?.url ?? null, melden: welt.vink?.melden ?? true } } };
+				return { json: { home_assistant: {}, styr: {}, vink: { stand: welt.rueckweg_gestoert ? 'fehler' : welt.vink ? 'verbunden' : 'aus', url: welt.vink?.url ?? null, gegenseitig: Boolean(welt.vink) && welt.angemeldet, instanz_id: welt.vink_instanz, melden: welt.vink?.melden ?? true } } };
 			case 'POST /api/v1/verbund': {
+				if (o.antwort) return { json: o.antwort };
 				if (o.kennt_vink === false) return { status: 400, json: { fehler: '„app“ kennt nur home_assistant und styr.' } };
 				if (welt.erreicht_nicht?.(d.url)) return { status: 422, json: { fehler: 'Unter dieser Adresse antwortet niemand.' } };
 				welt.vink = { url: d.url, schluessel: d.schluessel, melden: d.melden ?? true };
@@ -106,6 +120,7 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 				const f = welt.vor_dem_trennen;
 				welt.vor_dem_trennen = null;
 				await f?.();
+				if (welt.statt_trennen) return welt.statt_trennen;
 				welt.vink = null;
 				return { json: { app: 'vink', getrennt: true } };
 			}

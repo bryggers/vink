@@ -86,7 +86,7 @@
 						{#if p.url}<div class="neben">{ohne_schema(p.link ?? p.url)}</div>{/if}
 					</div>
 					<span class="wert" class:fehler={p.stand === 'fehler'}>
-						{p.stand === 'verbunden' ? 'verbunden' : p.stand === 'aus' ? 'nicht verbunden' : 'Störung'}
+						{p.stand === 'verbunden' ? (p.gegenseitig ? 'verbunden' : 'einseitig') : p.stand === 'aus' ? 'nicht verbunden' : 'Störung'}
 					</span>
 					<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
 				</button>
@@ -102,9 +102,15 @@
 				Pleje weiß, was im Haus zu pflegen ist. Verbunden steht am Alarm, welche Batterie ein Gerät braucht und ob sie da ist, und Erledigtes trägst
 				du gleich dort ein.
 			{:else}
-				{p.gegenseitig ? 'Beide kennen sich.' : 'Nur in eine Richtung, Pleje kennt Vink noch nicht.'}
+				{#if p.gegenseitig}
+					Beide kennen sich.
+				{:else if p.nur_lesen}
+					Der Schlüssel darf nur lesen. Lege in Pleje einen Schlüssel für „alles“ an. Tippe hier auf Pleje und ersetze nur den Schlüssel.
+				{:else}
+					Der Rückweg fehlt. Prüfe, ob Pleje die Adresse von Vink erreicht. Tippe hier auf Pleje und erneut auf „Verbinden“.
+				{/if}
 				{#if p.styr}Vorrat und Einkaufsliste kommen aus Styr.{/if}
-				{#if p.melden === true}Überfällige Pflege wird hier zum Alarm.{:else if p.melden === false}Überfällige Pflege meldet Pleje nicht hierher.{/if}
+				{#if p.gegenseitig && p.melden === true}Überfällige Pflege wird hier zum Alarm.{:else if p.melden === false}Überfällige Pflege meldet Pleje nicht hierher.{/if}
 			{/if}
 		</p>
 	</section>

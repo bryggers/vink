@@ -11,7 +11,7 @@ Vink zeigt einen Schlüssel nur einmal und speichert nur seinen Hash. Er
 
 | Bereich | In der App | Darf |
 |---|---|---|
-| `melden` | Alertmanager, Grafana, App oder Skript | `POST /eingang`, `PUT /api/v1/alarme`, `GET /api/v1/info` |
+| `melden` | Alertmanager, Grafana, App oder Skript | `POST /eingang`, `PUT /api/v1/alarme`, `GET /api/v1/info`. Pleje mit dem Schlüssel aus dem [Verbund](#verbund) auch `GET /api/v1/verbund`, dort nur die eigene Verbindung |
 | `lesen` | Nur lesen | jedes `GET` unter `/api/v1/`, `GET /metrics` |
 | `haushalt` | Home Assistant, Pleje, voller Zugriff | alles davon, dazu Stummschalten, Wartung und Verbund |
 | `klopfen` | (von selbst, beim [Anklopfen](#anklopfen)) | nur, sich zu verbinden, fünf Minuten lang |
@@ -267,6 +267,14 @@ Vink fragt unter `url` nach und speichert nur, wenn dort Pleje antwortet →
 wurde, **422**, wenn unter `url` keines antwortet. Auf `brauche_schluessel` folgt nie ein Rückruf, sonst riefen
 sich zwei Apps im Kreis.
 
+Bei `leihweise: true` prüft Vink, ob Pleje die Verbindung ausdrücklich
+bestätigt und einen eigenen Schlüssel für Vink zurückgibt. Fehlt diese
+Bestätigung, lautet die Antwort `gegenseitig: false`, und in `grund` steht
+ein Satz dazu. Ist Pleje erreichbar, kann Vink weiterhin Daten von dort lesen,
+mit dem eigenen Schlüssel, wenn es schon einen hatte, der noch gilt. Meldet Pleje später einen
+gestörten oder fehlenden Rückweg, gibt auch `GET /api/v1/verbund`
+`gegenseitig: false` zurück. Die Zugangsdaten bleiben erhalten.
+
 **Für Home Assistant** meldet sich die Integration:
 
 ```json
@@ -279,11 +287,12 @@ Vink schickt sofort, noch vor der Antwort, eine Probe dorthin
 wenn schon ein anderer Ersatzweg eingerichtet ist; mit `"ersetzen": true` geht
 es trotzdem.
 
-- **`GET /api/v1/verbund`** → `{ "pleje": { "stand", "url", "gegenseitig", "melden" }, "home_assistant": { "stand", "url", "ersatzweg" } }`; `stand` ist `verbunden`, `aus` oder `fehler`.
-- **`DELETE /api/v1/verbund/{app}`** trennt → `{ "app": "pleje", "getrennt": true }`.
+- **`GET /api/v1/verbund`** → `{ "pleje": { "stand", "url", "gegenseitig", "melden", "instanz_id" }, "home_assistant": { "stand", "url", "ersatzweg" } }`; `stand` ist `verbunden`, `aus` oder `fehler`.
+- **`DELETE /api/v1/verbund/{app}`** trennt → `{ "app": "pleje", "getrennt": true }`. Mit der Kopfzeile `x-instanz` nennt Pleje seine Kennung: Ist Vink mit einem anderen Pleje verbunden, bleibt diese Verbindung stehen.
   Mit dem Schlüssel, den Vink der App ausgestellt hat, kommt es von ihr
   selbst, dann sagt Vink dort nicht noch einmal Bescheid. Mit jedem anderen
   erfährt sie es.
+- `instanz_id` in `GET /api/v1/verbund` und die Kopfzeile `x-instanz` kennt Vink erst nach 0.6.1.
 
 ## Anklopfen
 

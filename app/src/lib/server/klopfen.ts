@@ -325,7 +325,8 @@ export async function es_klopft(o: Zugang & { app: Partner; zahl: string; wer: s
 	if (geklopft.filter((k) => k.app === o.app).length >= HOECHSTENS.mal) throw new hier.Fehler('Es hat gerade zu oft geklopft. Bitte in ein paar Minuten noch einmal.', 429);
 	geklopft.push({ app: o.app, am: jetzt });
 	const alt = await hier.verbindung(o.app);
-	if (alt && alt.url !== o.url) throw new hier.Fehler(`${ICH} ist schon mit einem anderen ${name} verbunden.`, 409);
+	// Dieselbe unter einer anderen Adresse, etwa von Hand mit der aus dem Heimnetz eingetragen, ist keine andere.
+	if (alt && alt.url !== o.url && !(alt.instanzId && alt.instanzId === r.instanzId)) throw new hier.Fehler(`${ICH} ist schon mit einem anderen ${name} verbunden.`, 409);
 	const bis = Date.now() + FRIST.herein;
 	const uhr = setTimeout(() => vom_tisch(o.app, h), FRIST.herein);
 	uhr.unref?.();

@@ -50,7 +50,8 @@ export const actions: Actions = {
 	trennen: async ({ request }) => {
 		const app = (await request.formData()).get('app');
 		if (!ist_app(app)) return fail(400, { fehler: 'Diese App kennt Vink nicht.' });
-		await verbund_trennen(app);
-		return { getrennt: true };
+		// Dort steht Vink weiter drin, bis jemand auch dort trennt.
+		const weiss_es = await verbund_trennen(app);
+		return { getrennt: true, ...(weiss_es ? {} : { grund: 'Getrennt. Pleje hat es nicht bestätigt. Trenne dort auch.' }) };
 	}
 };

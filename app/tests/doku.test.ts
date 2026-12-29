@@ -23,7 +23,7 @@ describe('Einstellungen', () => {
 	});
 
 	it('nennt keine, die es nicht gibt', () => {
-		const ausserhalb = ['ORIGIN', 'PORT', 'HOST', 'BODY_SIZE_LIMIT', 'ADDRESS_HEADER', 'XFF_DEPTH'];
+		const ausserhalb = ['VINK_PORT', 'ORIGIN', 'PORT', 'HOST', 'BODY_SIZE_LIMIT', 'ADDRESS_HEADER', 'XFF_DEPTH'];
 		const vorlage = [...lesen('../.env.example').matchAll(/^(?:# )?([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1]);
 		expect(vorlage.filter((n) => !namen.includes(n) && !ausserhalb.includes(n))).toEqual([]);
 	});

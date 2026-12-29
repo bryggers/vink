@@ -10,14 +10,14 @@ import type { Einlass, Welche } from './klopfen';
 import { melden } from './live';
 import { batterien_bereithalten } from './pleje';
 import { an_benutzer } from './push';
-import { bekannte_adressen, einlassen, pleje_zugang, verbund_trennen } from './verbund';
+import { bekannte_adressen, einlassen, pleje_verbindung, verbund_trennen } from './verbund';
 
 export const hier = {
 	app: 'vink',
 	partner: ['pleje'],
 	Fehler: EingabeFehler,
 	adressen: bekannte_adressen,
-	verbindung: (_app: Partner) => pleje_zugang(),
+	verbindung: (_app: Partner) => pleje_verbindung(),
 	/** Er taugt nur zum Verbinden (api_schluessel.ts). */
 	schluessel: (app: Partner, von: string) => schluessel_anlegen({ name: NAMEN[app], bereich: 'klopfen', fuer: app, von }),
 	verwerfen: klopfschluessel_verwerfen,

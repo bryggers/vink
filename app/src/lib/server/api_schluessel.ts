@@ -138,6 +138,9 @@ const fuer_widerrufen = async (welche: SQL | undefined) => verstummen(await weg(
 /** Beim Trennen und Ablösen: alle, die diese App hat, bis auf `ausser`. Danach `verstummen()`. */
 export const schluessel_fuer_loeschen = (fuer: string, tx: Tx, ausser?: string) => weg(and(eq(apiSchluessel.fuer, fuer), ausser ? sql`${apiSchluessel.id} <> ${ausser}` : undefined), tx);
 
+/** Genau diesen. Danach `verstummen()`. */
+export const schluessel_loeschen = (id: string, tx: Tx) => weg(eq(apiSchluessel.id, id), tx);
+
 /** Verglichen wird in der Datenbank: Als `Date` verlöre der Zeitpunkt die Mikrosekunden. */
 const aelter_als = (id: string) => sql`${apiSchluessel.angelegtAm} < (select s.angelegt_am from api_schluessel s where s.id = ${id})`;
 

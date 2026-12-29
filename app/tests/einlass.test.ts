@@ -68,6 +68,12 @@ describe('Schlüssel', () => {
 		expect(await status('POST', '/api/v1/neues')).toEqual({ melden: 403, lesen: 403, haushalt: 200, fest: 403 });
 	});
 
+	it('Pleje darf mit dem Schlüssel aus dem Verbund nachsehen, ob Vink es noch kennt, und sonst nichts lesen', async () => {
+		const { klartext: schluessel } = await schluessel_anlegen({ name: 'Pleje', bereich: 'melden', fuer: 'pleje' });
+		expect((await anfrage('GET', '/api/v1/verbund', { schluessel })).status).toBe(200);
+		for (const pfad of ['/api/v1/alarme', '/api/v1/stumm', '/api/v1/ereignisse', '/metrics']) expect((await anfrage('GET', pfad, { schluessel })).status, pfad).toBe(403);
+	});
+
 	it('ohne oder mit falschem Schlüssel 401 als JSON, nie eine Umleitung', async () => {
 		for (const [methode, pfad] of [['GET', '/api/v1/info'], ['PUT', '/api/v1/alarme'], ['POST', '/eingang'], ['GET', '/metrics']]) {
 			expect(await anfrage(methode, pfad)).toMatchObject({ status: 401, json: { fehler: expect.any(String) } });

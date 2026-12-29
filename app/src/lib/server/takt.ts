@@ -63,7 +63,8 @@ export function starten() {
 	regelmaessig('metriken', metriken_schicken, MINUTE);
 	regelmaessig('pleje', batterien_bereithalten, 10 * MINUTE, 20_000);
 	void klopfschluessel_loeschen().catch((f) => console.warn('[takt] Schlüssel vom Anklopfen blieben liegen:', (f as Error).message));
-	regelmaessig('verbund', verbund_nachholen, 24 * 60 * MINUTE, 15_000);
+	// Gefragt antwortet Pleje aus einem Stand, der bis zu 30 Sekunden alt ist. Hat Vink eine neue Adresse, soll er von nach dem Umzug sein.
+	regelmaessig('verbund', verbund_nachholen, 24 * 60 * MINUTE, 45_000);
 	regelmaessig('aufraeumen', aufraeumen, 24 * 60 * MINUTE, 10 * MINUTE);
 }
 

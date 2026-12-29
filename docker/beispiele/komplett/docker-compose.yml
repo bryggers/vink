@@ -15,13 +15,25 @@ services:
         condition: service_healthy
       schluessel:
         condition: service_completed_successfully
+    # Auch mit IP-Bindung (z. B. 127.0.0.1:3300) nutzt die App ohne
+    # ORIGIN localhost und den Port nach dem letzten Doppelpunkt.
     ports:
       - ${VINK_PORT:-3300}:3000
+    # Die Bindung als eigenes Argument übergeben. Compose selbst kann
+    # die IP nicht abtrennen. Danach wie im Image ./start.sh ausführen.
+    command:
+      - sh
+      - -c
+      - |
+        export ORIGIN="$${ORIGIN:-http://localhost:$${1##*:}}"
+        exec ./start.sh
+      - sh
+      - "${VINK_PORT:-3300}"
     env_file:
       - path: .env
         required: false
     environment:
-      ORIGIN: ${ORIGIN:-http://localhost:${VINK_PORT:-3300}}
+      ORIGIN: ${ORIGIN:-}
       TZ: ${TZ:-Europe/Berlin}
       EINGANG_SCHLUESSEL_DATEI: /schluessel/eingang
       ALERTMANAGER_URL: http://alertmanager:9093

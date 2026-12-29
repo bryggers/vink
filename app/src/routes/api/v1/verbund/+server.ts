@@ -5,12 +5,11 @@ import { mit_klopfschluessel } from '#lib/server/klopfen';
 import { melden } from '#lib/server/live';
 import { ha_annehmen, ha_stand, ist_app, nur_fuer_sich, pleje_annehmen, pleje_stand } from '#lib/server/verbund';
 
-export const GET: RequestHandler = antworten(async () => {
+/** Mit dem Schlüssel, den Vink ihm gab, sieht Pleje nur die eigene Verbindung. */
+export const GET: RequestHandler = antworten(async ({ locals }) => {
 	const [p, h] = await Promise.all([pleje_stand(), ha_stand()]);
-	return {
-		pleje: { stand: p.stand, url: p.url, gegenseitig: p.gegenseitig, melden: p.melden },
-		home_assistant: { stand: h.verbunden ? 'verbunden' : 'aus', url: h.link, ersatzweg: h.ersatzweg }
-	};
+	const pleje = { stand: p.stand, url: p.url, gegenseitig: p.gegenseitig, melden: p.melden, instanz_id: p.stand === 'verbunden' ? p.instanz_id : null };
+	return locals.schluessel?.fuer === 'pleje' ? { pleje } : { pleje, home_assistant: { stand: h.verbunden ? 'verbunden' : 'aus', url: h.link, ersatzweg: h.ersatzweg } };
 });
 
 /** Eine andere App meldet sich (Pleje, Home Assistant) oder Home Assistant vermittelt sie (docs/api.md, „Verbund“). */

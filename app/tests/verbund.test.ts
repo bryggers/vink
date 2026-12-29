@@ -5,10 +5,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '#lib/server/db';
 import { alarm, apiSchluessel, meldung, stummschaltung, verbindung, verbund } from '#lib/server/db/schema';
-import { schluessel_aufloesen } from '#lib/server/api_schluessel';
+import { schluessel_anlegen, schluessel_aufloesen, schluessel_widerrufen } from '#lib/server/api_schluessel';
 import { stand_uebernehmen } from '#lib/server/eingang';
 import { am_alarm_erledigen, erledigtes_zuruecknehmen } from '#lib/server/erledigen';
 import { EingabeFehler } from '#lib/server/fehler';
+import { instanz_id } from '#lib/server/instanz';
 import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, batterie_zusaetze, batterien_bereithalten, karte_zur_seite, pleje_karte, zuruecknehmen } from '#lib/server/pleje';
 import { verlaengern } from '#lib/server/stummschaltungen';
 import { bei_pleje_anmelden, ha_annehmen, ha_stand, pleje_annehmen, pleje_stand, pleje_verbinden, pleje_zugang, verbund_nachholen, verbund_trennen } from '#lib/server/verbund';
@@ -60,6 +61,57 @@ describe('Pleje in Vink eintragen', () => {
 		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', url: p.url, gegenseitig: true, melden: true, styr: true, link: 'https://pleje.example.net' });
 	});
 
+	it.each(['/app/1234_pleje', '/api/hassio_ingress/beispiel/', '/hassio/ingress/1234_pleje', '/ingress/pleje', '/58ade7f9_pleje'])('schickt keinen Pleje-Schlüssel an Home Assistant (%s)', async (pfad) => {
+		expect(adresse_glatt(p.url + pfad)).toBeNull();
+		expect((await fehler(verbinden({ url: p.url + pfad }))).message).toContain('freigegebenen Port');
+		expect(p.anfragen).toEqual([]);
+		expect(await pleje_zugang()).toBeNull();
+	});
+
+	it.each([{}, { app: 'pleje', gegenseitig: false }, { app: 'styr', gegenseitig: true }, { app: 'pleje', instanz_id: 'anderer-haushalt', gegenseitig: true }])('verlangt eine Bestätigung von Pleje (%j)', async (antwort) => {
+		p = await pleje({ antwort });
+		expect(await verbinden()).toEqual({ gegenseitig: false, grund: 'Pleje hat die Verbindung zu Vink nicht bestätigt.' });
+		expect(await pleje_stand()).toMatchObject({ gegenseitig: false });
+		expect(await db.select().from(apiSchluessel)).toEqual([]);
+	});
+
+	it('meldet den verlorenen Rückweg, auch wenn Pleje selbst noch antwortet', async () => {
+		await verbinden();
+		p.welt.vink = null;
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false });
+		// Nach dem Reparieren kann der bestehende Zugang weiterverwendet werden.
+		expect(await verbinden({ schluessel: null })).toEqual({ gegenseitig: true });
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: true });
+	});
+
+	it('beachtet eine vorübergehende Störung bei Pleje, ohne die Verbindung zu löschen', async () => {
+		await verbinden();
+		p.welt.rueckweg_gestoert = true;
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false });
+		p.welt.rueckweg_gestoert = false;
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: true });
+	});
+
+	it('hält den Rückweg nicht für verloren, nur weil Plejes eigene Anmeldung zuletzt scheiterte', async () => {
+		// In Pleje hat jemand den Schlüssel von Vink neu eingetragen, und Vink kam unter der Adresse nicht zurück: Pleje erreicht Vink trotzdem.
+		await verbinden();
+		p.welt.angemeldet = false;
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: true });
+	});
+
+	it('ist Pleje inzwischen mit einem anderen Vink verbunden, zählt dessen Rückweg nicht', async () => {
+		await verbinden();
+		p.welt.vink_instanz = 'vink-2';
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false });
+		p.welt.vink_instanz = await instanz_id();
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: true });
+	});
+
+	it('zeigt bei einer Ingress-Adresse auch ohne Schlüssel den passenden Hinweis', async () => {
+		expect((await fehler(verbinden({ url: p.url + '/app/1234_pleje', schluessel: null }))).message).toContain('freigegebenen Port');
+		expect(p.anfragen).toEqual([]);
+	});
+
 	it('gibt weiter, dass Pleje nicht melden soll', async () => {
 		await verbinden({ melden: false });
 		expect(p.welt.vink).toMatchObject({ melden: false });
@@ -81,6 +133,7 @@ describe('Pleje in Vink eintragen', () => {
 	it('kommt auch mit einem Schlüssel aus, der nur lesen darf', async () => {
 		p = await pleje({ bereich: 'lesen' });
 		expect(await verbinden()).toEqual({ gegenseitig: false, grund: 'Dieser Schlüssel darf nur lesen.' });
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false, nur_lesen: true });
 		expect((await fehler(batterie_gewechselt(MELDER))).message).toBe('Dieser Schlüssel darf nur lesen.');
 	});
 
@@ -111,6 +164,17 @@ describe('Pleje in Vink eintragen', () => {
 		expect(await db.select({ zustand: alarm.zustand }).from(alarm)).toEqual([{ zustand: 'behoben' }]);
 		expect(await pleje_stand()).toMatchObject({ stand: 'aus', url: null });
 	});
+});
+
+it('ist Pleje beim Trennen aus, sagt Vink, dass es dort noch steht', async () => {
+	await verbinden();
+	expect(await verbund_trennen('pleje')).toBe(true);
+	await verbinden();
+	p.welt.aus = true;
+	expect(await verbund_trennen('pleje')).toBe(false);
+	expect(await pleje_zugang()).toBeNull();
+	// Nichts zu trennen, nichts zu sagen.
+	expect(await verbund_trennen('pleje')).toBe(true);
 });
 
 describe('Pleje oder Home Assistant melden sich', () => {
@@ -148,6 +212,67 @@ describe('Pleje oder Home Assistant melden sich', () => {
 		expect(p.welt.vink).toMatchObject({ url: 'http://vink.intern:3000', melden: false });
 	});
 
+	it.each([undefined, '', '  ', SCHLUESSEL])('verlangt beim Vermitteln einen eigenen Schlüssel statt %j', async (schluessel) => {
+		p = await pleje({ antwort: { app: 'pleje', gegenseitig: true, schluessel } });
+		// Home Assistant zeigt den Grund an, es selbst sieht nur Vink.
+		expect(await pleje_annehmen(angebot({ leihweise: true }), VINK)).toMatchObject({ gegenseitig: false, grund: 'Pleje hat Vink keinen eigenen Schlüssel gegeben.' });
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false });
+		expect(await db.select().from(apiSchluessel)).toEqual([]);
+	});
+
+	it('scheitert das Vermitteln, bleibt der eigene Schlüssel statt des geliehenen', async () => {
+		p.gueltig.add('pleje_von_ha');
+		const vermitteln = () => pleje_annehmen(angebot({ schluessel: 'pleje_von_ha', leihweise: true }), VINK);
+		const steht = async () => (await db.select().from(verbund))[0];
+		// Erst einseitig verbunden, dann beidseitig: Beide Male kommt Pleje beim Vermitteln nicht zurück.
+		p.welt.erreicht_nicht = () => true;
+		await verbinden({ melden: false });
+		expect(await vermitteln()).toMatchObject({ gegenseitig: false });
+		expect(await steht()).toMatchObject({ schluessel: SCHLUESSEL, geliehen: false, gegenseitig: false, melden: false });
+		p.welt.erreicht_nicht = undefined;
+		expect(await verbinden({ schluessel: null })).toEqual({ gegenseitig: true });
+		p.welt.erreicht_nicht = () => true;
+		expect(await vermitteln()).toMatchObject({ gegenseitig: false });
+		expect(await steht()).toMatchObject({ schluessel: SCHLUESSEL, geliehen: false, gegenseitig: true });
+		// Gilt der eigene nicht mehr, ist der geliehene besser als keiner.
+		p.gueltig.delete(SCHLUESSEL);
+		expect(await vermitteln()).toMatchObject({ gegenseitig: false });
+		expect(await steht()).toMatchObject({ schluessel: 'pleje_von_ha', geliehen: true });
+	});
+
+	it('kam beim Vermitteln ein anderer Haushalt dran, kommt der alte danach nicht zurück', async () => {
+		await verbinden();
+		const neu = await pleje({ instanz: 'pleje-2' });
+		neu.welt.erreicht_nicht = () => true;
+		expect(await pleje_annehmen(angebot({ url: neu.url, leihweise: true, ersetzen: true }), VINK)).toMatchObject({ gegenseitig: false });
+		expect((await db.select().from(verbund))[0]).toMatchObject({ url: neu.url, geliehen: true });
+	});
+
+	it('stellt eine wartende Anmeldung nur dem dafür gewählten Haushalt zu', async () => {
+		const neu = await pleje({ instanz: 'pleje-2' });
+		let weiter = () => {};
+		p.welt.unterwegs = () => new Promise<void>((fertig) => (weiter = fertig));
+		const erste = verbinden();
+		await vi.waitFor(() => expect(p.welt.vink).not.toBeNull());
+		// Der Rückruf von Home Assistant wartet, bis die erste Anmeldung fertig ist.
+		const zweite = pleje_annehmen(angebot({ leihweise: true, melden: true }), VINK);
+		try {
+			await vi.waitFor(async () => expect((await db.select().from(verbund))[0]?.geliehen).toBe(true));
+			await pleje_annehmen(angebot({ url: neu.url, ersetzen: true }), VINK);
+		} finally {
+			weiter();
+		}
+		await erste;
+		expect(await zweite).toMatchObject({ gegenseitig: false });
+		expect(await pleje_zugang()).toMatchObject({ url: neu.url });
+		expect(neu.anfragen.filter((a) => a.methode === 'POST')).toEqual([]);
+	});
+
+	it('nimmt beim Vermitteln die direkte Adresse statt eines Links zur Seitenleiste', async () => {
+		await pleje_annehmen(angebot({ leihweise: true, deine_url: 'https://ha.example.org/app/1234_vink' }), VINK);
+		expect(p.welt.vink?.url).toBe(VINK);
+	});
+
 	it('probiert die eigenen Adressen durch', async () => {
 		p.welt.erreicht_nicht = (url) => url.includes('intern');
 		await pleje_annehmen(angebot({ leihweise: true, deine_url: 'http://vink.intern:3000' }), VINK);
@@ -178,6 +303,99 @@ describe('Nachholen und ablösen', () => {
 		await verbund_nachholen();
 		delete process.env.ORIGIN;
 		expect(p.welt.vink).toMatchObject({ melden: false });
+	});
+
+	it('erreicht Pleje Vink nach einem Umzug nicht mehr, meldet sich Vink mit der neuen Adresse an. Hat es getrennt, bleibt es dabei', async () => {
+		await verbinden();
+		process.env.ORIGIN = 'https://vink.neu.example.net';
+		try {
+			await verbund_nachholen();
+			expect(p.welt.vink).toMatchObject({ url: VINK });
+			p.welt.rueckweg_gestoert = true;
+			await verbund_nachholen();
+			expect(p.welt.vink).toMatchObject({ url: 'https://vink.neu.example.net' });
+			p.welt.rueckweg_gestoert = false;
+			p.welt.vink = null;
+			await verbund_nachholen();
+			expect(p.welt.vink).toBeNull();
+		} finally {
+			delete process.env.ORIGIN;
+		}
+	});
+
+	it('holt keinen Zugang zurück, den jemand in Vink widerrufen hat', async () => {
+		// Pleje kam mit einem Schlüssel, den jemand in Vink von Hand angelegt hat. Einen eigenen hat Vink ihm nie ausgestellt.
+		await schluessel_anlegen({ name: 'Pleje', bereich: 'haushalt' });
+		const [{ id }] = await db.select().from(apiSchluessel);
+		await pleje_annehmen({ url: p.url, schluessel: SCHLUESSEL, link: null, deine_url: null, leihweise: false, brauche_schluessel: false, ersetzen: false, melden: null }, VINK, id);
+		await schluessel_widerrufen(id);
+		p.welt.rueckweg_gestoert = true;
+		process.env.ORIGIN = VINK;
+		try {
+			await verbund_nachholen();
+		} finally {
+			delete process.env.ORIGIN;
+		}
+		expect(anfragen('POST', '/api/v1/verbund')).toEqual([]);
+		expect(await db.select().from(apiSchluessel)).toEqual([]);
+	});
+
+	it('setzt jemand in Pleje einen eigenen Schlüssel ein, endet der, den Vink ihm davor gab. Sonst wäre er nach dem Widerruf noch da und Vink meldete sich neu', async () => {
+		await verbinden();
+		const { klartext } = await schluessel_anlegen({ name: 'Von Hand', bereich: 'haushalt' });
+		const hand = (await schluessel_aufloesen(klartext))!;
+		await pleje_annehmen({ url: p.url, schluessel: SCHLUESSEL, link: null, deine_url: null, leihweise: false, brauche_schluessel: false, ersetzen: false, melden: null }, VINK, hand.id);
+		expect((await db.select().from(apiSchluessel)).map((s) => s.name)).toEqual(['Von Hand']);
+	});
+
+	it.each([
+		['bestätigt es', null, true],
+		['ist nicht da', 'zu', false],
+		['steht hinter einem Proxy, der umleitet', { status: 301, json: {} }, false],
+		['ist hinter dem Proxy nicht zu finden', { status: 404, json: { fehler: '404' } }, false],
+		['steht hinter einer Anmeldeseite', { status: 200, json: {} }, false],
+		['steht hinter einem Kennwort', { status: 401, json: {} }, false],
+		// Beides sagt Pleje selbst: Dort ist schon getrennt, oder der Schlüssel durfte nur melden, und es kannte Vink nie.
+		['hat selbst schon getrennt', { status: 401, json: { fehler: 'Dieser Schlüssel gilt nicht (mehr).' } }, true],
+		['kannte Vink nie', { status: 403, json: { fehler: 'Dieser Schlüssel darf nur lesen.' } }, true]
+	])('Trennen gilt drüben nur, wenn Pleje es bestätigt: Pleje %s', async (_, statt, weiss_es) => {
+		await verbinden();
+		if (statt === 'zu') await p.zu();
+		else p.welt.statt_trennen = statt as { status: number; json: object } | null;
+		expect(await verbund_trennen('pleje')).toBe(weiss_es);
+		expect(await pleje_zugang()).toBeNull();
+	});
+
+	it('eine verspätete Prüfung verändert einen inzwischen neu verbundenen Haushalt nicht', async () => {
+		await verbinden();
+		const neu = await pleje({ instanz: 'pleje-2' });
+		let schluessel = '';
+		p.welt.bei_info = async () => {
+			await verbinden({ url: neu.url, melden: false });
+			schluessel = neu.welt.vink!.schluessel;
+		};
+		expect((await fehler(verbinden({ schluessel: null }))).status).toBe(409);
+		expect(await pleje_zugang()).toMatchObject({ url: neu.url });
+		expect(await schluessel_aufloesen(schluessel)).toMatchObject({ fuer: 'pleje' });
+		expect(neu.welt.vink?.melden).toBe(false);
+	});
+
+	it('meldet sich dasselbe Pleje währenddessen selbst, ist das kein Konflikt, und sein neuer Schlüssel bleibt', async () => {
+		await verbinden();
+		p.gueltig.add('pleje_neu');
+		const selbst = { url: p.url, schluessel: 'pleje_neu', link: null, deine_url: null, leihweise: false, brauche_schluessel: false, ersetzen: false, melden: null };
+		p.welt.bei_info = () => pleje_annehmen(selbst, VINK);
+		expect(await verbinden({ schluessel: null, melden: false })).toEqual({ gegenseitig: true });
+		expect(await pleje_zugang()).toMatchObject({ url: p.url, schluessel: 'pleje_neu' });
+		expect(p.welt.vink).toMatchObject({ melden: false });
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: true, melden: false });
+	});
+
+	it('hat währenddessen jemand getrennt, bleibt es getrennt', async () => {
+		await verbinden();
+		p.welt.bei_info = () => verbund_trennen('pleje');
+		expect((await fehler(verbinden({ schluessel: null }))).status).toBe(409);
+		expect(await pleje_zugang()).toBeNull();
 	});
 
 	it('nimmt einem abgelösten Pleje den Schlüssel, demselben nach einem Umzug nicht', async () => {
@@ -428,6 +646,7 @@ describe('Kleinteile', () => {
 	it('ein Link, der keiner ist, wird nicht gespeichert; in Home Assistant hat er einen Pfad', async () => {
 		for (const x of ['javascript:alert(1)//', 'data:text/html,x', 'pleje', 'https://wer:was@pleje.example.net', '', null]) expect(link_glatt(x)).toBeNull();
 		expect(link_glatt('https://ha.example.net/app/pleje/?x=1#y')).toBe('https://ha.example.net/app/pleje');
+		expect(link_glatt('https://ha.example.net/api/hassio_ingress/beispiel/')).toBeNull();
 		await pleje_annehmen({ url: p.url, schluessel: SCHLUESSEL, link: 'javascript:alert(1)//', deine_url: null, leihweise: false, brauche_schluessel: false, ersetzen: false, melden: null }, VINK);
 		expect((await pleje_zugang())!.link).toBe('https://pleje.example.net');
 	});

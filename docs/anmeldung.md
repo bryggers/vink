@@ -54,11 +54,12 @@ Server, im Ordner mit der Compose-Datei:
 
 ```sh
 T=$(openssl rand -hex 16)
-docker compose exec -T db psql -U vink -d vink -c "insert into passwort_link (token_hash, benutzer_id, laeuft_ab_am) select encode(sha256('$T'), 'hex'), id, now() + interval '1 hour' from benutzer where lower(benutzername) = 'anna'"
+docker compose exec -T db psql -U vink -d vink -c "insert into passwort_link (token_hash, benutzer_id, laeuft_ab_am) select encode(sha256('$T'), 'hex'), id, now() + interval '1 hour' from benutzer where lower(benutzername) = 'anna'" &&
 echo "https://vink.example.org/passwort/$T"
 ```
 
-`anna` und die Adresse anpassen. `INSERT 0 1` heißt, der Link gilt.
+`anna` und die Adresse anpassen, im Tailscale-Beispiel auch `db` in `vink-db`.
+`INSERT 0 1` heißt, der Link gilt.
 
 ## OpenID Connect
 

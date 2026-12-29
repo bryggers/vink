@@ -7,21 +7,33 @@ export type PlejeStand =
 			version: string | null;
 			instanz_id: string | null;
 			link: string | null;
+			/** Damit kann Vink Vorräte sehen, aber keinen Rückweg einrichten. */
+			nur_lesen: boolean;
 			/** Kennt Pleje auch Styr? Dann kommen Vorrat und Einkaufsliste mit. */
 			styr: boolean;
 	  }
 	| { stand: 'fehler'; fehler: string };
 
-/** „pleje.example.net/faellig“ → „https://pleje.example.net“; `null`, wenn es keine Adresse ist. */
-export function adresse_glatt(roh: string): string | null {
+function als_url(roh: string): URL | null {
 	const t = roh.trim();
 	if (!t || /\s/.test(t)) return null;
 	try {
 		const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`);
-		return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname && !u.username && !u.password ? u.origin : null;
+		return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname && !u.username && !u.password ? u : null;
 	} catch {
 		return null;
 	}
+}
+
+/** Die Seitenleiste führt zum HA-Frontend. Ihre Basis ist nicht der Server der App. */
+const sitzung = /^\/api\/hassio_ingress(?:\/|$)/i;
+const ha_pfad = (pfad: string) => sitzung.test(pfad) || /^\/(?:hassio\/ingress|app|ingress|(?:[0-9a-f]{8}|local)_[a-z0-9_-]+)(?:\/|$)/i.test(pfad);
+export const ist_ha_panel = (roh: string) => ha_pfad(als_url(roh)?.pathname ?? '');
+
+/** „pleje.example.net/faellig“ → „https://pleje.example.net“; `null`, wenn es keine Serveradresse ist. */
+export function adresse_glatt(roh: string): string | null {
+	const u = als_url(roh);
+	return u && !ha_pfad(u.pathname) ? u.origin : null;
 }
 
 /** Eine Adresse für den Browser, mit Pfad (in Home Assistant hat Pleje einen). Alles andere als http(s) fällt weg: Sie wird zum Link. */
@@ -29,6 +41,8 @@ export function link_glatt(roh: unknown): string | null {
 	if (typeof roh !== 'string') return null;
 	try {
 		const u = new URL(roh.trim());
+		// Ingress-URLs gelten nur für die gerade angemeldete Person.
+		if (sitzung.test(u.pathname)) return null;
 		return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? u.origin + u.pathname.replace(/\/+$/, '') : null;
 	} catch {
 		return null;
@@ -47,5 +61,5 @@ export function pleje_deuten(status: number, daten: unknown): PlejeStand {
 	const d = daten && typeof daten === 'object' ? (daten as Record<string, unknown>) : null;
 	if (status !== 200 || d?.app !== 'pleje') return fehler('Unter dieser Adresse antwortet kein Pleje.');
 	const funktionen = (d.funktionen ?? {}) as Record<string, unknown>;
-	return { stand: 'verbunden', version: text(d.version), instanz_id: text(d.instanz_id), link: link_glatt(d.link), styr: funktionen.styr === true };
+	return { stand: 'verbunden', version: text(d.version), instanz_id: text(d.instanz_id), link: link_glatt(d.link), nur_lesen: d.bereich === 'lesen', styr: funktionen.styr === true };
 }

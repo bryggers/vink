@@ -10,7 +10,7 @@ import { ablehnen, erlauben, FRIST, gaeste, gefunden, klopfen, klopfen_vergessen
 import { hier } from '#lib/server/klopfen_hier';
 
 type Antwort = { status: number; daten: any };
-type Verbindung = { url: string; schluessel: string; gegenseitig?: boolean };
+type Verbindung = { url: string; schluessel: string; gegenseitig?: boolean; instanzId?: string | null };
 export type Womit = {
 	er: Partner;
 	/**
@@ -683,6 +683,14 @@ export function klopf_tests({ er, einseitig, rufen, anfang, adressen, eintragen,
 			expect([r.status, r.daten.fehler]).toEqual([409, `${ICH} ist schon mit einem anderen ${ER} verbunden.`]);
 			expect((await klopft({ schluessel: `${er}_falsch` })).status).toBe(422);
 			expect([await gaeste(), (await verbindung())?.url]).toEqual([[], WOANDERS.url]);
+		});
+		beidseitig('Steht hier dieselbe unter einer anderen Adresse, ist es keine andere: Sie darf klopfen, und danach gilt die neue Adresse', async () => {
+			nebenan();
+			await eintragen({ ...WOANDERS, instanzId: `${er}-1` });
+			expect((await klopft()).status).toBe(200);
+			expect((await verbindung())?.url).toBe(WOANDERS.url);
+			await erlauben(er, (await gaeste())[0].nr, anna);
+			expect(await verbindung()).toMatchObject({ url: DORT, schluessel: SEINER, gegenseitig: true });
 		});
 		it('Zurücknehmen kann es nur, wer geklopft hat. Nach der Zeit steht die Frage auch nicht mehr da, und offene Seiten erfahren beides', async () => {
 			nebenan();

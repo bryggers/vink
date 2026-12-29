@@ -47,7 +47,10 @@ und erlaube nur, was du kennst.
 
 Fehlt **Gefunden**, prüfe die Ports und die Namen. Aus einem Container
 verweist `localhost` auf ihn selbst. Verwende eine Adresse, die beide Apps
-erreichen können. Auch `vink-mueller.duckdns.org` genügt
+erreichen können. Auf einem Rechner hilft ein gemeinsames Docker-Netz,
+[ohne](https://github.com/bryggers/.github/blob/main/ZUSAMMEN.md#eine-app-läuft-schon)
+oder [mit Tailscale-Sidecar](../docker/beispiele/tailscale/LIESMICH.md#mit-den-anderen-apps-verbinden).
+Auch `vink-mueller.duckdns.org` genügt
 nicht, weil sich `pleje-mueller` jeder holen könnte. Dann geht es mit einem Schlüssel:
 
 1. In Pleje auf dein Profilbild, dann **Schlüssel**. Einen Schlüssel „Vink“
@@ -74,6 +77,36 @@ braucht es dort die Integration **Battery Notes**.
 Antwortet Pleje nicht, fehlt nur der Abschnitt am Alarm. Eine Mitteilung
 wartet darauf höchstens anderthalb Sekunden.
 
+## Pleje als Home-Assistant-App, Vink in Docker
+
+Vink läuft separat in Docker. Die Vink-Integration in Home Assistant setzt
+diesen Server voraus. Pleje kann auf demselben Rechner wie Home Assistant
+als App laufen. Der Zugriff über die Seitenleiste (Ingress) reicht dann nur
+für Menschen. Die Server brauchen einen direkten Weg in beiden Richtungen.
+
+1. In Home Assistant unter **Einstellungen › Apps › Pleje › Konfiguration › Netzwerk**
+   den internen Port `3000/tcp` zum Beispiel auf `3100` legen. Bei
+   **Öffentliche Adresse (ORIGIN, optional)** die direkte Adresse von Pleje
+   eintragen, speichern und Pleje neu starten. Die Felder erscheinen erst mit den
+   Schaltern **Deaktivierte Ports einblenden** und
+   **Nicht verwendete optionale Konfigurationsoptionen einblenden**.
+   Den Port nur im vertrauenswürdigen Heimnetz oder für einen HTTPS-Proxy freigeben.
+2. In Vink unter **Profilbild › Apps › Pleje** die LAN-Adresse des
+   Home-Assistant-Rechners mit diesem Port eintragen, etwa
+   `http://192.168.1.20:3100`. Den Schlüssel wie oben in Pleje anlegen.
+   Die Adresse der Seitenleiste und der interne Supervisor-Name funktionieren
+   von einem anderen Docker-Rechner aus nicht.
+3. Pleje muss Vink erreichen. Bei einem zweiten Rechner zum Beispiel
+   `ORIGIN=http://192.168.1.21:3300` setzen. Bei einer abweichenden Browseradresse
+   stattdessen `EIGENE_ADRESSE=http://192.168.1.21:3300` ergänzen und
+   `docker compose up -d` erneut ausführen. `VINK_PORT` darf dafür nicht nur an
+   `127.0.0.1` gebunden sein. Hast du Vink nach der gemeinsamen Anleitung
+   eingerichtet, [gib den Port zusätzlich im Heimnetz frei](https://github.com/bryggers/.github/blob/main/ZUSAMMEN.md#docker-dienste-im-heimnetz-freigeben).
+4. In Vink **Verbinden** wählen und in beiden Apps prüfen, ob der Partner
+   als verbunden erscheint. Bei „einseitig“ oder „nur in eine Richtung“ den
+   Hinweis in Vink beachten und die Verbindung wie unten beschrieben reparieren. Einen bestehenden
+   Verbund braucht Home Assistant nicht noch einmal zu vermitteln.
+
 ## Home Assistant
 
 Du brauchst die Integration „Vink“ (Repo
@@ -84,7 +117,8 @@ Du brauchst die Integration „Vink“ (Repo
    **Home Assistant**. Kopieren.
 2. In Home Assistant **Einstellungen › Geräte & Dienste › Integration
    hinzufügen › Vink**. Adresse und Schlüssel einsetzen.
-3. Wählen, was Home Assistant tun soll. Alles lässt sich später ändern.
+3. Wählen, was Home Assistant tun soll. Ohne eingerichtetes Handy muss
+   der Ersatzweg aus sein. Alles lässt sich später ändern.
 
 Danach gibt es in Home Assistant:
 
@@ -119,7 +153,8 @@ dann unter Apps „Styr – über Pleje“.
 | Unter dieser Adresse antwortet kein Pleje | Die Adresse gehört zu etwas anderem |
 | Die Adresse leitet weiter | Die Adresse nehmen, die nach dem Öffnen oben im Browser steht; oft fehlt nur `https://` |
 | Pleje kennt diesen Schlüssel nicht | Neu kopieren, oder er wurde gelöscht: neuen anlegen |
-| Verbunden, nur in eine Richtung | Pleje erreicht Vink nicht, oder der Schlüssel darf nur lesen. Der Grund steht dabei. Unterscheidet sich die Adresse im Browser von der zwischen den Servern, hilft `EIGENE_ADRESSE` in der Umgebung von Vink |
+| Einseitig oder nur in eine Richtung, der Schlüssel darf nur lesen | In Pleje einen neuen Schlüssel für „alles“ anlegen. In Vink unter **Profilbild › Apps › Pleje** die Adresse stehen lassen, den neuen Schlüssel einsetzen und auf **Verbinden** tippen. |
+| Einseitig oder nur in eine Richtung, der Rückweg fehlt | Aus dem Netz von Pleje muss Vink erreichbar sein. `VINK_PORT` darf dafür nicht nur an `127.0.0.1` gebunden sein. Bei getrennter Browser- und Serveradresse `EIGENE_ADRESSE` in Vink setzen, danach `docker compose up -d` ausführen. In Vink unter **Profilbild › Apps › Pleje** mit unveränderter Adresse und leerem Schlüsselfeld **Verbinden** wählen. |
 | Pleje weiß dazu gerade nichts | Pleje oder Home Assistant antworten gerade nicht, oder die Aufgabe ist schon erledigt |
 
 ## Ändern und trennen

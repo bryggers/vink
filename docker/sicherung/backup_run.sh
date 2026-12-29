@@ -13,7 +13,7 @@
 # den Dump davor legen, damit er in derselben Nacht mitkommt.
 #
 # Mitgesichert werden /geheim (Datenbank-Passwort, VAPID-Schlüssel), .env
-# und die Compose-Datei. Ohne die VAPID-Schlüssel müssten nach einer
+# und die Compose-Dateien. Ohne die VAPID-Schlüssel müssten nach einer
 # Wiederherstellung alle Geräte die Mitteilungen neu erlauben.
 #
 # Einstellbar über die Umgebung:
@@ -94,6 +94,7 @@ elif [ ! -f "$VINK_DIR/.env" ]; then
 fi
 [ -f "$VINK_DIR/.env" ] && cp "$VINK_DIR/.env" "$ZIEL/env-$STEMPEL.bak"
 cp "$VINK_DIR/docker-compose.yml" "$ZIEL/docker-compose-$STEMPEL.yml.bak"
+[ -f "$VINK_DIR/docker-compose.override.yml" ] && cp "$VINK_DIR/docker-compose.override.yml" "$ZIEL/docker-compose-$STEMPEL.override.yml.bak"
 
 for muster in 'vink-db-*.sql.gz' 'geheim-*.tar.gz' 'env-*.bak' 'docker-compose-*.yml.bak'; do
   find "$ZIEL" -maxdepth 1 -name "$muster" -mtime +"$VORHALTETAGE" -delete

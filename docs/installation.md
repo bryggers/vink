@@ -5,7 +5,7 @@ Das Abbild `ghcr.io/bryggers/vink` gibt es für amd64 und arm64.
 
 ## Mit Docker Compose
 
-Voraussetzung ist Docker mit Compose ab 2.24.
+Voraussetzung ist Docker Engine ab 25 mit Compose ab 2.24.
 
 ```sh
 mkdir vink && cd vink

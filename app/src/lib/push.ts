@@ -34,6 +34,12 @@ export function push_moeglich(): boolean {
 }
 
 /**
+ * Ohne https gibt der Browser Mitteilungen nirgends frei, auch nicht vom Home-Bildschirm. Ausgenommen ist nur der
+ * Rechner selbst (localhost).
+ */
+export const ohne_https = (): boolean => typeof window !== 'undefined' && !window.isSecureContext;
+
+/**
  * Läuft Vink vom Home-Bildschirm? Auf dem iPhone ist das die
  * Voraussetzung für Mitteilungen.
  */
