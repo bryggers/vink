@@ -2,35 +2,37 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
-## Noch nicht veröffentlicht
+## 0.6.2 (2026-12-29)
 
-Auch 0.6.1 gibt es noch nicht als Release.
+Wer von 0.6.0 kommt, bekommt 0.6.1 gleich mit, das hatte kein eigenes Release.
+Einzustellen ist nichts, und eine Migration gibt es nicht.
 
 - 2026-12-29: Über http steht bei den Mitteilungen, dass sie https brauchen.
   Bisher stand dort der Weg zum Home-Bildschirm, und der hilft dann nicht.
 - 2026-12-29: Trennte man ein zweites Pleje, das Vink nie angenommen hatte,
-  endete auch die Verbindung zum ersten. Meldete sich Pleje selbst neu, während
-  jemand in Vink auf „Verbinden“ tippte, kam eine Fehlermeldung. Nach einem
-  Umzug meldet sich Vink bei Pleje selbst mit der neuen Adresse an, und Pleje
-  bei Vink. Nur wenn Pleje mit einem kopierten Schlüssel kam, braucht Vink
-  dafür einen Tipp auf „Verbinden“. Setzt jemand in Pleje einen neuen
-  Schlüssel ein, endet der, den Vink ihm davor gab. Bestätigt Pleje das
-  Trennen nicht, etwa weil es aus ist, sagt Vink, dass man dort auch trennen
-  muss. Steht Pleje unter einer anderen Adresse schon da, geht das Anklopfen
-  trotzdem. Vermittelt Home Assistant und klappt es nicht, bleibt der eigene
-  Schlüssel.
+  endete auch die Verbindung zum ersten. Behoben ist das erst, wenn auch das
+  zweite Pleje 0.5.0 oder neuer ist. Nach einem Umzug meldet sich Vink bei Pleje
+  selbst mit der neuen Adresse an, und Pleje ab 0.5.0 bei Vink. Nur wenn Pleje
+  mit einem kopierten Schlüssel kam, braucht Vink dafür einen Tipp auf
+  „Verbinden“. Setzt jemand in Pleje einen neuen Schlüssel ein, endet der, den
+  Vink ihm davor gab. Bestätigt Pleje das Trennen nicht, etwa weil es aus ist,
+  sagt Vink, dass man dort auch trennen muss. Steht Pleje unter einer anderen
+  Adresse schon da, geht das Anklopfen trotzdem. Vermittelt Home Assistant und
+  klappt es nicht, bleibt der eigene Schlüssel.
 - 2026-12-29: Beim Verbinden mit Pleje weist Vink auf den direkten Port der
   Home-Assistant-App hin. Eine Adresse der Seitenleiste wird vor der Anfrage
-  abgewiesen. Nur wenn Pleje die Gegenrichtung ausdrücklich bestätigt,
-  zeigt Vink beide Richtungen als verbunden an. Bei einer Vermittlung durch
-  Home Assistant muss zudem ein eigener Schlüssel zurückkommen. Vink erklärt,
-  wie ein Leseschlüssel bei gleicher Adresse ersetzt wird. Ein gestörter
-  Rückweg ist jetzt auch nach dem Neuladen sichtbar. Eine verspätete
-  Prüfung oder Anmeldung ändert keine inzwischen andere Pleje-Instanz.
+  abgewiesen. Nur wenn Pleje die Gegenrichtung ausdrücklich bestätigt, zeigt
+  Vink beide Richtungen als verbunden an. Bei einer Vermittlung durch Home
+  Assistant muss zudem ein eigener Schlüssel zurückkommen. Vink erklärt, wie ein
+  Leseschlüssel bei gleicher Adresse ersetzt wird. Fehlt der Rückweg, steht
+  unter Apps jetzt „einseitig“ statt „verbunden“, auch wenn er erst später
+  ausfällt. Eine verspätete Prüfung oder Anmeldung ändert keine inzwischen
+  andere Pleje-Instanz.
 - 2026-12-29: Mit `VINK_PORT=127.0.0.1:3300` und ohne `ORIGIN` startete Vink
   nicht, die Adresse war ungültig. Mit der neuen Compose-Datei gilt
-  `http://localhost:3300`. `docker/sicherung/backup_run.sh` nimmt jetzt auch
-  die `docker-compose.override.yml` mit.
+  `http://localhost:3300`. `docker/sicherung/backup_run.sh` nimmt jetzt auch die
+  `docker-compose.override.yml` mit. Das Skript steckt nicht im Abbild, wer
+  damit sichert, holt es einmal neu.
 
 ## 0.6.1 (2026-12-28)
 

@@ -12,7 +12,7 @@ import { EingabeFehler } from '#lib/server/fehler';
 import { instanz_id } from '#lib/server/instanz';
 import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, batterie_zusaetze, batterien_bereithalten, karte_zur_seite, pleje_karte, zuruecknehmen } from '#lib/server/pleje';
 import { verlaengern } from '#lib/server/stummschaltungen';
-import { bei_pleje_anmelden, ha_annehmen, ha_stand, pleje_annehmen, pleje_stand, pleje_verbinden, pleje_zugang, verbund_nachholen, verbund_trennen } from '#lib/server/verbund';
+import { ANLAUF_S, bei_pleje_anmelden, ha_annehmen, ha_stand, pleje_annehmen, pleje_stand, pleje_verbinden, pleje_zugang, verbund_nachholen, verbund_trennen } from '#lib/server/verbund';
 import { verbinden as verbindung_verbinden, zugang } from '#lib/server/verbindungen';
 import { adresse_glatt, link_glatt, pleje_deuten } from '../src/lib/verbund';
 import { tag_schluessel } from '../src/lib/zeit';
@@ -35,6 +35,8 @@ beforeEach(async () => {
 	await verbund_trennen('pleje');
 	vi.spyOn(console, 'log').mockImplementation(() => {});
 	vi.spyOn(console, 'warn').mockImplementation(() => {});
+	// Vink läuft schon eine Weile.
+	vi.spyOn(process, 'uptime').mockReturnValue(3600);
 	p = await pleje();
 });
 afterEach(async () => {
@@ -90,6 +92,40 @@ describe('Pleje in Vink eintragen', () => {
 		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false });
 		p.welt.rueckweg_gestoert = false;
 		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: true });
+	});
+
+	it('nennt den Rückweg nicht verloren, nur weil Pleje Vink beim Neustart nicht erreicht hat', async () => {
+		// Pleje merkt sich die Antwort 30 Sekunden lang.
+		await verbinden();
+		p.welt.rueckweg_gestoert = true;
+		vi.mocked(process.uptime).mockReturnValue(ANLAUF_S - 1);
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: true });
+		vi.mocked(process.uptime).mockReturnValue(ANLAUF_S);
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false });
+		// Getrennt ist getrennt, auch gleich nach dem Start.
+		vi.mocked(process.uptime).mockReturnValue(1);
+		p.welt.rueckweg_gestoert = false;
+		p.welt.vink = null;
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false });
+	});
+
+	it.each([
+		['haushalt', true],
+		// Damit ließe sich in Pleje nichts eintragen. Das steht dann weiter da.
+		['lesen', false]
+	] as const)('kennen sich beide, weil auch Pleje Vink von Hand eingetragen hat, zeigt Vink es (Schlüssel für %s: %s)', async (bereich, gegenseitig) => {
+		// Pleje erreicht Vink nicht unter ORIGIN, sondern nur unter der Adresse, die dort jemand eingetippt hat.
+		p = await pleje({ bereich });
+		p.welt.erreicht_nicht = () => true;
+		expect(await verbinden({ melden: false })).toMatchObject({ gegenseitig: false });
+		p.welt.vink = { url: 'http://vink:3000', schluessel: 'vink_hand', melden: true };
+		p.welt.vink_instanz = await instanz_id();
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig, melden: gegenseitig });
+		// Ein anderes Vink zählt nicht, und ein älteres Pleje sagt nicht, welches es kennt.
+		for (const anderes of ['vink-2', undefined]) {
+			p.welt.vink_instanz = anderes;
+			expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: false, melden: false });
+		}
 	});
 
 	it('hält den Rückweg nicht für verloren, nur weil Plejes eigene Anmeldung zuletzt scheiterte', async () => {

@@ -292,7 +292,10 @@ es trotzdem.
   Mit dem Schlüssel, den Vink der App ausgestellt hat, kommt es von ihr
   selbst, dann sagt Vink dort nicht noch einmal Bescheid. Mit jedem anderen
   erfährt sie es.
-- `instanz_id` in `GET /api/v1/verbund` und die Kopfzeile `x-instanz` kennt Vink erst nach 0.6.1.
+- Erst ab 0.6.2: `instanz_id` in `GET /api/v1/verbund`, diese Abfrage auch mit
+  dem Schlüssel aus dem Verbund, `grund` in der Antwort auf `leihweise` und die
+  Kopfzeile `x-instanz`. Auch dass `gegenseitig` einen später gestörten Rückweg
+  zeigt, gilt erst seitdem.
 
 ## Anklopfen
 
