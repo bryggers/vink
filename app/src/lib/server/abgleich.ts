@@ -20,7 +20,9 @@ import { and, desc, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm';
 import { db } from './db';
 import { benutzer, benutzerBild, sitzung } from './db/schema';
 import type { Benutzer } from './db/schema';
-import { ansprueche_lesen, hole_konfiguration } from './auth';
+import { beim_anbieter, hole_konfiguration, nennt_die_person } from './anbieter';
+import { ansprueche_lesen } from './auth';
+import { bild_abrufen, hoechstens_lesen } from './bild_abruf';
 import { anmeldung_konfig } from './anmeldung_konfig';
 import { sitzungen_verstummen } from './live';
 
@@ -71,11 +73,8 @@ export async function bild_holen(
 	}
 
 	try {
-		const antwort = await abruf(url, {
-			headers: vorhanden?.etag ? { 'if-none-match': vorhanden.etag } : {},
-			signal: AbortSignal.timeout(8000),
-			redirect: 'follow'
-		});
+		const kopf: Record<string, string> = vorhanden?.etag ? { 'if-none-match': vorhanden.etag } : {};
+		const antwort = await bild_abrufen(url, anmeldung_konfig().oidc?.issuer ?? null, { kopf, abruf });
 		if (antwort.status === 304) return 'unveraendert';
 		if (!antwort.ok) {
 			console.error(`[avatar] ${url} antwortet mit HTTP ${antwort.status}.`);
@@ -86,9 +85,9 @@ export async function bild_holen(
 			console.error(`[avatar] ${url} ist kein Bild (${mime || 'ohne Typ'}).`);
 			return 'fehler';
 		}
-		const daten = new Uint8Array(await antwort.arrayBuffer());
-		if (daten.byteLength === 0 || daten.byteLength > HOECHSTGROESSE) {
-			console.error(`[avatar] ${url} hat eine unbrauchbare Größe (${daten.byteLength} Bytes).`);
+		const daten = await hoechstens_lesen(antwort, HOECHSTGROESSE);
+		if (!daten?.byteLength) {
+			console.error(`[avatar] ${url} ${daten ? 'ist leer' : `ist größer als ${HOECHSTGROESSE / 1024 / 1024} MB`}.`);
 			return 'fehler';
 		}
 
@@ -175,16 +174,19 @@ export async function abgleichen(
 
 		for (const s of kandidaten) {
 			try {
-				const konfig = await hole_konfiguration();
-				const tokens = await oidc.refreshTokenGrant(konfig, s.refreshToken!);
+				const tokens = await beim_anbieter((konfig) => oidc.refreshTokenGrant(konfig, s.refreshToken!));
 				if (tokens.refresh_token && tokens.refresh_token !== s.refreshToken) {
 					await db
 						.update(sitzung)
 						.set({ refreshToken: tokens.refresh_token })
 						.where(eq(sitzung.id, s.id));
 				}
-				const roh = await oidc.fetchUserInfo(konfig, tokens.access_token, b.oidcSub!);
-				const a = ansprueche_lesen(roh as Record<string, unknown>);
+				const roh = (await oidc.fetchUserInfo(await hole_konfiguration(), tokens.access_token, b.oidcSub!)) as Record<string, unknown>;
+				if (!nennt_die_person(roh)) {
+					console.error(`[abgleich] ${b.benutzername}: Der Anbieter nennt keinen Namen, vielleicht ist das Konto dort gesperrt. Es bleibt beim letzten Stand.`);
+					break;
+				}
+				const a = ansprueche_lesen(roh);
 				bild_url = a.bild_url;
 				await db
 					.update(benutzer)

@@ -20,6 +20,7 @@ import { falsches_pleje, MELDER, SCHLUESSEL } from './falsches_pleje';
 import { gegenstelle, leeren } from './hilfe';
 
 const VINK = 'https://vink.example.net';
+const NUR_LESEN = { status: 403, json: { fehler: 'Dieser Schlüssel darf nur lesen.' } };
 
 let p: Awaited<ReturnType<typeof falsches_pleje>>;
 const offen: { zu: () => Promise<unknown> }[] = [];
@@ -374,11 +375,13 @@ describe('Nachholen und ablösen', () => {
 		['steht hinter einem Kennwort', { status: 401, json: {} }, false],
 		// Beides sagt Pleje selbst: Dort ist schon getrennt, oder der Schlüssel durfte nur melden, und es kannte Vink nie.
 		['hat selbst schon getrennt', { status: 401, json: { fehler: 'Dieser Schlüssel gilt nicht (mehr).' } }, true],
-		['kannte Vink nie', { status: 403, json: { fehler: 'Dieser Schlüssel darf nur lesen.' } }, true]
-	])('Trennen gilt drüben nur, wenn Pleje es bestätigt: Pleje %s', async (_, statt, weiss_es) => {
+		['kannte Vink nie', NUR_LESEN, true],
+		['hat Vink von Hand eingetragen, und der Schlüssel durfte nur lesen', NUR_LESEN, false]
+	])('Trennen gilt drüben nur, wenn Pleje es bestätigt: Pleje %s', async (wer, statt, weiss_es) => {
 		await verbinden();
 		if (statt === 'zu') await p.zu();
 		else p.welt.statt_trennen = statt as { status: number; json: object } | null;
+		if (wer === 'kannte Vink nie') p.welt.vink = null;
 		expect(await verbund_trennen('pleje')).toBe(weiss_es);
 		expect(await pleje_zugang()).toBeNull();
 	});

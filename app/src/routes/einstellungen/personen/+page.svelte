@@ -187,7 +187,9 @@
 
 <Aktionsblatt
 	offen={entfernen !== null}
-	nachricht={entfernen ? `${entfernen.anzeigename} wird auf allen Geräten abgemeldet und bekommt keine Mitteilungen mehr.` : undefined}
+	nachricht={entfernen
+		? `${entfernen.anzeigename} wird auf allen Geräten abgemeldet und bekommt keine Mitteilungen mehr.${entfernen.schluessel.length ? ` Diese Schlüssel hat ${entfernen.anzeigename} angelegt, sie gelten weiter: ${entfernen.schluessel.join(', ')}.` : ''}`
+		: undefined}
 	aktionen={entfernen
 		? [
 				{

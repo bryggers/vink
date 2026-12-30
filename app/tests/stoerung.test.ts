@@ -11,11 +11,11 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asc, eq } from 'drizzle-orm';
 import { alarm_stummschalten } from '#lib/server/alarm_stumm';
-import { abgleich_stand, abgleichen, aktive, ruhe, zahl_aktiv, zahl_gilt } from '#lib/server/alarme';
+import { abgleich_stand, abgleichen, aktive, beenden, ruhe, zahl_aktiv, zahl_gilt } from '#lib/server/alarme';
 import { absender_kennung, schluessel_anlegen, schluessel_widerrufen } from '#lib/server/api_schluessel';
 import { bereich_sichern, eigene_bereiche } from '#lib/server/bereiche';
 import { db } from '#lib/server/db';
-import { alarm, meldung, stummschaltung, verbindung, type Alarm } from '#lib/server/db/schema';
+import { alarm, benutzer, instanz, meldung, stummschaltung, verbindung, type Alarm } from '#lib/server/db/schema';
 import { stand_lesen, stand_uebernehmen, takt, webhook_annehmen } from '#lib/server/eingang';
 import { am_alarm_erledigen } from '#lib/server/erledigen';
 import { batterie_zusaetze, batterien, batterien_bereithalten } from '#lib/server/pleje';
@@ -358,6 +358,145 @@ describe('Alertmanager startet neu', () => {
 	});
 });
 
+it('geht die Uhr des Absenders vor, beendet ihn die Entwarnung trotzdem, und im Verlauf steht er einmal', async () => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T12:00:00Z') });
+	await grafana(roh({ seit: '2026-12-20T12:03:00Z' }));
+	vi.setSystemTime(new Date('2026-12-20T12:01:00Z'));
+	// Nennt er beim Entwarnen einen anderen Beginn, meint er trotzdem den, der läuft.
+	await grafana(roh({ status: 'resolved', seit: '2026-12-20T12:03:00Z', bis: '2026-12-20T12:04:00Z' }));
+	// Und noch einmal, weil die Antwort verloren ging.
+	vi.setSystemTime(new Date('2026-12-20T12:01:30Z'));
+	await grafana(roh({ status: 'resolved', seit: '2026-12-20T12:03:00Z', bis: '2026-12-20T12:04:00Z' }));
+	expect(gemeldet()).toEqual(['firing PlatteFastVoll: f:nas', 'resolved PlatteFastVoll: r:nas']);
+	const [zeile, ...mehr] = await db.select().from(alarm);
+	expect(mehr).toEqual([]);
+	expect(zeile).toMatchObject({ zustand: 'behoben', beginn: new Date('2026-12-20T12:01:00Z'), ende: new Date('2026-12-20T12:01:00Z') });
+});
+
+describe('Ein zweiter Alertmanager', () => {
+	/** Zwei mit eigenem Schlüssel: der verbundene, und der im Ferienhaus. */
+	async function zwei() {
+		const am = await alertmanager();
+		const [hier, dort] = await Promise.all(['Alertmanager', 'Ferienhaus'].map(async (name) => absender_kennung((await schluessel_anlegen({ name, bereich: 'melden' })).id)));
+		/** Der verbundene meldet, was auch in seiner Liste steht. */
+		const verbunden = async (...alerts: ReturnType<typeof roh>[]) => {
+			am.alarme = alerts.filter((a) => a.status === 'firing').map((a) => ({ ...a, status: { state: 'active', silencedBy: [], inhibitedBy: [] }, updatedAt: a.startsAt }));
+			return webhook(alerts, { absender: hier });
+		};
+		return { am, hier, dort, verbunden, ferienhaus: (...alerts: object[]) => webhook(alerts, { absender: dort }) };
+	}
+
+	it('was dort feuert, räumt der Abgleich nicht weg, und die Entwarnung kommt an', async () => {
+		const { verbunden, ferienhaus } = await zwei();
+		await verbunden(roh({ host: 'nas' }));
+		await ferienhaus(roh({ host: 'pumpe' }));
+		await abgleichen();
+		await abgleichen();
+		expect(await zustaende()).toEqual(['nas feuert', 'pumpe feuert']);
+		await ferienhaus(roh({ host: 'pumpe', status: 'resolved' }));
+		expect(await zustaende()).toEqual(['nas feuert', 'pumpe behoben']);
+		expect(gemeldet()).toEqual(['firing PlatteFastVoll: f:nas', 'firing PlatteFastVoll: f:pumpe', 'resolved PlatteFastVoll: r:pumpe']);
+	});
+
+	it('erklärt nicht für behoben, was der verbundene gemeldet hat', async () => {
+		const { verbunden, ferienhaus } = await zwei();
+		await verbunden(roh({ host: 'nas' }));
+		await ferienhaus(roh({ host: 'nas', status: 'resolved' }));
+		expect(await db.select({ z: alarm.zustand }).from(alarm).where(eq(alarm.absender, 'alertmanager'))).toEqual([{ z: 'feuert' }]);
+		expect(gemeldet().filter((g) => g.startsWith('resolved'))).toEqual([]);
+	});
+
+	it('Solange der verbundene sich noch nicht gemeldet hat, bleibt alles, wie es mit einem ist', async () => {
+		const { ferienhaus } = await zwei();
+		await ferienhaus(roh({ host: 'pumpe' }));
+		expect(await db.select({ a: alarm.absender }).from(alarm)).toEqual([{ a: 'alertmanager' }]);
+	});
+
+	it('Bekommt der verbundene einen neuen Schlüssel, geht alles weiter: Der neue beweist sich mit dem nächsten Alarm, und Entwarnungen gelten gleich', async () => {
+		const { am, hier, verbunden } = await zwei();
+		await verbunden(roh({ host: 'nas' }), roh({ host: 'backup' }));
+		const neu = absender_kennung((await schluessel_anlegen({ name: 'Alertmanager neu', bereich: 'melden' })).id);
+		am.alarme = am.alarme.filter((a) => (a as { fingerprint: string }).fingerprint !== 'fp-nas');
+		await webhook([roh({ host: 'nas', status: 'resolved' })], { absender: neu });
+		expect(await zustaende()).toEqual(['nas behoben', 'backup feuert']);
+		am.alarme.push({ ...roh({ host: 'router' }), status: { state: 'active', silencedBy: [], inhibitedBy: [] } });
+		await webhook([roh({ host: 'router' })], { absender: neu });
+		await schluessel_widerrufen(hier.split(':')[1]);
+		await abgleichen();
+		expect((await db.select().from(alarm).orderBy(asc(alarm.id))).map((a) => `${a.labels.host} ${a.absender} ${a.zustand}`)).toEqual(['nas alertmanager behoben', 'backup alertmanager feuert', 'router alertmanager feuert']);
+	});
+
+	it('antwortet der verbundene gerade nicht, gilt im Zweifel, dass er es war', async () => {
+		const { am, verbunden, ferienhaus } = await zwei();
+		await verbunden(roh({ host: 'nas' }));
+		am.aus = true;
+		await ferienhaus(roh({ host: 'pumpe' }));
+		expect((await db.select().from(alarm)).map((a) => a.absender)).toEqual(['alertmanager', 'alertmanager']);
+	});
+
+	it('ist er in Vink schon vorbei, klingelt seine Entwarnung nicht als neuer Alarm', async () => {
+		const { verbunden, ferienhaus } = await zwei();
+		await verbunden(roh({ host: 'nas' }));
+		await ferienhaus(roh({ host: 'pumpe' }));
+		await beenden(eq(alarm.absender, (await aktive()).find((a) => a.labels.host === 'pumpe')!.absender));
+		const vorher = gemeldet();
+		// Und wenn die Antwort unterwegs verloren ging, kommt sie zweimal.
+		for (let i = 0; i < 2; i++) await ferienhaus(roh({ host: 'pumpe', status: 'resolved' }));
+		expect(await zustaende()).toEqual(['nas feuert', 'pumpe behoben']);
+		expect(gemeldet().slice(vorher.length).filter((g) => g.startsWith('firing'))).toEqual([]);
+	});
+
+	it('haben beide einen Alarm mit denselben Labels, gilt der Schlüssel des zweiten deshalb nicht als der des verbundenen', async () => {
+		const { am, verbunden, ferienhaus } = await zwei();
+		await verbunden(roh({ host: 'localhost:9100' }));
+		await ferienhaus(roh({ host: 'localhost:9100', seit: '2026-12-20T10:30:00Z' }));
+		await ferienhaus(roh({ host: 'pumpe' }));
+		await abgleichen();
+		expect(await zustaende()).toEqual(['localhost:9100 feuert', 'localhost:9100 feuert', 'pumpe feuert']);
+		await ferienhaus(roh({ host: 'localhost:9100', status: 'resolved', seit: '2026-12-20T10:30:00Z' }));
+		expect(am.alarme).toHaveLength(1);
+		expect(await zustaende()).toEqual(['localhost:9100 feuert', 'localhost:9100 behoben', 'pumpe feuert']);
+	});
+
+	it('meldet sich der verbundene mit EINGANG_SCHLUESSEL, steht auch das in der Datenbank und gilt nach einem Neustart weiter', async () => {
+		const { am, ferienhaus } = await zwei();
+		const stand = () => db.select({ fest: instanz.festerIstAm }).from(instanz);
+		am.alarme = [aktiv({ host: 'nas' })];
+		await webhook([roh({ host: 'nas' })], { absender: 'schluessel:umgebung' });
+		expect(await stand()).toEqual([{ fest: true }]);
+		await ferienhaus(roh({ host: 'pumpe' }));
+		await abgleichen();
+		expect(await zustaende()).toEqual(['nas feuert', 'pumpe feuert']);
+		// Bei einem anderen Alertmanager beginnt es von vorn.
+		await trennen('alertmanager');
+		await vi.waitFor(async () => expect(await stand()).toEqual([{ fest: false }]));
+	});
+
+	it('trennt jemand den verbundenen, endet trotzdem, was beim zweiten feuert', async () => {
+		const { verbunden, ferienhaus } = await zwei();
+		await verbunden(roh({ host: 'nas' }));
+		await ferienhaus(roh({ host: 'pumpe' }));
+		await trennen('alertmanager');
+		await ferienhaus(roh({ host: 'pumpe', status: 'resolved' }));
+		expect(await zustaende()).toEqual(['nas feuert', 'pumpe behoben']);
+		expect(gemeldet().filter((g) => g.includes('pumpe'))).toEqual(['firing PlatteFastVoll: f:pumpe', 'resolved PlatteFastVoll: r:pumpe']);
+	});
+
+	it('zieht Alertmanager um und meldet der neue schon, bevor er verbunden ist, steht danach jeder Alarm einmal da', async () => {
+		const { verbunden, ferienhaus } = await zwei();
+		await verbunden(roh({ host: 'nas' }));
+		await verbunden(roh({ host: 'nas', status: 'resolved' }));
+		await ferienhaus(roh({ host: 'router' }));
+		// Grafana benutzt denselben Schlüssel. Seine Alarme gehen den Abgleich nichts an.
+		await webhook([roh({ host: 'grafana' })], { version: '1', absender: (await aktive())[0].absender });
+		await db.delete(verbindung).where(eq(verbindung.dienst, 'alertmanager'));
+		(await alertmanager()).alarme = [aktiv({ host: 'router' })];
+		await abgleichen();
+		await ferienhaus(roh({ host: 'router' }));
+		expect((await aktive()).map((a) => `${a.labels.host} ${a.absender === 'alertmanager'}`).sort()).toEqual(['grafana false', 'router true']);
+	});
+});
+
 it('ging die Uhr einmal vor, gleicht Vink danach trotzdem ab', async () => {
 	const am = await alertmanager();
 	vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T14:00:00Z') });
@@ -677,6 +816,17 @@ describe('Derselbe Alarm mit anderem Beginn', () => {
 		await grafana(roh());
 		await grafana(roh({ status: 'resolved', bis: '2099-01-01T00:00:00Z' }));
 		expect((await ruhe()).ruhig_seit!.getTime()).toBeLessThanOrEqual(Date.now());
+	});
+
+	it.each([
+		['es hat noch nie etwas gefeuert', [], '2026-12-19', null],
+		['Vink kam dazu, als ein Alarm schon seit Wochen feuerte', ['2026-10-01T08:00:00Z'], '2026-12-19', '2026-12-19'],
+		['der erste Alarm kam erst Tage später', ['2026-12-20T10:00:00Z'], '2026-12-15', '2026-12-20'],
+		['es gibt noch kein Konto', ['2026-12-20T10:00:00Z'], null, '2026-12-20']
+	] as [string, string[], string | null, string | null][])('„Noch nie, seit …“ reicht nicht weiter zurück als Vink selbst: %s', async (_, gefeuert, konto, seit) => {
+		if (konto) await db.insert(benutzer).values({ benutzername: 'eva', anzeigename: 'Eva', angelegtAm: new Date(`${konto}T09:00:00Z`) });
+		for (const g of gefeuert) await grafana(roh({ seit: g }));
+		expect((await ruhe()).aufzeichnung_seit?.toISOString().slice(0, 10) ?? null).toBe(seit);
 	});
 
 	it('feuert, endet und feuert wieder in derselben Minute: zwei Einträge, drei Mitteilungen', async () => {

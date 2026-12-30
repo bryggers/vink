@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import { redirect } from '@sveltejs/kit';
-import { anmeldung_beginnen, cookie_optionen, hole_konfiguration, oidc_konfig, weiter_lesen } from '#lib/server/auth';
+import { hole_konfiguration, oidc_konfig } from '#lib/server/anbieter';
+import { anmeldung_beginnen, cookie_optionen, weiter_lesen } from '#lib/server/auth';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
 import { fehler_ins_log, grund_von } from '#lib/server/anmeldefehler';
 import { ist_token } from '#lib/server/einladung';
@@ -23,7 +24,7 @@ export const GET: RequestHandler = async ({ url, cookies, locals }) => {
 	let beginn;
 	let erlaubt: string[];
 	try {
-		beginn = await anmeldung_beginnen(new URL('/anmelden/rueckruf', url.origin).href);
+		beginn = await anmeldung_beginnen(new URL('/anmelden/rueckruf', url.origin).href, Number(url.searchParams.get('versuch')) || 0);
 		const auth_ende = (await hole_konfiguration()).serverMetadata().authorization_endpoint;
 		erlaubt = [new URL(oidc_konfig().issuer).origin, ...(auth_ende ? [new URL(auth_ende).origin] : [])];
 	} catch (ursache) {

@@ -46,6 +46,7 @@
 			<Feld label="Passwort" name="passwort" type="password" autocomplete="current-password" enterkeyhint="go" required />
 			{#if form?.fehler}
 				<p class="meldung" role="alert">{form.fehler}</p>
+				<p class="klein">Vergessen? Jemand anders kann dir unter Einstellungen › Personen einen Link zum neuen Passwort erzeugen. Sonst hilft die <a href="https://github.com/bryggers/vink/blob/main/docs/anmeldung.md#niemand-kommt-mehr-hinein" target="_blank" rel="noopener noreferrer external">Anleitung</a>.</p>
 			{/if}
 			<button type="submit" class="haupt" aria-disabled={sendet}>Anmelden</button>
 		</form>

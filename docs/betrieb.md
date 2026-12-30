@@ -41,9 +41,9 @@ Eigene Änderungen daran kommen vorher in die `.env` oder in eine
 Hast du mit 0.4 angefangen, läuft Vink auf Port 3000, die neue Datei nimmt 3300.
 Soll die Adresse bleiben, schreibst du vorher `VINK_PORT=3000` in die `.env`.
 
-**Nur für die Standarddatei.** Hast du das Beispiel
-[mit Tailscale](../docker/beispiele/tailscale/LIESMICH.md) oder das
-[mit kompletter Überwachung](../docker/beispiele/komplett/LIESMICH.md) genommen,
+**Nur für die Standarddatei.** Läuft Vink im
+[alten Aufbau mit `vink-ts`](../docker/beispiele/tailscale/ALTE-FASSUNG.md) oder nach dem Beispiel
+[mit kompletter Überwachung](../docker/beispiele/komplett/LIESMICH.md),
 bleibst du bei dessen Datei und aktualisierst, wie es dort steht. Sonst im Ordner mit
 der `docker-compose.yml`:
 
@@ -196,6 +196,7 @@ herumliegen lassen.
 Nur die Datenbank, als einzelne Datei:
 
 ```sh
+umask 077
 docker compose exec -T db pg_dump -U vink vink | gzip > vink-$(date +%Y%m%d).sql.gz
 ```
 
@@ -220,9 +221,9 @@ gunzip -c vink-db-20270105-031000.sql.gz | docker compose exec -T db psql -q -U 
 docker compose up -d
 ```
 
-Im Tailscale-Beispiel heißt der Dienst überall `vink-db` statt `db`, und `geheim`
+Im alten Aufbau mit `vink-ts` heißt der Dienst überall `vink-db` statt `db`, und `geheim`
 ist ein Ordner. Der ganze Weg steht
-[dort](../docker/beispiele/tailscale/LIESMICH.md#sicherung).
+[dort](../docker/beispiele/tailscale/ALTE-FASSUNG.md#sicherung).
 
 ## Vink selbst überwachen
 

@@ -70,6 +70,9 @@ describe('Verbinden', () => {
 		const h = await dienst();
 		expect(await versuch(`${h.url}/umleiten`)).toMatch(/leitet um/);
 		expect(await versuch(`${h.url}/falsch`)).toMatch(/gibt es die Schnittstelle nicht/);
+		const fremd = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed', { cause: Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }) }));
+		expect(await versuch('https://am.example.net')).toMatch(/NODE_EXTRA_CA_CERTS/);
+		fremd.mockRestore();
 		expect(await db.select().from(verbindung)).toHaveLength(0);
 	});
 
@@ -91,6 +94,12 @@ describe('Verbinden', () => {
 		const fremd = await dienst();
 		await verbinden('alertmanager', { url: fremd.url, token: null, link: null });
 		expect(fremd.anfragen.map((a) => a.kopf.authorization)).toEqual([undefined]);
+		// Auch derselbe Rechner nicht, wenn es dorthin nicht mehr verschlüsselt geht. Umgekehrt schon.
+		const offen_lesbar = await dienst();
+		await trennen('alertmanager');
+		await eintragen('alertmanager', offen_lesbar.url.replace('http:', 'https:'), { token: 'geheim' });
+		await verbinden('alertmanager', { url: offen_lesbar.url, token: null, link: null });
+		expect(offen_lesbar.anfragen.map((a) => a.kopf.authorization)).toEqual([undefined]);
 
 		const basic = await dienst({ anmeldung: `Basic ${Buffer.from('anna:pa ss').toString('base64')}` });
 		await verbinden('messwerte', { url: basic.url.replace('://', '://anna:pa%20ss@'), token: null, link: null });

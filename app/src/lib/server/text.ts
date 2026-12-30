@@ -62,11 +62,14 @@ export const texte = (x: unknown): Record<string, string> =>
  * Liest einen Webhook im Format von Alertmanager (Fassung 4). Grafana
  * schickt dasselbe mit ein paar Feldern mehr; Adressen von Dashboard und
  * Diagramm übernimmt Vink als Anmerkungen. `null`, wenn es keiner ist.
+ *
+ * Ein eigenes Programm muss nicht alles mitschicken: Der Zustand und was allen gemeinsam ist, ergeben sich aus den Alarmen.
  */
 export function eingang_lesen(x: unknown): AmEingang | null {
 	if (!x || typeof x !== 'object') return null;
 	const e = x as Record<string, unknown>;
-	if (!Array.isArray(e.alerts) || (e.status !== 'firing' && e.status !== 'resolved')) return null;
+	const { status = e.alerts instanceof Array && e.alerts.some((a) => (a as { status?: unknown } | null)?.status !== 'resolved') ? 'firing' : 'resolved' } = e;
+	if (!Array.isArray(e.alerts) || (status !== 'firing' && status !== 'resolved')) return null;
 	const alerts: AmAlarm[] = [];
 	for (const roh of e.alerts) {
 		// Einer ohne Labels ist keiner. Die anderen gelten trotzdem: Nach einer Ablehnung schickt Alertmanager sie nicht noch einmal.
@@ -90,15 +93,16 @@ export function eingang_lesen(x: unknown): AmEingang | null {
 	}
 	if (alerts.length === 0 && e.alerts.length > 0) return null;
 	const groupLabels = texte(e.groupLabels);
+	const eigenes = e.version === undefined;
 	return {
 		version: typeof e.version === 'string' ? e.version : undefined,
 		groupKey: typeof e.groupKey === 'string' && e.groupKey ? speicherbar(e.groupKey) : JSON.stringify(groupLabels),
 		truncatedAlerts: typeof e.truncatedAlerts === 'number' ? e.truncatedAlerts : 0,
-		status: e.status,
+		status,
 		receiver: typeof e.receiver === 'string' ? e.receiver : undefined,
 		groupLabels,
-		commonLabels: texte(e.commonLabels),
-		commonAnnotations: texte(e.commonAnnotations),
+		commonLabels: eigenes && !e.commonLabels ? gemeinsam(alerts.map((a) => a.labels)) : texte(e.commonLabels),
+		commonAnnotations: eigenes && !e.commonAnnotations ? gemeinsam(alerts.map((a) => a.annotations)) : texte(e.commonAnnotations),
 		externalURL: typeof e.externalURL === 'string' ? e.externalURL : undefined,
 		alerts
 	};

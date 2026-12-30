@@ -55,7 +55,7 @@ async function liste_holen<T>(pfad: string, hoechstens?: number): Promise<T[]> {
 }
 
 /** Alle Alarme, die Alertmanager gerade kennt, auch stummgeschaltete. */
-export const aktive_alarme = () => liste_holen<AmAktiv>('/alerts?active=true&silenced=true&inhibited=true&unprocessed=true');
+export const aktive_alarme = (hoechstens?: number) => liste_holen<AmAktiv>('/alerts?active=true&silenced=true&inhibited=true&unprocessed=true', hoechstens);
 
 /** Wann er gestartet ist, so wie er es sagt; leer, wenn er es nicht sagt. */
 export async function am_gestartet(): Promise<string> {

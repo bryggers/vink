@@ -172,6 +172,11 @@ export function klopf_tests({ er, einseitig, rufen, anfang, adressen, eintragen,
 			const w = nebenan();
 			expect([await ihn(), w.rufe.filter((r) => r.url.startsWith(DORT))]).toEqual([[], []]);
 		});
+		it('fragt dort nur einmal, wo niemand antwortet: Der Name einer App, die es nicht gibt, hielte sonst die Suche nach den anderen auf', async () => {
+			const w = nebenan({ wie: null });
+			expect(await ihn()).toEqual([]);
+			expect(w.rufe.filter((r) => r.url.startsWith(DORT)).map((r) => new URL(r.url).pathname)).toEqual(['/api/v1/anklopfen']);
+		});
 		it('benutzt von zwei Rückadressen zum selben Ziel die erkannte', async () => {
 			const port = { pleje: 3100, styr: 3000, kvit: 3400, vink: 3300 };
 			const alt = `http://${ich}.lan:${port[er]}`;

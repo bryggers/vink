@@ -9,6 +9,7 @@
  * soll als Fehler auffallen, statt HTML zu liefern.
  */
 import { kurz_lesen } from './kurz';
+import { ohne_zugang } from './woran';
 
 export type Ziel = { url: string; token?: string | null };
 
@@ -142,7 +143,7 @@ function abgebrochen(wo: string, f: unknown, ms = 8000): AbrufFehler {
 /** `fetch` sagt nur „fetch failed“; der Grund steckt in `cause`. */
 function ursache(f: unknown): string {
 	const c = (f as { cause?: { code?: string; message?: string } } | null)?.cause;
-	return c?.code ?? c?.message ?? (f instanceof Error ? f.message : String(f));
+	return c?.code ?? c?.message ?? ohne_zugang(f instanceof Error ? f.message : String(f));
 }
 
 export async function json_abrufen<T>(z: Ziel, pfad: string, init: Parameters<typeof abrufen>[2] = {}): Promise<T> {

@@ -74,14 +74,18 @@ async function absagen(z: Zugang, gescheitert = false) {
 /** `klopfen`: Sie macht auf, wenn es von hier klopft. Sonst bleibt das Eintragen von Hand, die Adresse steht dann schon da. */
 export type Gefunden = { app: Partner; url: string; klopfen: boolean };
 
-/** Antwortet dort die App? Eine ältere Fassung kennt das Klopfen nicht, und eine, für die `eigene` kein Nachbar ist, nähme es nicht an. */
+/**
+ * Antwortet dort die App? Eine ältere Fassung kennt das Klopfen nicht, und eine, für die `eigene` kein Nachbar ist, nähme es nicht an.
+ *
+ * Eins nach dem anderen: Node schlägt nur zwei Namen zugleich nach. Den einer App, die es hier nicht gibt, sucht mancher Rechner fünf
+ * Sekunden lang, und zwei Fragen an sie hielten so lange auch die an alle anderen auf. Dann blieb „Gefunden“ leer.
+ */
 async function ansehen(app: Partner, { eigene, dort }: { eigene: string; dort: string }): Promise<Gefunden | null> {
-	const [karte, manifest] = await Promise.all([
-		beim_nachbarn(`${dort}/api/v1/anklopfen?von=${encodeURIComponent(eigene)}`, {}, FRIST.suchen),
-		beim_nachbarn(`${dort}/manifest.webmanifest`, {}, FRIST.suchen)
-	]);
-	const da = karte?.status === 200 && karte.daten?.app === app;
-	return da || (manifest?.status === 200 && manifest.daten?.name === NAMEN[app]) ? { app, url: dort, klopfen: da && karte.daten?.nachbar === true } : null;
+	const karte = await beim_nachbarn(`${dort}/api/v1/anklopfen?von=${encodeURIComponent(eigene)}`, {}, FRIST.suchen);
+	if (!karte) return null;
+	if (karte.status === 200 && karte.daten?.app === app) return { app, url: dort, klopfen: karte.daten.nachbar === true };
+	const manifest = await beim_nachbarn(`${dort}/manifest.webmanifest`, {}, FRIST.suchen);
+	return manifest?.status === 200 && manifest.daten?.name === NAMEN[app] ? { app, url: dort, klopfen: false } : null;
 }
 
 /** Unter welchen Adressen die App antwortet. Wo sie aufmacht, steht zuerst. */

@@ -4,6 +4,7 @@
 	 * einem lokalen Konto, das Passwort. Ohne eigenes Bild zeigt Vink das vom
 	 * Anbieter, wenn es eins gibt.
 	 */
+	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { ansagen } from '#lib/ansage';
 	import Feld from '#lib/components/Feld.svelte';
@@ -13,6 +14,7 @@
 	import { aktualisieren } from '#lib/nachladen';
 	import { befristen } from '#lib/frist';
 	import { am_netz, keine_verbindung } from '#lib/netz';
+	import { endpunkt_hier } from '#lib/push';
 
 	let { data, form } = $props();
 	const ich = $derived(data.benutzer);
@@ -21,6 +23,8 @@
 	let laedt = $state(false);
 	let bild_fehler = $state<string | null>(null);
 	let sendet = $state(false);
+	let endpunkt = $state('');
+	onMount(async () => (endpunkt = await endpunkt_hier()));
 
 	async function bild_senden(methode: 'POST' | 'DELETE', koerper?: Blob, wer = ich?.id) {
 		if (!wer || laedt) return;
@@ -105,6 +109,7 @@
 				}}
 			>
 				<input type="text" name="benutzername" value={ich?.benutzername ?? ''} autocomplete="username" hidden readonly />
+				<input type="hidden" name="endpunkt" value={endpunkt} />
 				<Feld label="Bisheriges Passwort" name="alt" type="password" autocomplete="current-password" fehler={fehler_bei('alt')} required />
 				<Feld
 					label="Neues Passwort"
@@ -118,7 +123,7 @@
 				/>
 				<button type="submit" class="haupt" aria-disabled={sendet}>Passwort ändern</button>
 			</form>
-			<p class="fuss">{fertig !== null ? geaendert_satz : 'Alle anderen Geräte werden dabei abgemeldet, dieses bleibt angemeldet.'}</p>
+			<p class="fuss">{fertig !== null ? geaendert_satz : 'Alle anderen Geräte werden dabei abgemeldet und bekommen keine Mitteilungen mehr. Dieses bleibt angemeldet.'}</p>
 		</section>
 	{:else if data.anbieter}
 		<p class="fuss frei">Name, E-Mail und Passwort verwaltet {data.anbieter}. Vink übernimmt Änderungen von dort.</p>

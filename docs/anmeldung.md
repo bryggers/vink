@@ -38,14 +38,16 @@ jemandem den Zugang entzieht, widerruft dort, was die Person kennt.
 ## Lokale Konten
 
 Passwörter haben mindestens zehn Zeichen und liegen als Argon2id-Hash in der
-Datenbank. Nach fünf Fehlversuchen ist für diesen Namen 15 Minuten Pause,
+Datenbank. Nach fünf Fehlversuchen von einem Gerät ist dort für diesen Namen 15 Minuten Pause,
 danach jeweils doppelt so lange. Dieselbe Bremse zählt je Adresse; damit sie
 hinter einem Proxy die richtige sieht, braucht es
 [`ADDRESS_HEADER`](installation.md#hinter-einem-reverse-proxy).
 
 Das eigene Passwort ändert jede Person unter **Einstellungen › Profil**, mit
-dem bisherigen. Danach sind alle anderen Geräte abgemeldet, und ein noch
-offener Link zum neuen Passwort gilt nicht mehr.
+dem bisherigen. Danach sind alle anderen Geräte abgemeldet und bekommen keine
+Mitteilungen mehr, und ein noch offener Link zum neuen Passwort gilt nicht mehr.
+Auf den eigenen meldest du dich neu an, schaltest die Mitteilungen wieder ein und
+schickst dir eine Probe.
 
 ### Niemand kommt mehr hinein
 
@@ -64,7 +66,7 @@ select 'https://vink.example.org/passwort/' || t from t, l"
 Der Link gilt einmal und eine Stunde. Hatte jemand die Person entfernt, ist sie
 damit wieder da. Bleibt die Ausgabe leer, stimmt der Benutzername nicht, oder die
 Person hat kein Passwort. Ist OIDC eingerichtet, gilt der Link nur mit
-`LOKALE_KONTEN=an` in der `.env`. Im Tailscale-Beispiel heißt `db` dort `vink-db`.
+`LOKALE_KONTEN=an` in der `.env`. Im alten Aufbau mit `vink-ts` heißt `db` dort `vink-db`.
 Welche Namen es gibt, zeigt
 
 ```sh
@@ -88,6 +90,9 @@ select 'https://vink.example.org/einladung/' || t from t, e"
 Unter dem Link legst du ein Konto mit Passwort an. Das alte entfernst du danach unter
 **Einstellungen › Personen**.
 
+Heißt es dort „Diesen Benutzernamen gibt es schon“, gehört der Name deinem früheren Konto mit
+Passwort. Der erste Befehl oben holt es zurück.
+
 ## OpenID Connect
 
 Beim Anbieter einen Client anlegen:
@@ -96,7 +101,7 @@ Beim Anbieter einen Client anlegen:
 |---|---|
 | Art | vertraulich (mit Secret) oder öffentlich (nur PKCE) |
 | Redirect-URI | `https://vink.example.org/anmelden/rueckruf` |
-| Scopes | `openid profile email`, dazu `offline_access` |
+| Scopes | `openid profile email`, dazu `offline_access` und für `OIDC_GRUPPEN` auch `groups` |
 
 Dann in `.env`:
 
@@ -114,6 +119,7 @@ liegt:
 | Anbieter | Issuer |
 |---|---|
 | Authentik | `https://auth.example.org/application/o/vink/` (mit Schrägstrich am Ende) |
+| Authelia | `https://auth.example.org` |
 | Keycloak | `https://sso.example.org/realms/haushalt` |
 | Pocket ID | `https://id.example.org` |
 
@@ -146,18 +152,39 @@ Dass der Anbieter jemanden kennt, genügt nicht von selbst:
 Sind `OIDC_GRUPPEN` oder `OIDC_EMAILS` gesetzt, entscheiden in beiden Fällen
 diese: Wer in einer der Gruppen ist oder zu einer Adresse oder Domain passt,
 bekommt ein Konto, alle anderen brauchen eine Einladung. Gruppen liest Vink
-aus dem Anspruch `groups`; manche Anbieter schicken ihn nur mit einem
-eigenen Scope, der dann in `OIDC_SCOPES` gehört.
+aus dem Anspruch `groups`. Bietet der Anbieter dafür einen Scope `groups` an,
+fragt Vink ihn mit ab. Heißt er dort anders, gehört er in `OIDC_SCOPES`.
 
 Geprüft wird das nur beim Anlegen des Kontos. Wer später aus der Gruppe fällt
 oder beim Anbieter gesperrt wird, bleibt in Vink angemeldet. Sofort beendet
 das nur **Entfernen** in Vink.
+
+**Abmelden** gilt nur für Vink. Beim Anbieter bleibst du angemeldet, und wer Vink auf
+diesem Gerät wieder öffnet, ist je nach Anbieter ohne Passwort als du drin. Auf einem
+gemeinsamen Gerät meldest du dich deshalb auch beim Anbieter ab.
 
 ### Name und Bild
 
 Name, E-Mail und Profilbild kommen vom Anbieter. Mit `offline_access` gleicht
 Vink sie täglich ab, ohne nur beim Anmelden. Ein selbst hochgeladenes Bild
 bleibt stehen.
+
+### Eigene Zertifizierungsstelle
+
+Kommen die Zertifikate im Haus aus einer eigenen Stelle, etwa von Caddy mit `tls internal`,
+kennt Vink sie nicht und erreicht nichts, was dahinter liegt: Alertmanager, den Anbieter für die
+Anmeldung und die anderen Apps. Lege ihr Stammzertifikat als `ca.crt` neben die Compose-Datei
+(bei Caddy liegt es unter `/data/caddy/pki/authorities/local/root.crt`) und führe dort aus:
+
+```sh
+chmod 644 ca.crt
+docker compose cp ca.crt vink:/geheim/ca.crt
+printf '\nNODE_EXTRA_CA_CERTS=/geheim/ca.crt\n' >> .env
+docker compose up -d
+```
+
+Die Sicherung spielt `ca.crt` nicht zurück. Nach einem Umzug auf einen neuen Rechner führst du
+dort die Zeile mit `docker compose cp` und danach `docker compose restart vink` noch einmal aus.
 
 ### Wenn die Anmeldung scheitert
 

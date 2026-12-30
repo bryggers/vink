@@ -308,6 +308,8 @@ export const apiSchluessel = pgTable('api_schluessel', {
 	bereich: text('bereich').notNull(),
 	/** Beim Verbinden für eine App ausgestellt (lib/server/verbund.ts), etwa `pleje`. Leer = von Hand angelegt. */
 	fuer: text('fuer'),
+	/** Damit meldet sich der verbundene Alertmanager: Ein Alarm kam damit an und stand zugleich in dessen Liste (lib/server/eingang.ts). */
+	alertmanager: boolean('alertmanager').notNull().default(false),
 	angelegtVon: uuid('angelegt_von').references(() => benutzer.id, { onDelete: 'set null' }),
 	angelegtAm: zeit('angelegt_am').notNull().defaultNow(),
 	zuletztBenutztAm: zeit('zuletzt_benutzt_am')
@@ -353,5 +355,7 @@ export const bereich = pgTable('bereich', {
 export const instanz = pgTable('instanz', {
 	id: integer('id').primaryKey().default(1),
 	instanzId: uuid('instanz_id').notNull().defaultRandom(),
-	angelegtAm: zeit('angelegt_am').notNull().defaultNow()
+	angelegtAm: zeit('angelegt_am').notNull().defaultNow(),
+	/** Meldet sich der verbundene Alertmanager mit EINGANG_SCHLUESSEL? Bei den Schlüsseln aus der App steht es an ihnen selbst. */
+	festerIstAm: boolean('fester_ist_am').notNull().default(false)
 });

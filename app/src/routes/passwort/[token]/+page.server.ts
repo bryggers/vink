@@ -22,10 +22,11 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 export const actions: Actions = {
 	default: async ({ request, params, cookies, url }) => {
-		const passwort = String((await request.formData()).get('passwort') ?? '');
+		const d = await request.formData();
+		const feld = (name: string) => String(d.get(name) ?? '');
 		let person;
 		try {
-			person = await passwort_neu_setzen(params.token, passwort);
+			person = await passwort_neu_setzen(params.token, feld('passwort'), feld('endpunkt'));
 		} catch (f) {
 			if (f instanceof PersonFehler) return fail(f.status, { fehler: f.message });
 			throw f;

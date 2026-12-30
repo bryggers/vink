@@ -77,7 +77,7 @@ URL:                              ${adresse}/eingang
 HTTP Method:                      POST
 Authorization Header - Scheme:    Bearer
 Authorization Header - Credentials: ${schluessel}`,
-				hinweis: 'Unter Alerting › Contact points. „Disable resolved message“ aus lassen, sonst kommt keine Entwarnung.'
+				hinweis: 'Unter Alerting › Notification configuration › Contact points, in älteren Fassungen gleich unter Contact points. Scheme und Credentials stehen unter „Optional Webhook settings“. „Disable resolved message“ aus lassen, sonst kommt keine Entwarnung.'
 			};
 		case 'home_assistant':
 			return {

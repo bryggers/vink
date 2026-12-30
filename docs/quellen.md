@@ -99,9 +99,28 @@ Steht Alertmanager hinter einer Anmeldung: Benutzer und Passwort als
 Von den Hilfsalarmen `Watchdog` und `InfoInhibitor` aus kube-prometheus sagt
 Vink nichts (`IGNORIEREN`).
 
+**Mitteilungen kommen nur über den Webhook.** Probier ihn einmal aus, auf dem Rechner mit
+Alertmanager (dein Container heißt vielleicht anders):
+
+```sh
+docker exec alertmanager amtool alert add Probealarm severity=warning \
+  --annotation=summary="Probe" --alertmanager.url=http://localhost:9093
+```
+
+Steht der Alarm in Vink, aber auf seiner Seite „0-mal gemeldet“, stimmt in
+`alertmanager.yml` die Adresse oder der Schlüssel nicht. Warum, sagt das Log von
+Alertmanager.
+
+**Ein zweiter Alertmanager**, etwa im Ferienhaus, bekommt einen eigenen Schlüssel. Vink gleicht
+nur den verbundenen ab. Für den zweiten gilt, was er selbst schickt, und stumm schaltet Vink
+seine Alarme selbst, wie die von Grafana. Das gilt, sobald der verbundene einmal einen Alarm
+geschickt hat, der von oben genügt. Vorher hält Vink beide für einen.
+
 ## Grafana
 
-Unter **Alerting › Contact points** einen neuen vom Typ „Webhook“ anlegen:
+Unter **Alerting › Notification configuration › Contact points** einen neuen vom Typ „Webhook“
+anlegen, in älteren Fassungen gleich unter **Alerting › Contact points**. Scheme und Credentials
+stehen unter „Optional Webhook settings“:
 
 | Feld | Wert |
 |---|---|
@@ -113,6 +132,49 @@ Unter **Alerting › Contact points** einen neuen vom Typ „Webhook“ anlegen:
 Links zum Dashboard und zum Diagramm übernimmt Vink. Stumm schaltet es
 Grafana-Alarme selbst: Der Alarm steht dann weiter in „Aktiv“, meldet sich
 aber nicht.
+
+Der Test in Grafana schickt keine Entwarnung. Den Alarm „Notification test“
+beendest du auf seiner Seite mit „Als behoben eintragen“.
+
+## Uptime Kuma
+
+Leg unter **Einstellungen › Schlüssel** einen für „App oder Skript“ an. In
+Uptime Kuma richtest du unter **Einstellungen › Benachrichtigungen** eine vom
+Typ „Webhook“ ein:
+
+| Feld | Wert |
+|---|---|
+| Post-URL | `https://vink.example.org/eingang` |
+| HTTP-Methode | `POST` |
+| Anfrage-Body | „Benutzerdefinierter Body“, darin der erste Block |
+| Zusätzliche Header | einschalten, darin der zweite Block |
+
+```
+{
+  "status": "{% if heartbeatJSON.status == 1 %}resolved{% else %}firing{% endif %}",
+  "alerts": [{
+    "status": "{% if heartbeatJSON.status == 1 %}resolved{% else %}firing{% endif %}",
+    "labels": {
+      "alertname": {{ monitorJSON.name | default: msg | json }},
+      "severity": "{% if monitorJSON %}critical{% else %}warning{% endif %}"
+    },
+    "annotations": { "description": {{ msg | json }} }
+  }]
+}
+```
+
+```json
+{ "Authorization": "Bearer vink_…", "Content-Type": "application/json" }
+```
+
+„Testen“ schickt einen Alarm, der stehen bleibt. Auf seiner Seite beendest du
+ihn mit „Als behoben eintragen“.
+
+Uptime Kuma meldet nur den Wechsel und versucht es kein zweites Mal. War Vink
+gerade aus, fehlt der Alarm. Stell deshalb bei jedem Monitor „Benachrichtigung
+erneut senden nach X aufeinanderfolgenden Ausfällen“ ein, bei einer Prüfung je
+Minute etwa auf 60. Dann erinnert Vink bei einem langen Ausfall jede Stunde.
+Ging nur die Entwarnung verloren, trägst du den Alarm selbst als behoben ein.
 
 ## vmalert oder Prometheus (Regeln)
 
@@ -153,10 +215,13 @@ meldet nur Neues und Entwarnungen. Es braucht also kein Gedächtnis im Skript:
 ```sh
 #!/bin/sh
 # Meldet, wenn die letzte Sicherung älter als zwei Tage ist. Per Cron, stündlich.
-alter=$(( $(date +%s) - $(stat -c %Y /backup/letzte.tar.gz 2>/dev/null || echo 0) ))
-if [ "$alter" -gt 172800 ]; then
+letzte=$(stat -c %Y /backup/letzte.tar.gz 2>/dev/null || echo 0)
+tage=$(( ($(date +%s) - letzte) / 86400 ))
+wann="zuletzt vor $tage Tagen"
+[ "$letzte" = 0 ] && wann="keine gefunden"
+if [ "$tage" -ge 2 ]; then
   stand='[{"labels": {"alertname": "SicherungAlt", "severity": "warning", "host": "nas"},
-           "annotations": {"summary": "Sicherung ist alt", "description": "nas: zuletzt vor '$((alter / 86400))' Tagen"}}]'
+           "annotations": {"summary": "Sicherung ist alt", "description": "nas: '$wann'"}}]'
 else
   stand='[]'
 fi

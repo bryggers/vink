@@ -16,6 +16,7 @@
 import { randomBytes } from 'node:crypto';
 import { argon2Verify, argon2id } from 'hash-wasm';
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { absender } from './absender';
 import { db } from './db';
 import { benutzer, type Benutzer } from './db/schema';
 
@@ -61,10 +62,17 @@ const blind = () => (blindhash ??= passwort_hashen(randomBytes(18).toString('bas
 type Zaehler = { fehl: number; gesperrt_bis: number; stufe: number; zuletzt: number };
 
 export const SPERRE_MS = 15 * 60 * 1000;
+/** Je Name und Absender. */
 const GRENZE_NAME = 5;
 const GRENZE_ADRESSE = 20;
+/** Je Name von überall. Weit höher: Sonst sperrte, wer nur den Namen kennt, die Person mit fünf Versuchen auch zu Hause aus. */
+const GRENZE_UEBERALL = 50;
 /** So lange ohne Fehlversuch, dann ist alles vergessen. */
 const VERGESSEN_MS = 24 * 60 * 60 * 1000;
+/** Wer mit immer neuen Namen oder Adressen kommt, soll nicht den Speicher füllen. Dann geht der älteste Zähler, nie alle auf einmal. */
+const HOECHSTENS = 10_000;
+/** Länger ist kein Benutzername. Die Bremse merkt sich jeden, und ohne Grenze wären das ein paar Megabyte je Anfrage. */
+const NAME_HOECHSTENS = 200;
 
 const zaehler = new Map<string, Zaehler>();
 
@@ -74,7 +82,7 @@ const k_eigenes = (name: string) => `eigenes:${name.trim().toLowerCase()}`;
 
 /** Nach einem neu gesetzten Passwort gilt keine Sperre mehr für den Namen. */
 export function bremse_freigeben(name: string) {
-	zaehler.delete(k_anmelden(name));
+	for (const k of [...zaehler.keys()]) if (k === k_anmelden(name) || (k.startsWith('von:') && k.endsWith(` ${k_anmelden(name)}`))) zaehler.delete(k);
 	zaehler.delete(k_eigenes(name));
 }
 
@@ -82,6 +90,7 @@ export function bremse_freigeben(name: string) {
 export function bremse_zuruecksetzen() {
 	zaehler.clear();
 }
+export const bremse_groesse = () => zaehler.size;
 
 function holen(schluessel: string, jetzt: number): Zaehler {
 	let z = zaehler.get(schluessel);
@@ -89,10 +98,11 @@ function holen(schluessel: string, jetzt: number): Zaehler {
 		zaehler.delete(schluessel);
 		z = undefined;
 	}
-	if (!z) {
-		z = { fehl: 0, gesperrt_bis: 0, stufe: 0, zuletzt: jetzt };
-		zaehler.set(schluessel, z);
-	}
+	z ??= { fehl: 0, gesperrt_bis: 0, stufe: 0, zuletzt: jetzt };
+	// Hinten einreihen: Vorn stehen dann immer die, an denen am längsten niemand etwas versucht hat.
+	zaehler.delete(schluessel);
+	if (zaehler.size >= HOECHSTENS) for (const [k, x] of zaehler) if (x.gesperrt_bis < jetzt) { zaehler.delete(k); break; }
+	zaehler.set(schluessel, z);
 	return z;
 }
 
@@ -142,24 +152,25 @@ async function gebremst(
 	jetzt: number,
 	pruefen: () => Promise<boolean>
 ): Promise<{ ok: true } | { ok: false; warten_ms: number }> {
-	const k_adresse = adresse === null ? null : `adresse:${adresse}`;
-	const sperre = () => Math.max(gesperrt(k_name, jetzt), k_adresse ? gesperrt(k_adresse, jetzt) : 0);
+	const von = adresse === null ? null : absender(adresse);
+	// Beim eigenen Passwort zählt nur der Name.
+	const zaehlt: [string, number][] = von === null ? [[k_name, GRENZE_NAME]] : [[`von:${von} ${k_name}`, GRENZE_NAME], [k_name, GRENZE_UEBERALL], [`adresse:${von}`, GRENZE_ADRESSE]];
+	const sperre = () => Math.max(...zaehlt.map(([k]) => gesperrt(k, jetzt)));
 	const warten = sperre();
 	if (warten > 0) return { ok: false, warten_ms: warten };
-
-	const name_zurueck = fehlversuch(k_name, GRENZE_NAME, jetzt);
-	const adresse_zurueck = k_adresse ? fehlversuch(k_adresse, GRENZE_ADRESSE, jetzt) : null;
+	const zurueck = zaehlt.map(([k, grenze]) => fehlversuch(k, grenze, jetzt));
+	const zuruecknehmen = () => zurueck.forEach((f) => f());
 	let stimmt: boolean;
 	try {
 		stimmt = await pruefen();
 	} catch (f) {
-		name_zurueck();
-		adresse_zurueck?.();
+		// Die Datenbank antwortet nicht: Das war kein falsches Passwort.
+		zuruecknehmen();
 		throw f;
 	}
 	if (!stimmt) return { ok: false, warten_ms: sperre() };
-	zaehler.delete(k_name);
-	adresse_zurueck?.();
+	zuruecknehmen();
+	for (const [k] of zaehlt) if (k.endsWith(k_name)) zaehler.delete(k);
 	return { ok: true };
 }
 
@@ -180,6 +191,7 @@ export async function lokal_anmelden(
 	jetzt = Date.now()
 ): Promise<AnmeldeErgebnis> {
 	const n = name.trim().toLowerCase();
+	if (n.length > NAME_HOECHSTENS) return { ok: false, grund: 'falsch' };
 	let b: Benutzer | undefined;
 	const r = await gebremst(k_anmelden(n), adresse, jetzt, async () => {
 		if (n && passwort.length <= HOECHSTLAENGE) {

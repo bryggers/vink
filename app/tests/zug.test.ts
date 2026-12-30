@@ -105,6 +105,16 @@ describe('Am Mac', () => {
 		expect(klick()).toBe(true);
 		vi.useRealTimers();
 	});
+	it('trägt Firefox den Verweis unter der Maus nicht davon, solange sie ziehen könnte', () => {
+		const traegt = () => fenster.dispatchEvent(new Event('dragstart', { cancelable: true }));
+		const a = aufbau();
+		expect(traegt()).toBe(true);
+		a.runter(100, 100, { pointerType: 'mouse' });
+		expect(traegt()).toBe(false);
+		for (const y of [120, 300]) a.weiter(100, y);
+		a.hoch(100, 300);
+		expect([a.ablauf[0], traegt()]).toEqual(['greift', true]);
+	});
 	it('bricht die rechte Taste ihn ab', () => {
 		const a = aufbau({ abbrechbar: true });
 		a.runter(100, 100);

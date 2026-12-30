@@ -38,7 +38,7 @@ Erklärt in [docs/anmeldung.md](anmeldung.md).
 | `OIDC_CLIENT_ID` | – | Kennung von Vink beim Anbieter |
 | `OIDC_CLIENT_SECRET` | – | Leer bei einem öffentlichen Client |
 | `OIDC_NAME` | `SSO` | Beschriftung: „Mit … anmelden“ |
-| `OIDC_SCOPES` | `openid profile email`, dazu `offline_access`, wenn angeboten | Durch Leerzeichen getrennt |
+| `OIDC_SCOPES` | `openid profile email`, dazu `offline_access` und bei `OIDC_GRUPPEN` `groups`, wenn angeboten | Durch Leerzeichen getrennt |
 | `OIDC_ANMELDUNG` | `eingeladen` | `eingeladen` oder `alle`: wer ein neues Konto bekommt |
 | `OIDC_GRUPPEN` | – | Kommaliste. Wer in einer davon ist, bekommt ein Konto |
 | `OIDC_EMAILS` | – | Kommaliste von Adressen oder Domains (`@example.org`) |

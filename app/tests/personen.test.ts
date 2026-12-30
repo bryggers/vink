@@ -144,6 +144,11 @@ describe('Person entfernen', () => {
 
 		const { wert } = await aktion(personen_aktionen, 'zurueckholen', { id: anna.id }, cem);
 		expect(wert).toEqual({ zurueckgeholt: 'Anna' });
+		// Ihre Schlüssel gelten weiter. Welche das sind, steht vor dem Entfernen da.
+		await schluessel_anlegen({ name: 'Grafana', bereich: 'melden', von: anna.id });
+		await schluessel_anlegen({ name: 'Pleje', bereich: 'melden', von: anna.id, fuer: 'pleje' });
+		const { personen } = (await personen_laden({ locals: { benutzer: cem } } as any)) as any;
+		expect(personen.map((p: { id: string; schluessel: string[] }) => [p.id === anna.id, p.schluessel])).toEqual(expect.arrayContaining([[true, ['Grafana']], [false, []]]));
 		expect((await lokal_anmelden('anna', PASSWORT, 'a')).ok).toBe(true);
 		await person_zurueckholen(anna.id, cem.id);
 	});
@@ -220,11 +225,11 @@ describe('Link zum neuen Passwort', () => {
 		const cem = await lokale_person('cem');
 		const anna = await lokale_person('anna');
 		for (let i = 0; i < 5; i++) await lokal_anmelden('anna', 'falsch-falsch-falsch', 'a');
-		expect(await lokal_anmelden('anna', PASSWORT, 'b')).toMatchObject({ ok: false, grund: 'gesperrt' });
+		expect(await lokal_anmelden('anna', PASSWORT, 'a')).toMatchObject({ ok: false, grund: 'gesperrt' });
 
 		const { token } = await passwort_link_anlegen(anna.id, cem.id);
 		await passwort_neu_setzen(token, NEU);
-		expect((await lokal_anmelden('anna', NEU, 'b')).ok).toBe(true);
+		expect((await lokal_anmelden('anna', NEU, 'a')).ok).toBe(true);
 	});
 });
 

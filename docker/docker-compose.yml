@@ -139,7 +139,7 @@ services:
                 ! grep -qxF "$$alt" /tmp/bleiben || continue
                 test -f "$$alt/SHA256SUMS" && test -f "$$alt/daten.dump" || continue
                 test -d "$$alt/geheim" && test ! -L "$$alt/geheim" || continue
-                rm -f "$$alt/daten.dump" "$$alt/SHA256SUMS" "$$alt/geheim/db_passwort" "$$alt/geheim/vapid.json"
+                rm -f "$$alt/daten.dump" "$$alt/SHA256SUMS" "$$alt/geheim/db_passwort" "$$alt/geheim/vapid.json" "$$alt/geheim/ca.crt"
                 rmdir "$$alt/geheim" "$$alt" 2>/dev/null || echo "Weitere Dateien bleiben in $$alt."
             done
         }

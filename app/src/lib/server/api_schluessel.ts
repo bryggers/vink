@@ -17,7 +17,7 @@ import { KLOPFEN_MS } from '#lib/nachbar';
 import { ist_uuid } from '#lib/uuid';
 import { beenden } from './alarme';
 import { db } from './db';
-import { alarm, apiSchluessel, benutzer } from './db/schema';
+import { alarm, apiSchluessel, benutzer, instanz } from './db/schema';
 import { EingabeFehler } from './fehler';
 import { stroeme_schliessen } from './live';
 import { speicherbar } from './text';
@@ -155,6 +155,26 @@ export const verbund_schluessel_aufraeumen = () =>
 			sql`coalesce(${apiSchluessel.zuletztBenutztAm}, ${apiSchluessel.angelegtAm}) < (select max(s.zuletzt_benutzt_am) from api_schluessel s where s.fuer = ${apiSchluessel.fuer}) - interval '1 day'`
 		)
 	);
+
+/*
+ * Womit meldet sich der verbundene Alertmanager? Bewiesen ist es, wenn ein Alarm damit ankam, der zugleich in seiner Liste stand (eingang.ts).
+ * Erst wenn das von einem feststeht, kann ein anderer Schlüssel zu jemand anderem gehören. Nach einem Wechsel des Schlüssels beweist es der neue
+ * mit dem nächsten Alarm, nach einem Wechsel des Alertmanagers beginnt es von vorn.
+ */
+export async function am_schluessel(): Promise<string[]> {
+	const da = await db.select({ id: apiSchluessel.id }).from(apiSchluessel).where(eq(apiSchluessel.alertmanager, true));
+	const [i] = await db.select({ fester: instanz.festerIstAm }).from(instanz);
+	return [...da.map((s) => s.id), ...(i?.fester ? [FESTER] : [])].map(absender_kennung);
+}
+export async function am_schluessel_merken(absender: string): Promise<void> {
+	const id = absender.slice(absender_kennung('').length);
+	if (id === FESTER) await db.insert(instanz).values({ id: 1, festerIstAm: true }).onConflictDoUpdate({ target: instanz.id, set: { festerIstAm: true } });
+	else if (ist_uuid(id)) await db.update(apiSchluessel).set({ alertmanager: true }).where(eq(apiSchluessel.id, id));
+}
+export async function am_schluessel_vergessen(): Promise<void> {
+	await db.update(instanz).set({ festerIstAm: false });
+	await db.update(apiSchluessel).set({ alertmanager: false }).where(eq(apiSchluessel.alertmanager, true));
+}
 
 export type Treffer = { id: string; name: string; bereich: Bereich; fuer: string | null };
 

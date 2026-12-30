@@ -92,9 +92,21 @@ VINK_PORT=127.0.0.1:3300
 steht. Danach zählt die Bremse gegen Passwortraten. Nur setzen, wenn wirklich
 ein Proxy davorsteht, sonst kann sich jeder eine Adresse ausdenken. Aus demselben
 Grund lauscht Vink mit `VINK_PORT` hier nur noch für den Proxy auf demselben Rechner.
-Läuft er in einem Container, hängst du ihn und Vink in ein gemeinsames Docker-Netz und
-leitest an `http://vink:3000` weiter. Die Zeile mit `VINK_PORT` bleibt auch dann stehen,
-sonst ist der Port im ganzen Heimnetz offen.
+
+**Proxy in einem Container:** Er leitet an `http://vink:3000` weiter und braucht dafür
+Vinks Docker-Netz. Das kommt in seine Compose-Datei, bei Caddy so:
+
+```yaml
+services:
+  caddy:
+    networks: [default, vink_default]
+networks:
+  vink_default:
+    external: true
+```
+
+Die Zeile mit `VINK_PORT` bleibt auch dann stehen, sonst ist der Port im ganzen Heimnetz
+offen.
 
 **Nur im Heimnetz:** Zeigt der Name auf eine Adresse wie `192.168.1.20`, bekommt
 Caddy das Zertifikat nur über die
@@ -122,8 +134,8 @@ Server allerdings erreichen, etwa per VPN.
 ### Mit Tailscale
 
 [docker/beispiele/tailscale](../docker/beispiele/tailscale/LIESMICH.md):
-Vink als eigener Knoten im Tailnet, mit Zertifikat, ohne Proxy und ohne
-offenen Port.
+Vink mit eigenem Namen im Tailnet, mit Zertifikat, ohne Proxy und ohne offenen
+Port. Das geht auch, wenn Vink schon läuft.
 
 ## Auf dem Handy
 

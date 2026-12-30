@@ -8,9 +8,11 @@
  * auch Meldungen von SvelteKit und künftige Zeilen erfasst sind.
  */
 
+import { ohne_zugang } from './woran';
+
 /** Von „params:“ bis zum Aufrufstapel oder zum Ende; Werte dürfen Zeilenumbrüche enthalten. */
 const WERTE = /\nparams: [\s\S]*?(?=\n {4}at |$)/g;
-const kuerzen = (s: string) => s.replace(WERTE, '\nparams: …');
+const kuerzen = (s: string) => ohne_zugang(s.replace(WERTE, '\nparams: …'));
 
 function abfragefehler(x: unknown): x is Error {
 	for (let f = x, tiefe = 0; f instanceof Error && tiefe < 5; f = f.cause, tiefe++) if (/\nparams: /.test(f.message)) return true;
@@ -19,7 +21,10 @@ function abfragefehler(x: unknown): x is Error {
 
 export function ohne_werte(x: unknown): unknown {
 	if (typeof x === 'string') return kuerzen(x);
-	if (!abfragefehler(x)) return x;
+	if (!abfragefehler(x)) {
+		const text = x instanceof Error ? (x.stack ?? x.message) : '';
+		return ohne_zugang(text) === text ? x : ohne_zugang(text);
+	}
 	// Als Text: Am Fehler selbst hängen die Werte noch einmal (`params`, `detail`).
 	const zeilen = [kuerzen(x.stack ?? x.message)];
 	for (let f = x.cause, tiefe = 0; f instanceof Error && tiefe < 5; f = f.cause, tiefe++) zeilen.push(`Grund: ${kuerzen(f.message)}`);

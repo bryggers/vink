@@ -32,7 +32,8 @@ export const POST: RequestHandler = antworten(async ({ request, url: eigene, loc
 		deine_url: text_feld(d.deine_url, 'deine_url'),
 		leihweise: ja_nein(d.leihweise, 'leihweise') ?? false,
 		brauche_schluessel: ja_nein(d.brauche_schluessel, 'brauche_schluessel') ?? false,
-		ersetzen,
+		// Mit dem Schlüssel, den Vink ihm gab, bleibt es bei diesem Pleje. Wer ihn in die Hände bekäme, führte „Pleje öffnen“ sonst woandershin.
+		ersetzen: ersetzen && s?.fuer !== 'pleje',
 		melden: ja_nein(d.melden, 'melden'),
 		// Hier hat jemand auf „Verbinden“ getippt und drüben jemand auf „Erlauben“. Mehr als das gibt dieser Schlüssel nicht her.
 		...(klopft ? { deine_url: null, leihweise: false, brauche_schluessel: true, ersetzen: false, melden: null } : {})

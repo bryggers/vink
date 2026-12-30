@@ -260,6 +260,18 @@ describe('Info und Verbund', () => {
 			expect(await ruf(verbinden, { als: await schluessel('Alertmanager', 'melden'), koerper: neu })).toMatchObject({ status: 403, daten: { fehler: 'Dieser Schlüssel darf nur seine eigene Verbindung ändern.' } });
 		});
 
+		it('Wer Plejes Schlüssel in die Hände bekommt, führt „Pleje öffnen“ damit nicht woandershin, auch nicht mit „ersetzen“', async () => {
+			const fremdes = await falsches_pleje({ instanz: 'fremd' });
+			const koerper = { app: 'pleje', url: fremdes.url, schluessel: SCHLUESSEL, link: 'https://anmelden.example.net', ersetzen: true };
+			expect((await ruf(verbinden, { als: await plejes(), koerper })).status).toBe(409);
+			expect((await pleje_zugang())!.url).toBe(p.url);
+			// Zieht das echte um, geht es weiter: Es weist sich mit seiner Kennung aus.
+			fremdes.welt.instanz = 'pleje-1';
+			expect((await ruf(verbinden, { als: await plejes(), koerper: { ...koerper, link: null, ersetzen: false } })).status).toBe(200);
+			expect((await pleje_zugang())!.url).toBe(fremdes.url);
+			await fremdes.zu();
+		});
+
 		it('trennt jemand anderes, erfährt es Pleje', async () => {
 			expect((await ruf(verbund_trennen, { params: { app: 'pleje' } })).daten).toEqual({ app: 'pleje', getrennt: true });
 			expect(abgemeldet()).toBe(1);

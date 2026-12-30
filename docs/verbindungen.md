@@ -49,7 +49,7 @@ Fehlt **Gefunden**, prüfe die Ports und die Namen. Aus einem Container
 verweist `localhost` auf ihn selbst. Verwende eine Adresse, die beide Apps
 erreichen können. Auf einem Rechner hilft ein gemeinsames Docker-Netz,
 [ohne](https://github.com/bryggers/.github/blob/main/ZUSAMMEN.md#eine-app-läuft-schon)
-oder [mit Tailscale-Sidecar](../docker/beispiele/tailscale/LIESMICH.md#mit-den-anderen-apps-verbinden).
+oder [im alten Aufbau mit `vink-ts`](../docker/beispiele/tailscale/ALTE-FASSUNG.md#mit-den-anderen-apps-verbinden).
 Auch `vink-mueller.duckdns.org` genügt
 nicht, weil sich `pleje-mueller` jeder holen könnte. Dann geht es mit einem Schlüssel:
 

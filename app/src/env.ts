@@ -106,7 +106,7 @@ export const variables = defineEnvVars({
 	},
 	OIDC_SCOPES: {
 		description:
-			'Scopes, durch Leerzeichen getrennt. Leer = "openid profile email", dazu offline_access, wenn der Anbieter es anbietet. Ohne Refresh-Token gleicht Vink Name und Bild nur bei der Anmeldung ab, nicht täglich.',
+			'Scopes, durch Leerzeichen getrennt. Leer = "openid profile email", dazu offline_access und bei OIDC_GRUPPEN groups, wenn der Anbieter es anbietet. Ohne Refresh-Token gleicht Vink Name und Bild nur bei der Anmeldung ab, nicht täglich.',
 		schema: (wert) => {
 			const teile = (wert ?? '').split(/[\s,]+/).filter(Boolean);
 			if (teile.length === 0) return undefined;

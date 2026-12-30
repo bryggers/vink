@@ -34,6 +34,7 @@
 	import { gewissheit, von_vorhin } from '#lib/live.svelte';
 	import { nachladen, nachsehen } from '#lib/nachladen';
 	import { neues_ansagen } from '#lib/neues.svelte';
+	import { ohne_https } from '#lib/push';
 	import { alle, laufende_zeit } from '#lib/uhr.svelte';
 	import { fest } from '#lib/umbruch';
 	import Kringel from '#lib/components/Kringel.svelte';
@@ -288,6 +289,20 @@
 			<p>Die Quelle der Regeln antwortet nicht. <a href="/einstellungen/quellen">Verbindung prüfen</a></p>
 		</div>
 	{/if}
+	{#if data.abgewiesen}
+		<div class="band warnung">
+			<SchwereSymbol schwere="warning" groesse="1.3em" ohne_wort />
+			<p>
+				<span {...EIN_SATZ}><Kurz text="Eine Meldung von {data.abgewiesen.von} hatte einen ungültigen Schlüssel ({zeitpunkt(data.abgewiesen.am, new Date(jetzt))}). Vink hat sie abgewiesen." /></span>
+				<a href="/einstellungen/schluessel">Schlüssel ansehen</a>
+			</p>
+		</div>
+	{:else if data.nie_gemeldet}
+		<div class="band warnung">
+			<SchwereSymbol schwere="warning" groesse="1.3em" ohne_wort />
+			<p>Alertmanager hat Vink noch nie einen Alarm geschickt, deshalb klingelt kein Handy. Es fehlt der Eintrag in alertmanager.yml. <a href="/einstellungen/schluessel">So geht es</a></p>
+		</div>
+	{/if}
 
 	{#if data.wartung}
 		<a class="band wartung-band" href="/stumm">
@@ -363,7 +378,9 @@
 						<span class="nummer" aria-hidden="true">3</span>
 						<div class="inhalt">
 							<div class="haupt">Mitteilungen einschalten</div>
-							<div class="neben">Auf jedem Gerät einzeln. Am iPhone Vink vorher zum Home-Bildschirm hinzufügen.</div>
+							<div class="neben">
+								{ohne_https() ? 'Geht nur unter einer Adresse mit https. Gerade ist Vink über http geöffnet.' : 'Auf jedem Gerät einzeln. Am iPhone Vink vorher zum Home-Bildschirm hinzufügen.'}
+							</div>
 						</div>
 						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
 					</a>

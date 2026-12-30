@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
+import { adresse_von } from '#lib/server/absender';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
 import { sitzung_anlegen, sitzungs_cookie_setzen, weiter_lesen } from '#lib/server/auth';
 import { ist_leer } from '#lib/server/konten';
@@ -26,17 +27,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	};
 };
 
-/** Die Adresse für die Bremse; im Test oder hinter seltsamen Proxys gibt es manchmal keine. */
-function adresse_von(getClientAddress: () => string): string {
-	try {
-		return getClientAddress();
-	} catch {
-		return 'unbekannt';
-	}
-}
-
 export const actions: Actions = {
-	default: async ({ request, cookies, url, getClientAddress }) => {
+	default: async ({ request, cookies, url, getClientAddress, platform }) => {
 		if (!anmeldung_konfig().lokal) return fail(404);
 		const d = await request.formData();
 		const name = String(d.get('benutzername') ?? '');
@@ -46,7 +38,7 @@ export const actions: Actions = {
 			return fail(400, { name, fehler: 'Bitte Benutzername und Passwort eingeben.' });
 		}
 
-		const e = await lokal_anmelden(name, passwort, adresse_von(getClientAddress));
+		const e = await lokal_anmelden(name, passwort, adresse_von({ getClientAddress, platform }));
 		if (!e.ok) {
 			if (e.grund === 'gesperrt') {
 				return fail(429, {

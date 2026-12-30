@@ -78,6 +78,7 @@ Wie die Apps zusammenarbeiten, steht bei [Bryggers](https://github.com/bryggers)
 mkdir -p vink/sicherungen && cd vink
 curl -LO https://raw.githubusercontent.com/bryggers/vink/main/docker/docker-compose.yml
 echo 'ORIGIN=http://192.168.1.20:3300' >> .env   # Adresse dieses Rechners
+chmod 600 .env
 docker compose up -d
 ```
 

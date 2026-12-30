@@ -26,6 +26,7 @@ import { AbrufFehler, abrufen, adresse_zeigen, json_abrufen, type Ziel } from '.
 import { db } from './db';
 import { verbindung } from './db/schema';
 import { EingabeFehler } from './fehler';
+import { fremde_stelle, keine_antwort } from './woran';
 
 export const DIENSTE = ['alertmanager', 'regeln', 'messwerte', 'ersatz'] as const;
 export type Dienst = (typeof DIENSTE)[number];
@@ -157,6 +158,7 @@ function fehler_erklaeren(d: Dienst, f: AbrufFehler): string {
 	if (f.status === 404) return 'Unter dieser Adresse gibt es die Schnittstelle nicht. Fehlt ein Pfad?';
 	if (f.status >= 300 && f.status < 400) return 'Die Adresse leitet um, vermutlich zu einer Anmeldeseite. Am besten die Adresse im internen Netz nehmen.';
 	if (f.status === 200) return `Dort antwortet etwas, aber nicht ${wer}.`;
+	if (fremde_stelle(f)) return keine_antwort(f);
 	if (f.status === 0) return `Keine Verbindung (${f.message}). Von dem Rechner aus, auf dem Vink läuft, muss die Adresse erreichbar sein.`;
 	return `${wer} meldet einen Fehler (HTTP ${f.status}).`;
 }
@@ -187,8 +189,10 @@ export async function verbinden(d: Dienst, neu: NeueVerbindung): Promise<string>
 	const alt = await zugang(d);
 	// Das Passwort in einer unveränderten Adresse kommt nie in den Browser zurück.
 	const url = alt && neu.url.trim() === adresse_zeigen(alt.url) ? alt.url : adresse_lesen(neu.url);
-	const gleicher_host = alt !== null && new URL(alt.url).host === new URL(url).host;
-	const token = neu.token?.trim() || (gleicher_host ? alt.token ?? null : null);
+	const [vorher, jetzt] = [alt && new URL(alt.url), new URL(url)];
+	// Von https auf http nicht: Dort ginge es unverschlüsselt durchs Netz.
+	const dasselbe = vorher?.host === jetzt.host && !(vorher.protocol === 'https:' && jetzt.protocol === 'http:');
+	const token = neu.token?.trim() || (dasselbe ? alt?.token ?? null : null);
 	const link = neu.link?.trim() ? adresse_lesen(neu.link, 'Die Adresse im Browser') : null;
 	const befund = await verbindung_pruefen(d, { url, token });
 	const werte = { url, token, link, geaendertAm: new Date() };

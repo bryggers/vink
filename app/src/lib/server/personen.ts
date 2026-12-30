@@ -16,7 +16,7 @@
  * Programme gehören der Instanz und bleiben.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from './db';
 import { benutzer, einladung, passwortLink, pushAnmeldung, sitzung, type Benutzer } from './db/schema';
 import { anmeldung_konfig } from './anmeldung_konfig';
@@ -193,7 +193,7 @@ export async function passwort_link_lesen(token: string): Promise<{
  * wer es sonst noch kennt); die Seite meldet sie danach auf diesem Gerät
  * neu an. Wirft `PersonFehler`, wenn der Link nicht (mehr) gilt.
  */
-export async function passwort_neu_setzen(token: string, passwort: string): Promise<Benutzer> {
+export async function passwort_neu_setzen(token: string, passwort: string, endpunkt = ''): Promise<Benutzer> {
 	if (!MUSTER.test(token)) throw new PersonFehler(LINK_TEXTE.unbekannt, 404);
 	const mangel = passwort_mangel(passwort);
 	if (mangel) throw new PersonFehler(mangel);
@@ -226,6 +226,7 @@ export async function passwort_neu_setzen(token: string, passwort: string): Prom
 		// Inzwischen entfernt: Den Link nicht verbrauchen, alles zurück.
 		if (!p) throw new PersonFehler(LINK_TEXTE.unbekannt, 404);
 		weg = await tx.delete(sitzung).where(eq(sitzung.benutzerId, p.id)).returning({ id: sitzung.id });
+		await tx.delete(pushAnmeldung).where(and(eq(pushAnmeldung.benutzerId, p.id), ne(pushAnmeldung.endpunkt, endpunkt)));
 		return p;
 	});
 	if (!b) {

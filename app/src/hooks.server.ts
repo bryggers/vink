@@ -4,6 +4,8 @@ import { dev } from '$app/env';
 import { AUFTRAG_KOPF, gefragt_lesen, GEFRAGT_KOPF, STAND_KOPF, stand_schreiben, ZWEIFEL_KOPF } from '#lib/frische';
 import { ist_uuid } from '#lib/uuid';
 import { SCHEIN_BENUTZER } from '$app/env/private';
+import { abgewiesen_merken, abgewiesen_vorbei } from '#lib/server/abgewiesen';
+import { absender, adresse_von } from '#lib/server/absender';
 import { abgleich_wenn_faellig, alle_wenn_faellig } from '#lib/server/abgleich';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
 import { aus_kopfzeile, schluessel_aufloesen, type Bereich, type SchluesselBereich } from '#lib/server/api_schluessel';
@@ -14,6 +16,7 @@ import { alle_stroeme_schliessen, stand } from '#lib/server/live';
 import { log_schuetzen } from '#lib/server/protokoll';
 import { push_bereit } from '#lib/server/push';
 import { starten, stoppen } from '#lib/server/takt';
+import { zu_gross } from '#lib/server/zu_gross';
 
 let beenden_registriert = false;
 
@@ -104,12 +107,18 @@ const einlassen: Handle = async ({ event, resolve }) => {
 		const klartext = aus_kopfzeile(event.request.headers.get('authorization'));
 		if (klartext) {
 			const treffer = await schluessel_aufloesen(klartext, { probe: pfad === '/api/v1/info' });
-			if (!treffer) return json({ fehler: 'Dieser Schlüssel gilt nicht (mehr).' }, { status: 401 });
+			// Wer Alarme schickt, und nur der: Kommt davon nichts an, sollen es auch die Menschen erfahren.
+			const alarme = pfad === '/eingang' || (pfad === '/api/v1/alarme' && event.request.method === 'PUT');
+			if (!treffer) {
+				if (alarme) abgewiesen_merken(klartext, absender(adresse_von(event)));
+				return json({ fehler: 'Dieser Schlüssel gilt nicht (mehr).' }, { status: 401 });
+			}
 			// Mit dem Schlüssel aus dem Verbund sieht Pleje nach, ob Vink es noch kennt und erreicht. Mehr zeigt der Weg ihm nicht.
 			const eigene_verbindung = treffer.fuer === 'pleje' && treffer.bereich === 'melden' && pfad === '/api/v1/verbund' && event.request.method === 'GET';
 			if (!programm.includes(treffer.bereich) && !eigene_verbindung) {
 				return json({ fehler: `Dafür braucht es einen Schlüssel mit dem Bereich ${programm.flatMap((b) => (b === 'klopfen' ? [] : BEREICH_TEXT[b])).join(' oder ')}.` }, { status: 403 });
 			}
+			if (alarme) abgewiesen_vorbei(absender(adresse_von(event)));
 			event.locals.schluessel = treffer;
 			return resolve(event);
 		}
@@ -153,6 +162,8 @@ const einlassen: Handle = async ({ event, resolve }) => {
 		}
 		redirect(303, `/anmelden?weiter=${encodeURIComponent(pfad + event.url.search)}`);
 	}
+	const nein = event.locals.benutzer ? null : await zu_gross(event);
+	if (nein) return nein;
 
 	const weiter = async () =>
 		resolve(event, {

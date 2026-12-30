@@ -15,7 +15,7 @@ import type { Kritischer } from '#lib/lage_ansage.svelte';
 import { normale_schwere } from '#lib/schwere';
 import { aktive_alarme, am_gestartet, am_verbunden, type AmAktiv } from './alertmanager';
 import { db } from './db';
-import { alarm, auftrag, meldung, stummschaltung, type Alarm } from './db/schema';
+import { alarm, auftrag, benutzer, meldung, stummschaltung, type Alarm } from './db/schema';
 import { melden } from './live';
 import { regeln_schweigen, regeln_zuletzt } from './regeln';
 import { laufende_oder_gemerkte, stumm_durch, type Stummschaltung } from './stummschaltungen';
@@ -145,20 +145,23 @@ export async function eintragen(a: AmAlarm, absender = ALERTMANAGER, { liste, en
 	const gemeldet_am = liste || mit_davor_gemeldet ? sql`${alarm.gemeldetAm}` : HINAUSGEGANGEN_AM;
 	/** Endet er damit: Was muss Vink noch sagen? */
 	const noch_offen = entwarnen ? sql`true` : sql`(${gemeldet_am} is null or ${alarm.entwarnungOffen}) and not ${alarm.unterdrueckt}`;
-	if (laeuft && (ende ? laeuft.beginn <= ende : !beginn || beginn <= laeuft.beginn)) {
+	// Geht die Uhr des Absenders vor, liegt der Beginn vielleicht noch vor uns. Angefangen hat er trotzdem schon, und die Entwarnung meint ihn.
+	const vorgegangen = ende !== null && laeuft && laeuft.beginn > jetzt;
+	if (laeuft && (ende ? laeuft.beginn <= ende || vorgegangen : !beginn || beginn <= laeuft.beginn)) {
 		await db
 			.update(alarm)
-			.set({ ...werte, gemeldetAm: gemeldet_am, ...(ende ? { entwarnungOffen: noch_offen } : {}) })
+			.set({ ...werte, ...(vorgegangen ? { beginn: ende } : {}), gemeldetAm: gemeldet_am, ...(ende ? { entwarnungOffen: noch_offen } : {}) })
 			.where(and(eq(alarm.id, laeuft.id), liste && derselbe, darf));
 		return laeuft.id;
 	}
 
-	// Kommt eine Entwarnung zu spät und nennt keinen Beginn, meint sie das letzte Mal davor. Das ist schon vorbei.
-	if (ende && !beginn) {
+	// Kommt eine Entwarnung zu spät oder noch einmal und nennt keinen Beginn, meint sie das letzte Mal davor. Das ist schon vorbei. Ging die Uhr vor, liegt der
+	// genannte Beginn noch vor uns, und in der Zeile steht dafür das Ende: Dann ist es eins, das eben erst endete.
+	if (ende && (!beginn || beginn > jetzt)) {
 		const [davor] = await db
 			.select({ id: alarm.id })
 			.from(alarm)
-			.where(and(eq(alarm.fingerabdruck, fingerabdruck), lte(alarm.beginn, ende)))
+			.where(and(eq(alarm.fingerabdruck, fingerabdruck), beginn ? or(eq(alarm.beginn, beginn), and(lte(alarm.beginn, ende), gt(alarm.ende, new Date(jetzt.getTime() - VORAUS_MS)))) : lte(alarm.beginn, ende)))
 			.orderBy(desc(alarm.beginn))
 			.limit(1);
 		if (davor) return davor.id;
@@ -418,6 +421,16 @@ export async function stumm_nachziehen(schaltungen?: Stummschaltung[] | null) {
 	if (wechsel.length) melden();
 }
 
+/** So lange darf Alertmanager für den ersten brauchen. `group_wait` steht meist auf Sekunden. */
+const ERSTER_MS = 10 * 60_000;
+/** Kennt Vink Alarme nur aus der Liste, und kam noch nie einer über den Webhook? Dann fehlt er in alertmanager.yml, und kein Handy klingelt. */
+export async function nie_gemeldet(aktiv: Alarm[]): Promise<boolean> {
+	const wartet = aktiv.some((a) => a.absender === ALERTMANAGER && !a.unterdrueckt && a.meldungen === 0 && Date.now() - a.beginn.getTime() > ERSTER_MS);
+	if (!wartet || !(await am_verbunden())) return false;
+	const [einer] = await db.select({ id: alarm.id }).from(alarm).where(and(eq(alarm.absender, ALERTMANAGER), gt(alarm.meldungen, 0))).limit(1);
+	return !einer;
+}
+
 const RANG = sql`case ${alarm.schwere} when 'critical' then 0 when 'warning' then 1 else 2 end`;
 
 export function aktive(): Promise<Alarm[]> {
@@ -603,7 +616,9 @@ export async function beenden(wo: Parameters<typeof and>[0], { still = false } =
 
 /**
  * Für die Ruhe-Ansicht: seit wann nichts mehr feuert, wann der letzte
- * kritische Alarm war und seit wann Vink überhaupt aufzeichnet.
+ * kritische Alarm war und seit wann Vink überhaupt aufzeichnet. Der erste
+ * Alarm kann schon Wochen gefeuert haben, als Vink dazukam: Dann zählt das
+ * erste Konto.
  */
 export async function ruhe(): Promise<{
 	ruhig_seit: Date | null;
@@ -614,7 +629,7 @@ export async function ruhe(): Promise<{
 		.select({
 			ruhig_seit: sql<string | null>`max(${alarm.ende})`,
 			letzter_kritisch: sql<string | null>`max(${alarm.beginn}) filter (where ${alarm.schwere} = 'critical')`,
-			aufzeichnung_seit: sql<string | null>`min(${alarm.beginn})`
+			aufzeichnung_seit: sql<string | null>`case when count(*) > 0 then greatest(min(${alarm.beginn}), (select min(${benutzer.angelegtAm}) from ${benutzer})) end`
 		})
 		.from(alarm);
 	const d = (s: string | null | undefined) => (s ? new Date(s) : null);

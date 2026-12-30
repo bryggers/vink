@@ -83,6 +83,15 @@ describe('eingang_lesen', () => {
 	it('liest Alertmanager und lehnt Unsinn ab', () => {
 		expect(eingang_lesen(eingang({ alerts: [alarm('firing', 'A')] }))?.alerts).toHaveLength(1);
 		expect(eingang_lesen({ foo: 1 })).toBeNull();
+		expect(eingang_lesen({ status: 'ok', alerts: [{ labels: { alertname: 'A' } }] })).toBeNull();
+	});
+	it('ergänzt, was ein eigenes Programm nicht mitschickt', () => {
+		const nas = { labels: { alertname: 'NasWeg', host: 'nas' }, annotations: { summary: 'NAS antwortet nicht' } };
+		expect(eingang_lesen({ alerts: [{ status: 'firing', ...nas }] })).toMatchObject({ status: 'firing', commonLabels: nas.labels, commonAnnotations: nas.annotations });
+		expect(eingang_lesen({ alerts: [{ status: 'resolved', ...nas }] })?.status).toBe('resolved');
+		expect(eingang_lesen({ alerts: [{ status: 'resolved', ...nas }, { ...nas, labels: { alertname: 'NasWeg', host: 'b' } }] })).toMatchObject({ status: 'firing', commonLabels: { alertname: 'NasWeg' } });
+		// Was Alertmanager selbst nennt, gilt, auch wenn es leer ist.
+		expect(eingang_lesen({ status: 'firing', commonAnnotations: {}, alerts: [nas] })?.commonAnnotations).toEqual({});
 		expect(eingang_lesen(null)).toBeNull();
 		expect(eingang_lesen({ status: 'firing', alerts: [{ status: 'firing' }] })).toBeNull();
 	});

@@ -1,8 +1,8 @@
 import { fail } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { db } from '#lib/server/db';
-import { benutzer, benutzerBild } from '#lib/server/db/schema';
+import { apiSchluessel, benutzer, benutzerBild } from '#lib/server/db/schema';
 import { bild_adresse } from '#lib/server/benutzerbild';
 import { anmeldung_konfig } from '#lib/server/anmeldung_konfig';
 import { einladung_anlegen, einladung_widerrufen, einladungen_offen } from '#lib/server/einladung';
@@ -30,6 +30,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		.from(benutzer)
 		.leftJoin(benutzerBild, eq(benutzerBild.benutzerId, benutzer.id))
 		.orderBy(asc(benutzer.angelegtAm));
+	const schluessel = await db.select({ name: apiSchluessel.name, von: apiSchluessel.angelegtVon }).from(apiSchluessel).where(and(isNotNull(apiSchluessel.angelegtVon), isNull(apiSchluessel.fuer), ne(apiSchluessel.bereich, 'klopfen')));
 	const zeile = (p: (typeof personen)[number]) => ({
 		id: p.id,
 		anzeigename: p.anzeigename,
@@ -37,7 +38,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 		bildUrl: bild_adresse(p.id, p.geholtAm),
 		art: p.lokal ? 'Passwort' : p.oidc ? (k.oidc?.name ?? 'SSO') : null,
 		// Ein Link zum neuen Passwort nützt nur, wenn lokale Konten an sind.
-		passwort: !!p.lokal && k.lokal
+		passwort: !!p.lokal && k.lokal,
+		/** Von Hand angelegt. Sie gehören der Instanz und gelten weiter, wenn die Person geht. */
+		schluessel: schluessel.filter((s) => s.von === p.id).map((s) => s.name)
 	});
 	return {
 		ich: locals.benutzer?.id ?? null,

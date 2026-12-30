@@ -22,6 +22,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 	const eingang = eingang_lesen(koerper);
 	if (!eingang) return json({ fehler: 'Kein Webhook im Format von Alertmanager.' }, { status: 400 });
+	// Fassung 4 heißt, es spricht Alertmanager, und dessen Alarme darf er auch beenden. Er hat einen Schlüssel von Hand, nie einen aus einer Verbindung.
+	if (eingang.version === '4' && locals.schluessel!.fuer) return json({ fehler: 'Dieser Schlüssel gehört zu einer Verbindung. Alertmanager braucht einen eigenen.' }, { status: 403 });
 	try {
 		const { gescheitert, selbst, ...r } = await webhook_annehmen(eingang, roh, absender_kennung(locals.schluessel!.id), request.signal);
 		return gescheitert && !selbst ? json({ fehler: 'Eingetragen, aber gerade ist niemand zu erreichen.', ...r }, { status: 503 }) : json(r);

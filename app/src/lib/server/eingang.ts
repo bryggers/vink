@@ -26,9 +26,9 @@ import { normale_schwere } from '#lib/schwere';
 import { ist_uuid } from '#lib/uuid';
 import { zeitraum } from '#lib/zeit';
 import { abrufen, mit_geduld, Verstummt } from './abruf';
-import { abgleich_stand, ALERTMANAGER, als_entwarnt, als_gemeldet, davor_gemeldet, ende_selbst_sagen, eintragen, fingerabdruck_bilden, fingerabdruck_von, ignoriert, selbst_betreut, stumm_nachziehen, zahl_aktiv, zahl_gilt, zurechtruecken } from './alarme';
-import { am_verbunden } from './alertmanager';
-import { schluessel_da, verstummen } from './api_schluessel';
+import { abgleich_stand, ALERTMANAGER, als_entwarnt, als_gemeldet, beenden, davor_gemeldet, ende_selbst_sagen, eintragen, fingerabdruck_bilden, fingerabdruck_von, ignoriert, selbst_betreut, stumm_nachziehen, zahl_aktiv, zahl_gilt, zurechtruecken } from './alarme';
+import { aktive_alarme, am_schweigt, am_verbunden } from './alertmanager';
+import { am_schluessel, am_schluessel_merken, am_schluessel_vergessen, schluessel_da, verstummen } from './api_schluessel';
 import { db } from './db';
 import { alarm, meldung, type Alarm } from './db/schema';
 import { EingabeFehler } from './fehler';
@@ -40,7 +40,7 @@ import { regeln_schweigen, regeln_zuletzt } from './regeln';
 import { reihe, reihen, schlange, type Posten } from './reihen';
 import { laufende_oder_gemerkte, stumm_durch } from './stummschaltungen';
 import { gemeinsam, marke, speicherbar, text_bauen, texte, type AmAlarm, type AmEingang, type Text } from './text';
-import { ersatz_name, zugang } from './verbindungen';
+import { bei_wechsel, ersatz_name, zugang } from './verbindungen';
 
 /** Alles vom selben Absender mit demselben Namen. Auf dem Handy steht davon nur die letzte Mitteilung. */
 type Art = Pick<Alarm, 'absender' | 'name'>;
@@ -510,22 +510,75 @@ async function nur_uebernahme(e: AmEingang): Promise<boolean> {
 	return bekannt.length >= feuernd.length && bekannt.every((b) => b.meldungen === 0);
 }
 
-/** Schickt ihn Alertmanager selbst? Dessen Webhook trägt Fassung 4, Grafana schreibt 1. */
-export const absender_von = (e: AmEingang, sonst: string) => (e.version === '4' ? ALERTMANAGER : sonst);
+bei_wechsel((d) => {
+	if (!d || d === 'alertmanager') void am_schluessel_vergessen().catch((f) => console.error('[eingang] Schlüssel von Alertmanager nicht vergessen:', (f as Error).message));
+});
+
+/** So lange wartet ein Webhook auf die Liste. Sie kommt von dem, der ihn eben selbst geschickt hat, oder von nebenan. */
+const NACHSEHEN_MS = 2000;
+
+/**
+ * Wer schickt ihn? Der Webhook von Alertmanager trägt Fassung 4, Grafana schreibt 1. Ist einer verbunden, kommt trotzdem nicht jeder von ihm:
+ * Im Ferienhaus läuft ein zweiter, oder ein Programm gibt sich dafür aus. Der zählt für sich, wie jeder andere Absender. Sonst räumte der
+ * Abgleich seine Alarme nach einer Minute still weg, und er beendete, was der verbundene gemeldet hat.
+ *
+ * Zu erkennen ist er erst, wenn feststeht, mit welchem Schlüssel sich der verbundene meldet, und seine Alarme dort nicht in der Liste stehen.
+ * Im Zweifel ist es der verbundene.
+ */
+async function zuordnen(e: AmEingang, sonst: string): Promise<{ eingang: AmEingang; absender: string }> {
+	const vom = (absender: string, alerts = e.alerts) => ({ eingang: alerts.length === e.alerts.length ? e : { ...e, alerts }, absender });
+	if (e.version !== '4') return vom(sonst);
+	if (e.alerts.length === 0) return vom(ALERTMANAGER);
+	const verbunden = await am_verbunden();
+	const seine = await am_schluessel();
+	if (verbunden && seine.includes(sonst)) return vom(ALERTMANAGER);
+	// Schon unter diesem Schlüssel da? Auch, wenn hier inzwischen jemand „Als behoben eintragen“ getippt hat: Sonst wäre seine Entwarnung ein neuer Alarm.
+	const bekannt = await db.$count(
+		alarm,
+		or(
+			...e.alerts.map((a) => {
+				const ab = new Date(a.startsAt);
+				return and(eq(alarm.fingerabdruck, fingerabdruck_von(a, sonst, a.labels)), or(eq(alarm.zustand, 'feuert'), Number.isNaN(ab.getTime()) ? undefined : eq(alarm.beginn, ab)));
+			})
+		)
+	);
+	if (!verbunden) return vom(bekannt ? sonst : ALERTMANAGER);
+
+	const liste = (await am_schweigt()) ? null : await aktive_alarme(NACHSEHEN_MS).catch(() => null);
+	const dort = new Map(liste?.map((a) => [fingerabdruck_von(a, ALERTMANAGER, texte(a.labels)), a]));
+	const bei_ihm = (a: AmAlarm) => dort.get(fingerabdruck_von(a, ALERTMANAGER, a.labels));
+	const feuernd = e.alerts.filter((a) => a.status === 'firing');
+	// Auch der Beginn muss stimmen: Einen Alarm mit denselben Labels, etwa `Watchdog`, haben oft beide.
+	if (liste && feuernd.some((a) => Date.parse(bei_ihm(a)?.startsAt ?? '') === Date.parse(a.startsAt))) {
+		await am_schluessel_merken(sonst);
+		// Meldete er schon, bevor er hier verbunden war, führt ab jetzt der Abgleich, was davon noch feuert.
+		await beenden(and(eq(alarm.absender, sonst), inArray(alarm.fingerabdruck, liste.map((a) => fingerabdruck_von(a, sonst, texte(a.labels))))), { still: true });
+		return vom(ALERTMANAGER);
+	}
+	if (bekannt) return vom(sonst);
+	if (!liste || seine.length === 0) return vom(ALERTMANAGER);
+	if (feuernd.length) return vom(sonst);
+	// Lauter Entwarnungen. Sie gelten, wo der verbundene nichts anderes sagt, etwa gleich nach einem Wechsel des Schlüssels, oder wenn derselbe seitdem wieder feuert.
+	return vom(ALERTMANAGER, e.alerts.filter((a) => {
+		const da = bei_ihm(a);
+		return !da || new Date(da.startsAt) > new Date(a.endsAt);
+	}));
+}
 
 /**
  * Trägt ein und meldet. Antwortet erst, wenn beides getan ist, denn vom Melden
  * hängt ab, ob es der Absender noch einmal versuchen soll. `signal`: ob er noch
  * zuhört.
  */
-export async function webhook_annehmen(eingang: AmEingang, roh: string, sonst: string, signal?: AbortSignal) {
-	const absender = absender_von(eingang, sonst);
-	const arten = arten_von(eingang, absender);
-	const stichworte = arten.map(stichwort);
-	const eigen = new Set(stichworte);
+export async function webhook_annehmen(roher: AmEingang, roh: string, sonst: string, signal?: AbortSignal) {
 	const { ergebnis } = await herein(async () => {
+		// Erst hier, in der Reihe: Was zuerst kam, soll auch zuerst dastehen.
+		const { eingang, absender } = await zuordnen(roher, sonst);
+		const arten = arten_von(eingang, absender);
+		const stichworte = arten.map(stichwort);
+		const eigen = new Set(stichworte);
 		eigene.add(eigen);
-		const e = await webhook_eintragen(eingang, roh, absender).catch((f) => (eigene.delete(eigen), Promise.reject(f)));
+		const e = await webhook_eintragen(eingang, eingang === roher ? roh : null, absender).catch((f) => (eigene.delete(eigen), Promise.reject(f)));
 		return {
 			ergebnis: anstehen(stichworte, e.e.alerts.some((a, i) => a.status === 'firing' && normale_schwere(a.labels.severity) === 'critical' && e.hoerbar?.[i] !== false), async () => {
 				const r = await webhook_melden(e, signal).finally(() => eigene.delete(eigen));
@@ -561,7 +614,7 @@ type Eingetragen = {
 	hoerbar: boolean[] | null;
 };
 
-async function webhook_eintragen(eingang: AmEingang, roh: string, absender: string): Promise<Eingetragen> {
+async function webhook_eintragen(eingang: AmEingang, roh: string | null, absender: string): Promise<Eingetragen> {
 	zaehlen('eingang');
 	const alerts = eingang.alerts.filter((a) => !ignoriert(a.labels.alertname));
 	const e = { ...eingang, alerts };

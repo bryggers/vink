@@ -1,9 +1,6 @@
-# Vink im eigenen Tailnet, mit HTTPS über einen Tailscale-Sidecar.
-# Anleitung: LIESMICH.md in diesem Ordner.
-#
-# Die App hängt am Netz-Namensraum des Sidecars und ist nur im Tailnet
-# erreichbar, unter https://<TS_HOSTNAME>.<tailnet>.ts.net. Tailscale
-# holt das Zertifikat selbst. Kein Port nach außen.
+# Der alte Aufbau: Vink am Netz-Namensraum eines Tailscale-Sidecars.
+# Für Installationen, die schon so laufen: ALTE-FASSUNG.md in diesem Ordner.
+# Neu geht es ohne diese Datei, siehe LIESMICH.md.
 #
 # Werte in .env neben dieser Datei (Vorlage: env.example). Datenbank-
 # Passwort und VAPID-Schlüssel entstehen beim ersten Start in ./geheim.
@@ -25,7 +22,8 @@ services:
       TS_SERVE_CONFIG: /config/serve.json
       TS_ACCEPT_DNS: 'false'
       # Statt der Anmeldung über den Init-Container (LIESMICH) geht auch
-      # ein Auth-Key. Er steht dann im Klartext in .env.
+      # ein Auth-Key. Er steht dann im Klartext in .env. Nach dem ersten Start
+      # wird er nicht mehr gebraucht, dann kommt er wieder heraus.
       TS_AUTHKEY: ${TS_AUTHKEY:-}
     volumes:
       # z: Mit SELinux, etwa auf Fedora, dürfen die Container sonst nicht hinein.
@@ -59,10 +57,14 @@ services:
     depends_on:
       vink-ts:
         condition: service_started
+        # Startet Compose den Sidecar neu, dann die App gleich mit.
+        restart: true
       vink-db:
         condition: service_healthy
     env_file: .env
     environment:
+      # Mit dem Schlüssel ließe sich ein Gerät im Tailnet anmelden. Die App geht er nichts an.
+      TS_AUTHKEY: ''
       ORIGIN: ${ORIGIN:?ORIGIN in .env setzen, z. B. https://vink.tailnet-name.ts.net}
       TZ: ${TZ:-Europe/Berlin}
       PORT: 3000

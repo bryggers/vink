@@ -220,6 +220,9 @@ export async function abmelden(): Promise<Zustand> {
 /** Hält nie auf: Was der Browser nach zwei Sekunden nicht beantwortet, zählt als `null`. */
 const hoechstens = <T>(p: Promise<T>): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((fertig) => setTimeout(() => fertig(null), 2000))]);
 
+/** Wohin Mitteilungen auf dieses Gerät gehen, leer ohne. Ändert jemand das Passwort, bleibt nur dieses dabei. */
+export const endpunkt_hier = async (): Promise<string> => (await hoechstens(anmeldung_holen()))?.endpoint ?? '';
+
 /**
  * Abmelden von Vink. Der Server beendet die Sitzung und nimmt dieses Gerät aus
  * den Mitteilungen. Erst wenn das angekommen ist, endet die Anmeldung auch im

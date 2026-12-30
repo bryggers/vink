@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { abgleich_stand, aktive, einzeln, kuerzlich_behoben, ruhe } from '#lib/server/alarme';
+import { abgleich_stand, aktive, einzeln, kuerzlich_behoben, nie_gemeldet, ruhe } from '#lib/server/alarme';
+import { abgewiesen } from '#lib/server/abgewiesen';
 import { am_verbunden } from '#lib/server/alertmanager';
 import { gescheitert } from '#lib/server/fehler';
 import { alarm_stummschalten, mal_lesen } from '#lib/server/alarm_stumm';
@@ -10,7 +11,7 @@ import { geraete_zahl, push_bereit } from '#lib/server/push';
 import { eigene_bereiche } from '#lib/server/bereiche';
 import { batterie_zusaetze } from '#lib/server/pleje';
 import { regeln_schweigen, regelwerk_wenn_da } from '#lib/server/regeln';
-import { schluessel_liste } from '#lib/server/api_schluessel';
+import { am_schluessel, schluessel_liste } from '#lib/server/api_schluessel';
 import { ersatz_name, zugang } from '#lib/server/verbindungen';
 import { EINGANG_SCHLUESSEL } from '$app/env/private';
 import { bereiche_bilden } from '#lib/bereiche';
@@ -100,6 +101,9 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		},
 		abgleich,
 		ungeprueft,
+		abgewiesen: abgewiesen(),
+		// Hat er sich schon mit einem Schlüssel gemeldet, liegt es nicht an ihm, sondern etwa am Weg zum Handy.
+		nie_gemeldet: (await nie_gemeldet(alarme)) && (await am_schluessel()).length === 0,
 		geraete,
 		push_bereit: push_bereit(),
 		jetzt: new Date().toISOString()

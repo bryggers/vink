@@ -22,8 +22,9 @@ export const actions: Actions = {
 	passwort: async ({ request, locals, cookies }) => {
 		if (!locals.benutzer) return fail(401);
 		const d = await request.formData();
+		const feld = (name: string) => String(d.get(name) ?? '');
 		try {
-			const beendet = await passwort_aendern(locals.benutzer, String(d.get('alt') ?? ''), String(d.get('neu') ?? ''), cookies.get(SITZUNGS_COOKIE));
+			const beendet = await passwort_aendern(locals.benutzer, feld('alt'), feld('neu'), cookies.get(SITZUNGS_COOKIE), feld('endpunkt'));
 			return { beendet };
 		} catch (f) {
 			if (f instanceof PasswortFehler) return fail(400, { fehler: f.message, feld: f.feld });

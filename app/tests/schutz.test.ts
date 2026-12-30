@@ -166,7 +166,7 @@ describe('Alles zugleich', () => {
 describe('Bremse', () => {
 	it('wer von außen rät, sperrt niemanden aus, der drinnen sein Passwort ändert', async () => {
 		const anna = await person('anna');
-		for (let i = 0; i < 6; i++) await lokal_anmelden('anna', `falsch-falsch-${i}`, `fremd-${i}`);
+		for (let i = 0; i < 50; i++) await lokal_anmelden('anna', `falsch-falsch-${i}`, `fremd-${i}`);
 		expect(await lokal_anmelden('anna', PASSWORT, 'daheim')).toMatchObject({ grund: 'gesperrt' });
 		await passwort_aendern(anna, PASSWORT, NEU, undefined);
 	});
@@ -174,7 +174,7 @@ describe('Bremse', () => {
 	it('ein neues Passwort über den Link hebt beide Sperren auf', async () => {
 		const [anna, ben] = [await person('anna'), await person('ben')];
 		for (let i = 0; i < 6; i++) {
-			await lokal_anmelden('anna', `falsch-falsch-${i}`, `fremd-${i}`);
+			await lokal_anmelden('anna', `falsch-falsch-${i}`, 'daheim');
 			await passwort_aendern(anna, `falsch-falsch-${i}`, NEU, undefined).catch(() => undefined);
 		}
 		await passwort_neu_setzen((await passwort_link_anlegen(anna.id, ben.id)).token, NEU);

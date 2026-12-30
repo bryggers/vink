@@ -13,7 +13,7 @@
 {:else if data.angemeldet}
 	<Anmeldeseite
 		titel="Einladung zu Vink"
-		text="Du bist schon als {data.angemeldet} angemeldet. Die Einladung ist für eine neue Person: Gib den Link weiter, statt ihn hier zu öffnen."
+		text="Du bist schon als {data.angemeldet} angemeldet. Ist die Einladung für dich selbst, melde dich erst ab und öffne den Link noch einmal. Sonst gib ihn weiter."
 	>
 		<a class="neben" href="/">Zu Vink</a>
 	</Anmeldeseite>

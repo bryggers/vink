@@ -3,17 +3,18 @@
  * leeren Start, Einladungen, die Bremse gegen Raten, und wer über OIDC
  * ein neues Konto bekommt.
  */
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db';
 import { benutzer, einladung, sitzung } from '#lib/server/db/schema';
 import { variables } from '../src/env';
 import { konfig_bilden, konfig_setzen, type AnmeldeKonfig } from '#lib/server/anmeldung_konfig';
-import { bremse_zuruecksetzen, lokal_anmelden, passwort_hashen, SPERRE_MS } from '#lib/server/passwort';
+import { bremse_groesse, bremse_zuruecksetzen, lokal_anmelden, passwort_hashen, SPERRE_MS } from '#lib/server/passwort';
 import { erstes_konto_anlegen, konto_mit_einladung, KontoFehler, oidc_zulassen } from '#lib/server/konten';
 import { einladung_anlegen } from '#lib/server/einladung';
 import { AnmeldeFehler } from '#lib/server/anmeldefehler';
-import { ansprueche_lesen, hole_konfiguration, sitzungs_hash, weiter_lesen } from '#lib/server/auth';
+import { hole_konfiguration } from '#lib/server/anbieter';
+import { ansprueche_lesen, sitzungs_hash, weiter_lesen } from '#lib/server/auth';
 import { fehler_text, grund_von } from '#lib/server/anmeldefehler';
 import { actions as anmelde_aktionen, load as anmelden_laden } from '../src/routes/anmelden/+page.server';
 import { load as einrichten_laden } from '../src/routes/einrichten/+page.server';
@@ -121,18 +122,19 @@ describe('Anmelden mit lokalem Konto', () => {
 		const fuenfter = await lokal_anmelden('anna', 'falsch-5-xxxxx', 'a', t);
 		expect(fuenfter).toEqual({ ok: false, grund: 'gesperrt', warten_ms: SPERRE_MS });
 
-		// Von einer anderen Adresse auch: Die Sperre hängt am Namen.
-		const gesperrt = await lokal_anmelden('anna', PASSWORT, 'b', t + 60_000);
+		const gesperrt = await lokal_anmelden('anna', PASSWORT, 'a', t + 60_000);
 		expect(gesperrt).toEqual({ ok: false, grund: 'gesperrt', warten_ms: SPERRE_MS - 60_000 });
 
-		expect((await lokal_anmelden('anna', PASSWORT, 'b', t + SPERRE_MS + 1)).ok).toBe(true);
+		// Von einer anderen Adresse geht es weiter: Sonst sperrte sie jeder aus, der ihren Namen kennt.
+		expect((await lokal_anmelden('anna', PASSWORT, 'b', t + 60_000)).ok).toBe(true);
+		expect((await lokal_anmelden('anna', PASSWORT, 'a', t + SPERRE_MS + 1)).ok).toBe(true);
 	});
 
 	it('zählt gleichzeitige Versuche, bevor gerechnet wird', async () => {
 		await db.insert(benutzer).values({ benutzername: 'anna', anzeigename: 'Anna', passwortHash: await passwort_hashen(PASSWORT) });
 		const t = Date.now();
 		// Zwölf auf einmal, erst der letzte stimmt: Mehr als fünf werden gar nicht geprüft.
-		const alle = await Promise.all(Array.from({ length: 12 }, (_, i) => lokal_anmelden('anna', i === 11 ? PASSWORT : `falsch-${i}-xxxxx`, `ort-${i}`, t)));
+		const alle = await Promise.all(Array.from({ length: 12 }, (_, i) => lokal_anmelden('anna', i === 11 ? PASSWORT : `falsch-${i}-xxxxx`, 'ort', t)));
 		expect(alle.some((e) => e.ok)).toBe(false);
 		expect(alle.filter((e) => !e.ok && e.grund === 'gesperrt').length).toBeGreaterThanOrEqual(7);
 	});
@@ -306,5 +308,40 @@ describe('Fehler bei OIDC', () => {
 		// Tabs und Zeilenumbrüche wirft der Browser weg, übrig bliebe „//boese.example“.
 		expect(weiter_lesen('/\t/boese.example')).toBe('/');
 		expect(weiter_lesen('/\n\\boese.example')).toBe('/');
+		expect(weiter_lesen('/.//boese.example')).toBe('/');
+		expect(weiter_lesen('/a/..//boese.example')).toBe('/');
+	});
+});
+
+it('wer nur den Namen kennt, sperrt niemanden zu Hause aus, und wer von überall her rät, hört nach fünfzig auf', async () => {
+	await lokale_person('anna');
+	for (let i = 0; i < 7; i++) await lokal_anmelden('anna', 'geraten-geraten', '203.0.113.9');
+	expect(await lokal_anmelden('anna', PASSWORT, '203.0.113.9')).toMatchObject({ ok: false, grund: 'gesperrt' });
+	expect(await lokal_anmelden('anna', PASSWORT, '192.0.2.50')).toMatchObject({ ok: true });
+	let geprueft = 0;
+	for (let i = 0; i < 60; i++) if (((await lokal_anmelden('anna', 'geraten-geraten', `198.51.100.${i}`)) as { grund?: string }).grund === 'falsch') geprueft++;
+	expect(geprueft).toBe(49);
+	expect(await lokal_anmelden('anna', PASSWORT, '192.0.2.50')).toMatchObject({ ok: false, grund: 'gesperrt' });
+});
+
+describe('Die Bremse füllt den Speicher nicht', () => {
+	it('ein Benutzername von einem Megabyte ist keiner, und sie merkt ihn sich nicht', async () => {
+		for (let i = 0; i < 25; i++) expect(await lokal_anmelden('x'.repeat(1_000_000) + i, 'falsch-falsch', 'fremd')).toEqual({ ok: false, grund: 'falsch' });
+		expect(bremse_groesse()).toBe(0);
+	});
+	it('mit immer neuen Namen und Adressen wächst sie nicht weiter, und eine Sperre überlebt das', async () => {
+		const t = Date.now();
+		for (let i = 0; i < 5; i++) await lokal_anmelden('berta', 'falsch-falsch', 'drinnen', t);
+		// Ohne Datenbank kostet kein Versuch einen Hash. Gemerkt wird er trotzdem.
+		vi.spyOn(db, 'select').mockImplementation(() => { throw new Error('Datenbank weg'); });
+		for (let i = 0; i < 3400; i++) await lokal_anmelden(`name-${i}`, 'falsch-falsch', `2001:db8:0:${i.toString(16)}::1`, t).catch(() => {});
+		expect(bremse_groesse()).toBe(10_000);
+		expect(await lokal_anmelden('berta', 'egal-egal-egal', 'drinnen', t)).toMatchObject({ ok: false, grund: 'gesperrt' });
+		vi.restoreAllMocks();
+	});
+	it('wer sich bei IPv6 für jeden Versuch eine neue Adresse nimmt, bleibt derselbe', async () => {
+		for (let i = 0; i < 20; i++) await lokal_anmelden(`name-${i}`, 'falsch-falsch', `2001:db8:1:2::${i.toString(16)}`);
+		expect(await lokal_anmelden('noch-einer', 'falsch-falsch', '2001:db8:1:2:ffff::1')).toMatchObject({ ok: false, grund: 'gesperrt' });
+		expect(await lokal_anmelden('noch-einer', 'falsch-falsch', '2001:db8:1:3::1')).toEqual({ ok: false, grund: 'falsch' });
 	});
 });

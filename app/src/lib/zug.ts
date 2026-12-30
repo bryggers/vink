@@ -157,6 +157,7 @@ export function zug(knoten: HTMLElement, r: Zugregeln, sperrt?: { knoten: HTMLEl
 		window.addEventListener('pointerup', hoch);
 		window.addEventListener('pointercancel', abgebrochen);
 		window.addEventListener('pointerdown', zweiter, true);
+		window.addEventListener('dragstart', kein_ziehen, true);
 		if (r.abbrechbar) {
 			window.addEventListener('keydown', escape, true);
 			window.addEventListener('contextmenu', menue, true);
@@ -211,6 +212,8 @@ export function zug(knoten: HTMLElement, r: Zugregeln, sperrt?: { knoten: HTMLEl
 	}
 	/** Ein zweiter Finger. Oder der erste eines neuen Tipps, und das Loslassen von vorhin ging verloren: Dessen Klick gilt. */
 	const zweiter = (e: PointerEvent) => nichts(false, e.isPrimary);
+	/** Firefox trüge den Verweis unter der Maus davon und bräche den Zug dafür ab. Die anderen hält `-webkit-user-drag` davon ab (app.css). */
+	const kein_ziehen = (e: Event) => e.preventDefault();
 	/** Eine andere App ist vorn. Losgelassen wird dort. */
 	const weg = () => nichts(false);
 	function menue() {
@@ -246,6 +249,7 @@ export function zug(knoten: HTMLElement, r: Zugregeln, sperrt?: { knoten: HTMLEl
 		window.removeEventListener('pointerup', hoch);
 		window.removeEventListener('pointercancel', abgebrochen);
 		window.removeEventListener('pointerdown', zweiter, true);
+		window.removeEventListener('dragstart', kein_ziehen, true);
 		window.removeEventListener('keydown', escape, true);
 		window.removeEventListener('contextmenu', menue, true);
 		window.removeEventListener('blur', weg);

@@ -1,161 +1,113 @@
-# Vink im Tailnet
+# Vink mit eigenem Namen im Tailnet
 
-Vink mit HTTPS, ohne Reverse-Proxy und ohne offenen Port: Ein
-Tailscale-Container meldet sich als eigener Knoten im Tailnet an, holt das
-Zertifikat und reicht die Anfragen an Vink weiter. Vink hängt an seinem
-Netz-Namensraum (`network_mode: service:vink-ts`). Erreichbar ist es dann für
-alle Geräte im Tailnet unter `https://<TS_HOSTNAME>.<tailnet>.ts.net`, auch
-als App auf dem Home-Bildschirm mit Mitteilungen.
+Neben Vink läuft ein kleiner Container mit Tailscale. Er meldet sich als eigenes
+Gerät an, holt das Zertifikat und reicht jede Anfrage an Vink weiter. Danach
+öffnest du `https://vink.<dein Tailnet>.ts.net`, von jedem Gerät in deinem
+Tailnet, ohne Proxy und ohne offenen Port. Auch die App auf dem Home-Bildschirm und
+die Mitteilungen gehen so.
 
-| Container | Was |
-|---|---|
-| `vink-ts` | Tailscale-Sidecar mit `tailscale serve` auf Port 443 |
-| `vink` | Die Anwendung, Port 3000 im Namensraum des Sidecars |
-| `vink-db` | PostgreSQL 18, kein Port nach außen |
+Stört dich ein Port in der Adresse nicht, ist [Tailscale auf dem Rechner
+selbst](https://github.com/bryggers/.github/blob/main/ZUSAMMEN.md#https)
+einfacher: ein Gerät für alle Apps.
 
 ## Einrichten
 
-Auf einem Linux-Host mit Docker Engine ab 24 und Compose ab 2.20. In der
-Admin-Konsole von Tailscale müssen MagicDNS und HTTPS-Zertifikate eingeschaltet
-sein (unter „DNS“).
+Auf einem Linux-Rechner mit Docker Engine ab 24 und Compose ab 2.20. Schalte in der
+Verwaltung von Tailscale unter **DNS** MagicDNS und HTTPS-Zertifikate ein. Dort steht
+auch der Name deines Tailnets.
 
-```sh
-git clone https://github.com/bryggers/vink.git
-cd vink/docker/beispiele/tailscale
-cp serve.json.example serve.json
-cp env.example .env && chmod 600 .env   # TS_HOSTNAME und ORIGIN eintragen
-mkdir -p ts-state
+Führe den Block in einem leeren Ordner aus, oder in dem, in dem Vink schon läuft,
+auch nach der gemeinsamen Anleitung. Was du eingetragen hast, bleibt. Gibt es bei dir
+schon den Container `vink-ts`, [steigst du stattdessen um](ALTE-FASSUNG.md#umsteigen).
+
+```bash
+{
+umask 077
+read -rp 'Name deines Tailnets, etwa tail1234.ts.net: ' TAILNET
+docker network inspect bryggers >/dev/null 2>&1 || docker network create bryggers
+mkdir -p sicherungen
+test -e docker-compose.yml || curl -fsSLO https://raw.githubusercontent.com/bryggers/vink/main/docker/docker-compose.yml
+test -e docker-compose.override.yml || printf 'services:\n  vink:\n    networks: [default, bryggers]\nnetworks:\n  bryggers:\n    external: true\n' > docker-compose.override.yml
+cat > tailscale.yml <<'ENDE'
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: vink
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale:/var/lib/tailscale
+      # z: Mit SELinux, etwa auf Fedora, darf der Container sonst nicht hinein.
+      - ./serve.json:/config/serve.json:ro,z
+volumes:
+  tailscale:
+ENDE
+cat > serve.json <<'ENDE'
+{
+  "TCP": { "443": { "HTTPS": true } },
+  "Web": { "${TS_CERT_DOMAIN}:443": { "Handlers": { "/": { "Proxy": "http://vink:3000" } } } }
+}
+ENDE
+touch .env
+fehlt() { grep -q "^$1=." .env || echo "$1=$2" >> .env; }
+sed -i -e '/^ORIGIN=/d' -e '$a\' .env
+echo "ORIGIN=https://vink.$TAILNET" >> .env
+fehlt VINK_PORT 127.0.0.1:3300
+fehlt ADDRESS_HEADER x-forwarded-for
+fehlt EIGENE_ADRESSE http://vink:3000
+fehlt COMPOSE_FILE docker-compose.yml:docker-compose.override.yml:tailscale.yml
+}
 ```
 
-Den Knoten einmal von Hand anmelden. So liegt kein Auth-Key im Klartext auf
-der Platte:
+Melde den Container an. Der Befehl nennt eine Adresse. Öffne sie, lass das Gerät zu,
+dann endet er von selbst:
 
-```sh
-docker run -d --name vink-ts-init \
-  --device /dev/net/tun --cap-add NET_ADMIN --cap-add NET_RAW \
-  -v "$PWD/ts-state:/var/lib/tailscale" \
-  --entrypoint tailscaled tailscale/tailscale:latest \
-  --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock
-docker exec -d vink-ts-init tailscale up --hostname=vink --accept-dns=false
-docker exec    vink-ts-init tailscale status   # zeigt die Anmelde-Adresse
+```bash
+docker compose run --rm --entrypoint sh tailscale -c '
+  tailscaled --tun=userspace-networking --statedir=$TS_STATE_DIR >/dev/null 2>&1 & sleep 2
+  tailscale up --hostname=$TS_HOSTNAME --accept-dns=false && tailscale status'
 ```
 
-Öffne die Adresse und melde den Knoten an. Fehlt sie noch, wiederhole den letzten
-Befehl. Nach der Anmeldung nennt er statt der Adresse den Knoten. Entferne den
-Init-Container erst dann, sonst war die Anmeldung umsonst:
+Schalte in der Verwaltung unter **Machines** für dieses Gerät „Disable key expiry“ ein,
+sonst fällt es nach 180 Tagen aus dem Tailnet. Dann starten:
 
-```sh
-docker rm -f vink-ts-init
-```
-
-`--hostname` muss zu `TS_HOSTNAME` passen. In der Admin-Konsole danach
-„Disable key expiry“ für den Knoten, sonst fällt er nach 180 Tagen aus dem
-Tailnet. Wer lieber einen Auth-Key nimmt, trägt `TS_AUTHKEY` in `.env` ein und
-lässt den Init-Container weg.
-
-Dann starten:
-
-```sh
+```bash
 docker compose up -d
-curl -s https://vink.tailnet-name.ts.net/gesundheit   # ok
 ```
 
-Fehlt die Anmeldung noch, steht ein neuer Link in `docker compose logs vink-ts`.
+Öffne `https://vink.<dein Tailnet>.ts.net`. Beim ersten Mal dauert es etwas, bis das
+Zertifikat da ist. Wie es mit einem neuen Vink weitergeht, steht in der
+[Anleitung](../../../docs/installation.md).
 
-Beim ersten Start legt der Datenbank-Dienst ein Passwort in
-`./geheim/db_passwort`, Vink seine VAPID-Schlüssel in `./geheim/vapid.json`.
-`./geheim` gehört danach uid 1001 und Gruppe 70, `./postgres` uid 70. Kein
-`chown -R` über den Ordner: Gehört `./postgres` danach jemand anderem, nimmt
-Postgres keine neuen Verbindungen mehr an.
-
-## Alertmanager
-
-Läuft Alertmanager im selben Tailnet, nimmt er die Adresse von Vink wie jeder
-andere. Läuft er auf demselben Host in einem eigenen Compose-Projekt, geht es
-ohne Umweg über Tailscale: sein Netz an `vink-ts` hängen (nicht an `vink`, das
-kein eigenes Netz hat). In [docker-compose.yml](docker-compose.yml) steht das
-auskommentiert. Vink ist dann `http://vink-ts:3000/eingang`, und Vink erreicht
-Alertmanager unter dessen Containernamen.
+Lief Vink schon, gilt die alte Adresse nicht mehr. Trag die neue überall ein, wo die
+alte steht: in Alertmanager, Grafana und deinen Skripten, in Home Assistant und beim OIDC-Anbieter. Löse danach einen Probealarm aus.
+Was nicht im Tailnet ist, etwa Alertmanager in einem Container auf diesem Rechner, kennt den
+neuen Namen nicht. Häng es an das Docker-Netz `bryggers` und trag dort
+`http://vink:3000/eingang` ein.
+Auf dem Home-Bildschirm fügst du Vink neu hinzu.
 
 ## Mit den anderen Apps verbinden
 
-Der Sidecar holt nur Anfragen herein. Nach draußen geht Vink über das
-Docker-Netz und den DNS des Rechners und kennt die Namen aus dem Tailnet
-deshalb meist nicht. Läuft Pleje nach demselben Beispiel auf diesem
-Rechner, hilft ein gemeinsames Docker-Netz. Lege neben `docker-compose.yml`
-eine `docker-compose.override.yml` an.
+Das geht wie in der
+[gemeinsamen Anleitung](https://github.com/bryggers/.github/blob/main/ZUSAMMEN.md#verbinden).
+Alle Apps im Docker-Netz `bryggers` finden sich unter **Gefunden**. Ob eine davon
+einen eigenen Namen im Tailnet hat, spielt dafür keine Rolle.
 
-```yaml
-services:
-  vink-ts:
-    networks: [default, bryggers]
-networks:
-  bryggers:
-    external: true
-```
+Hinaus geht Vink über den Rechner und kennt das Tailnet deshalb nicht.
+Steht dein Alertmanager nur im Tailnet, nimmst du in Vink seine Adresse im Heimnetz oder hängst Vink an sein Docker-Netz.
 
-In `.env` kommt der Name des Sidecars in diesem Netz dazu:
+## Sichern und aktualisieren
 
-```env
-EIGENE_ADRESSE=http://vink-ts:3000
-```
+Beides steht in der [Anleitung](../../../docs/betrieb.md#sicherung).
+`docker compose pull && docker compose up -d` erneuert auch den Container mit Tailscale.
+Für einen neuen Rechner kopierst du `tailscale.yml` und `serve.json` mit, löschst das
+alte Gerät in der Verwaltung, sonst heißt das neue `vink-1`, und meldest den Container
+noch einmal an.
 
-Dann das Netz anlegen und neu starten:
+## Installationen mit `vink-ts`
 
-```sh
-docker network inspect bryggers >/dev/null 2>&1 || docker network create bryggers
-docker compose up -d
-```
-
-Mach dasselbe im Ordner von Pleje mit `pleje-ts`. In Vink steht Pleje danach unter
-**Gefunden** mit `pleje-ts:3000`.
-
-Compose legt den Sidecar dabei neu an. Ist Vink danach nicht erreichbar, hilft ein
-Neustart, siehe [Wenn der Sidecar neu startet](#wenn-der-sidecar-neu-startet).
-
-## Aktualisieren
-
-```sh
-sudo VINK_DIR="$PWD" bash ../../sicherung/backup_run.sh &&
-docker compose pull vink && docker compose up -d --no-deps vink
-```
-
-Die erste Zeile [sichert](#sicherung) vorher. Liegt das Skript woanders, passt du den Pfad an.
-
-`--no-deps` lässt den Sidecar in Ruhe. Migrationen laufen beim Start von Vink.
-
-## Wenn der Sidecar neu startet
-
-Startet `vink-ts` neu (Host-Neustart, Update), bleibt `vink` im alten
-Namensraum hängen: Beide melden `Up`, Vink ist trotzdem nicht erreichbar.
-`docker compose restart vink` behebt das.
-[sidecar_waechter.sh](sidecar_waechter.sh) erledigt das per Cron alle fünf
-Minuten von selbst:
-
-```
-*/5 * * * * root /pfad/zu/sidecar_waechter.sh
-```
-
-## Sicherung
-
-Wie bei jeder Installation mit [docker/sicherung/](../../sicherung/), siehe
-[docs/betrieb.md](../../../docs/betrieb.md#sicherung):
-
-```
-10 3 * * * root VINK_DIR=/pfad/zu/docker/beispiele/tailscale bash /pfad/zu/docker/sicherung/backup_run.sh
-```
-
-Zurückspielen in einem leeren Ordner, neben den Compose-Dateien, `serve.json` und der gesicherten `.env`. Läuft Vink auf
-diesem Rechner noch, hältst du es vorher in seinem Ordner mit `docker compose down` an. Zum Ausprobieren taugt das
-nicht: Der neue Ordner nimmt ihm die Container weg, und was jemand einträgt, landet dort. Kopier auch `ts-state` mit,
-dann bleibt es derselbe Knoten. Gibt es den Ordner nicht mehr, löschst du den alten Knoten in der Admin-Konsole, sonst
-heißt der neue `vink-1`, und öffnest nach dem letzten Befehl den Link aus `docker compose logs vink-ts`. `geheim` ist
-hier ein Ordner, und die Datenbank heißt `vink-db`. Steht in der `docker-compose.override.yml` das Netz `bryggers`,
-legst du es vorher mit `docker network create bryggers` an:
-
-```sh
-sudo tar xzf geheim-….tar.gz &&
-docker compose up -d --wait vink-db &&
-gunzip -c vink-db-….sql.gz | docker compose exec -T vink-db psql -q -U vink -d vink &&
-docker compose up -d
-```
+Bis 0.6.3 stand hier ein anderer Aufbau mit den Containern `vink-ts` und `vink-db`.
+Er läuft weiter. Nach einem Stromausfall bleibt Vink darin aber manchmal aus.
+[Was dann hilft, und wie du umsteigst](ALTE-FASSUNG.md)

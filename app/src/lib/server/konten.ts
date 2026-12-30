@@ -144,12 +144,12 @@ export async function oidc_zulassen(a: Ansprueche, einladung_token: string | nul
 			throw new AnmeldeFehler('entfernt', `${a.benutzername} wurde entfernt.`);
 		}
 		return db.transaction(async (tx) => {
-			await tx.update(benutzer).set({ entferntAm: null }).where(eq(benutzer.id, vorhanden.id));
-			const b = await benutzer_uebernehmen(a, tx);
-			if (!(await einladung_einloesen(tx, einladung_token, b.id))) {
+			// Erst einlösen: Gehörte sie da schon wieder dazu, gälte auch eine Einladung, die sie sich selbst ausgestellt hat.
+			if (!(await einladung_einloesen(tx, einladung_token, vorhanden.id))) {
 				throw new AnmeldeFehler('einladung', `Einladung für ${a.benutzername} gilt nicht mehr.`);
 			}
-			return b;
+			await tx.update(benutzer).set({ entferntAm: null }).where(eq(benutzer.id, vorhanden.id));
+			return benutzer_uebernehmen(a, tx);
 		});
 	}
 

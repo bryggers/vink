@@ -21,6 +21,7 @@ import { instanz_id, VERSION } from './instanz';
 import type { Einlass, Welche } from './klopfen';
 import { kurzer_satz } from './kurz';
 import { trennen as verbindung_trennen, verbinden as verbindung_verbinden, zugang } from './verbindungen';
+import { keine_antwort, woran } from './woran';
 
 export type VerbundApp = 'pleje' | 'home_assistant';
 export const ist_app = (w: unknown): w is VerbundApp => w === 'pleje' || w === 'home_assistant';
@@ -116,8 +117,8 @@ async function pruefen(z: Pick<PlejeZugang, 'url' | 'schluessel'>): Promise<Plej
 		const r = await an_pleje(z, 'GET', '/api/v1/info', undefined, 5000);
 		return pleje_deuten(r.status, r.daten);
 	} catch (f) {
-		console.warn('[verbund] Pleje nicht erreichbar:', (f as Error).message);
-		return { stand: 'fehler', fehler: 'Unter dieser Adresse antwortet niemand.' };
+		console.warn('[verbund] Pleje nicht erreichbar:', woran(f));
+		return { stand: 'fehler', fehler: keine_antwort(f) };
 	}
 }
 
@@ -230,12 +231,14 @@ async function wegnehmen(darf: (tx: Tx) => Promise<boolean>): Promise<Zeile | un
  * auch hier. `x-instanz`: Ist es mit einem anderen Vink verbunden, bleibt das,
  * wie es ist. Gibt zurück, ob Pleje es weiß: Auch ein Proxy oder eine
  * Anmeldeseite davor antwortet. Ein Nein mit einem Satz sagt Pleje selbst, dort
- * ist schon getrennt, oder der Schlüssel durfte nur lesen, und es kannte Vink nie.
+ * ist schon getrennt, oder der Schlüssel durfte nur lesen. Dann kennt es Vink
+ * nur, wenn es dort jemand von Hand eingetragen hat.
  * Später noch einmal abzusagen, träfe eine Verbindung, die es bis dahin neu gibt.
  */
 async function absagen(z: Pick<PlejeZugang, 'url' | 'schluessel'>): Promise<boolean> {
 	const r = await an_pleje(z, 'DELETE', '/api/v1/verbund/vink', undefined, 5000, { 'x-instanz': await instanz_id() }).catch((f) => console.warn('[verbund] Pleje weiß nichts vom Trennen:', (f as Error).message));
-	const weiss_es = Boolean((r?.ok && r.daten?.getrennt === true) || ((r?.status === 401 || r?.status === 403) && typeof r.daten?.fehler === 'string'));
+	const nein = typeof r?.daten?.fehler === 'string' && r.status;
+	const weiss_es = Boolean(r?.ok && r.daten?.getrennt === true) || nein === 401 || (nein === 403 && ['aus', null].includes((await sicht_von_pleje(z)).stand));
 	const da = await pleje_zugang();
 	if (da?.url !== z.url || (await pruefen(da)).stand === 'verbunden') return weiss_es;
 	await wegnehmen(async (tx) => (await zeile('pleje', tx))?.schluessel === da.schluessel);

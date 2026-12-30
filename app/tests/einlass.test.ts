@@ -42,6 +42,17 @@ async function anfrage(methode: string, pfad: string, o: { schluessel?: string; 
 	return { status: (wert as Response).status, text, json: text.startsWith('{') ? JSON.parse(text) : null };
 }
 
+describe('Ohne Anmeldung', () => {
+	it.each(['/anmelden', '/einrichten', '/passwort/abc', '/api/v1/anklopfen'])('nimmt %s nur kurze Anfragen an', async (weg) => {
+		expect((await anfrage('POST', weg, { koerper: { name: 'x'.repeat(200) } })).status).toBe(200);
+		expect((await anfrage('POST', weg, { koerper: { name: 'x'.repeat(200_000) } })).status).toBe(413);
+	});
+	it('mit Schlüssel geht mehr: Ein Alertmanager schickt viele Alarme auf einmal', async () => {
+		const alerts = Array.from({ length: 300 }, (_, i) => ({ status: 'firing', labels: { alertname: `A${i}` }, annotations: { description: 'x'.repeat(500) } }));
+		expect((await anfrage('POST', '/eingang', { schluessel: 'fester-schluessel', koerper: { version: '4', status: 'firing', alerts } })).status).toBe(200);
+	});
+});
+
 const neu = async (bereich: 'melden' | 'lesen' | 'haushalt') => schluessel_anlegen({ name: bereich, bereich });
 const STAND = { alarme: [{ labels: { alertname: 'A', host: 'nas' }, annotations: { description: 'x' } }] };
 
@@ -72,6 +83,23 @@ describe('Schlüssel', () => {
 		const { klartext: schluessel } = await schluessel_anlegen({ name: 'Pleje', bereich: 'melden', fuer: 'pleje' });
 		expect((await anfrage('GET', '/api/v1/verbund', { schluessel })).status).toBe(200);
 		for (const pfad of ['/api/v1/alarme', '/api/v1/stumm', '/api/v1/ereignisse', '/metrics']) expect((await anfrage('GET', pfad, { schluessel })).status, pfad).toBe(403);
+	});
+
+	it('Für Alertmanager gibt sich damit niemand aus: Sonst erklärte Plejes Schlüssel dessen Alarme für behoben', async () => {
+		const alarm_am = (status: 'firing' | 'resolved') => ({
+			version: '4', groupKey: '{}:{}', status, receiver: 'vink', groupLabels: {}, commonLabels: {}, commonAnnotations: {}, externalURL: '',
+			alerts: [{ status, labels: { alertname: 'Rauchmelder', severity: 'critical' }, annotations: {}, startsAt: '2026-12-30T12:00:00Z', endsAt: status === 'resolved' ? '2026-12-30T12:05:00Z' : '0001-01-01T00:00:00Z', fingerprint: 'abc' }]
+		});
+		const { klartext: hand } = await neu('melden');
+		const { klartext: plejes } = await schluessel_anlegen({ name: 'Pleje', bereich: 'melden', fuer: 'pleje' });
+		const stand = async () => (await db.select({ z: alarm.zustand }).from(alarm)).map((a) => a.z);
+		await anfrage('POST', '/eingang', { schluessel: hand, koerper: alarm_am('firing') });
+		expect((await anfrage('POST', '/eingang', { schluessel: plejes, koerper: alarm_am('resolved') })).status).toBe(403);
+		expect(await stand()).toEqual(['feuert']);
+		// Mit einem neuen Schlüssel von Hand geht es weiter. Alertmanager soll seinen wechseln können.
+		const { klartext: danach } = await neu('melden');
+		await anfrage('POST', '/eingang', { schluessel: danach, koerper: alarm_am('resolved') });
+		expect(await stand()).toEqual(['behoben']);
 	});
 
 	it('ohne oder mit falschem Schlüssel 401 als JSON, nie eine Umleitung', async () => {

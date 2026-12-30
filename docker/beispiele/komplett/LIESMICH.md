@@ -25,6 +25,7 @@ git clone https://github.com/bryggers/vink.git
 cd vink/docker/beispiele/komplett
 mkdir -p sicherungen
 echo 'ORIGIN=http://192.168.1.20:3300' > .env   # Adresse dieses Rechners
+chmod 600 .env
 docker compose up -d
 ```
 

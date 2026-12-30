@@ -346,7 +346,16 @@ Verbindung steht.
 Nimmt, was Alertmanager (`webhook_configs`, Fassung 4) und Grafana (Contact
 Point „Webhook“) schicken. Anders als bei `PUT /api/v1/alarme` entscheidet
 hier der Absender, wann er sich meldet: Jeder Aufruf wird eine Mitteilung.
-Eigene Programme sind mit `PUT` besser bedient.
+Eigene Programme sind mit `PUT` besser bedient. Kann eines nur `POST`, genügt
+`alerts`:
+
+```json
+{ "alerts": [{ "status": "firing", "labels": { "alertname": "NasWeg", "severity": "critical" }, "annotations": { "summary": "NAS antwortet nicht" } }] }
+```
+
+`status` ist `firing` oder `resolved`, und an den Labels erkennt Vink denselben
+Alarm wieder. `version` lässt das Programm weg: Mit `"version": "4"` meldet sich
+Alertmanager.
 
 Antwort `200`, sobald eingetragen und zugestellt ist. War gerade niemand zu
 erreichen, weder ein Gerät noch der [Ersatzweg](quellen.md#ersatzweg), kommt

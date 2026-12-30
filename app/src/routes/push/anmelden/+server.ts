@@ -1,7 +1,8 @@
 import { error, json } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '#lib/server/db';
-import { pushAnmeldung } from '#lib/server/db/schema';
+import { benutzer, pushAnmeldung } from '#lib/server/db/schema';
 
 type Eingang = {
 	anmeldung?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
@@ -35,28 +36,36 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!endpunkt || !p256dh || !auth) error(400, 'Unvollständige Anmeldung.');
 	if (!ist_push_dienst(endpunkt)) error(400, 'Das ist kein Push-Dienst.');
 
-	await db
-		.insert(pushAnmeldung)
-		.values({
-			benutzerId: locals.benutzer.id,
-			endpunkt,
-			p256dh,
-			auth,
-			geraetename,
-			zuletztBenutztAm: new Date()
-		})
-		.onConflictDoUpdate({
-			target: pushAnmeldung.endpunkt,
-			set: {
-				// Auch die Person wird gesetzt: Auf einem geteilten Gerät gehört
-				// die Anmeldung der, die zuletzt angemeldet war.
-				benutzerId: locals.benutzer.id,
+	const ich = locals.benutzer.id;
+	const dabei = await db.transaction(async (tx) => {
+		// Eine Anfrage kann schon an der Anmeldung vorbei sein, wenn jemand entfernt wird. Sein Gerät bekäme sonst weiter alles.
+		const [b] = await tx.select({ entferntAm: benutzer.entferntAm }).from(benutzer).where(eq(benutzer.id, ich)).for('share');
+		if (!b || b.entferntAm) return false;
+		await tx
+			.insert(pushAnmeldung)
+			.values({
+				benutzerId: ich,
+				endpunkt,
 				p256dh,
 				auth,
 				geraetename,
 				zuletztBenutztAm: new Date()
-			}
-		});
+			})
+			.onConflictDoUpdate({
+				target: pushAnmeldung.endpunkt,
+				set: {
+					// Auch die Person wird gesetzt: Auf einem geteilten Gerät gehört
+					// die Anmeldung der, die zuletzt angemeldet war.
+					benutzerId: ich,
+					p256dh,
+					auth,
+					geraetename,
+					zuletztBenutztAm: new Date()
+				}
+			});
+		return true;
+	});
+	if (!dabei) error(401, 'Nicht angemeldet.');
 
 	return json({ erfolg: true });
 };

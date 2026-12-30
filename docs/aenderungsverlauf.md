@@ -2,6 +2,88 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.6.4 (2026-12-30)
+
+- Scheitert eine Meldung an einem ungültigen Schlüssel, steht unter „Aktiv“, von
+  wo sie kam. Dasselbe, wenn Alertmanager verbunden ist, aber noch nie einen
+  Alarm geschickt hat. Bisher klingelte dann kein Handy, und niemand erfuhr es.
+- Meldet ein zweiter Alertmanager an Vink, etwa aus dem Ferienhaus, bleiben
+  seine Alarme jetzt stehen. Bisher räumte der Abgleich mit dem verbundenen sie
+  nach einer Minute still weg. Jeder braucht dafür seinen eigenen Schlüssel, und
+  der verbundene muss einmal selbst etwas geschickt haben, eine Probe genügt.
+- Ging die Uhr eines eigenen Programms vor und nannte es beim Entwarnen einen
+  anderen oder keinen Beginn, blieb der Alarm stehen. Jetzt endet er.
+- Ein eigenes Programm schickt an `/eingang` nur noch die Liste `alerts`. Alles
+  andere ergänzt Vink.
+- „Ohne kritischen Alarm: Noch nie, seit …“ nannte den Beginn des ältesten
+  Alarms. Feuerte der schon Wochen vor der Einrichtung, sah es aus, als hätte
+  Vink die ganze Zeit hingesehen. Jetzt reicht das Datum nicht weiter zurück als
+  das erste Konto.
+- Entfernst du eine Person, nennt Vink vorher die Schlüssel, die sie angelegt
+  hat. Sie gelten weiter.
+- Ist Vink über http geöffnet, sagt die Begrüßung, dass Mitteilungen https
+  brauchen.
+- Durfte der eingetragene Schlüssel nur lesen, blieb nach dem Trennen offen,
+  dass Pleje Vink noch kennt. Jetzt steht da: „Trenne dort auch.“
+- Die Suche nach den anderen Apps blieb manchmal leer, wenn eine davon fehlt und
+  der Rechner lange nach ihrem Namen sucht. Jetzt findet sie die übrigen.
+- In Firefox lässt sich eine Zeile jetzt mit der Maus aufziehen. Bisher trug der
+  Browser stattdessen den Verweis davon.
+- Nach einem falschen Passwort steht auf der Anmeldeseite jetzt, was hilft, wenn
+  du es vergessen hast.
+- Anmelden über einen Anbieter (OIDC):
+  - Mit Authelia ging es nur, wenn beim Client zwei Werte von Hand gesetzt
+    waren. Jetzt findet Vink selbst heraus, wo der Anbieter das Secret haben
+    will, und fragt noch einmal ohne `offline_access`, wenn der Client das dort
+    nicht darf.
+  - Mit `OIDC_GRUPPEN` fragt Vink jetzt selbst nach den Gruppen. Bei Authelia
+    und Pocket ID musste dafür bisher `groups` in `OIDC_SCOPES` stehen. Darf der
+    Client es dort nicht, bleibt alles wie bisher.
+  - Kennt Vink die Stelle nicht, die das Zertifikat ausgestellt hat, oder lehnt
+    der Anbieter die Scopes ab, steht das jetzt da. Im Log nennt schon die erste
+    Zeile den Grund.
+  - Wer in Authelia gesperrt wurde, hieß in Vink danach „Unbekannt“. Jetzt
+    bleibt der Name.
+- Zertifikate aus einer eigenen Stelle, etwa von Caddy mit `tls internal`, kennt
+  Vink mit `NODE_EXTRA_CA_CERTS`. Die Anleitung sagt, wie. Bisher hieß es nur,
+  unter der Adresse antworte niemand oder es gebe keine Verbindung.
+- Ein neues Passwort nimmt auf allen anderen Geräten jetzt auch die Mitteilungen
+  weg. Bisher kamen sie dort weiter an, auch bei jemandem, der das alte Passwort
+  kannte.
+- Lief beim Entfernen einer Person gerade noch eine Anfrage von ihr, konnte sie
+  sich damit selbst wieder einladen oder ihr Gerät für Mitteilungen eintragen.
+  Das geht nicht mehr.
+- Mit dem Schlüssel aus der Verbindung mit Pleje lassen sich keine Alarme von
+  Alertmanager mehr beenden, und die Verbindung führt damit nicht auf eine
+  andere Adresse.
+- Fünf falsche Passwörter sperrten den Benutzernamen überall. Wer ihn kannte,
+  sperrte die Person also auch zu Hause aus. Jetzt ist nur dort Pause, wo
+  geraten wurde, und überall erst nach fünfzig Versuchen. Aus dem Internet zählt
+  bei IPv6 der ganze Anschluss. Wer einen Proxy im Haus umgeht, teilt sich den
+  Zähler nicht mehr mit den anderen.
+- Ohne Anmeldung nimmt Vink höchstens 100 kB an. Ist es aus dem Internet zu
+  erreichen, ließ es sich bisher mit großen Anfragen zum Absturz bringen.
+- Steht der Anbieter im Internet, holt Vink das Profilbild nicht mehr aus dem
+  Heimnetz.
+- Passwörter und Tokens stehen in keiner Fehlermeldung mehr, weder im Log noch
+  unter „Quellen“. Stellst du eine Quelle von https auf http um, schickt Vink
+  das gespeicherte Token nicht mehr unverschlüsselt mit.
+- Steht im Passwort von `DATABASE_URL` ein / oder ?, das kodiert sein müsste,
+  sagt Vink das beim Start. Bisher stand im Log nur ein Fehler mit einem Stück
+  davon.
+- Das Beispiel mit Tailscale ist neu. Es ergänzt die normale Compose-Datei,
+  braucht keinen Auth-Key und kommt nach einem Stromausfall von selbst wieder.
+  Wer das alte benutzt, kann umsteigen oder ersetzt dort nur
+  `sidecar_waechter.sh`: Den Stromausfall behebt erst die neue Fassung.
+- Die Anleitung zeigt jetzt die Zeilen, mit denen ein Proxy in einem anderen
+  Container Vink erreicht, und sagt, dass „Abmelden“ nur für Vink gilt, nicht
+  beim Anbieter. Neu sind außerdem Uptime Kuma, ein zweiter Alertmanager und wie
+  du den Weg mit `amtool` prüfst. Die Menüs von Grafana stimmen wieder.
+
+**Beim Update:** Die Datenbank bekommt beim ersten Start zwei Spalten dazu, das
+geht von selbst. Meldet noch ein zweiter Alertmanager an Vink, löse am
+verbundenen einmal einen Probealarm aus.
+
 ## 0.6.3 (2026-12-30)
 
 - Wer die Compose-Datei neu lädt, bekommt eine bessere Sicherung:

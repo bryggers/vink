@@ -78,6 +78,13 @@
       "when": 1798229463581,
       "tag": "0010_still_geendet",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798649657807,
+      "tag": "0011_schluessel_alertmanager",
+      "breakpoints": true
     }
   ]
 }
