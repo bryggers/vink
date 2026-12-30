@@ -1,6 +1,7 @@
 /** Der Verlauf nach Jahren: Er kommt stückweise, und trotzdem fehlt nichts, auch wenn viel im selben Augenblick geschah. */
 import { desc, ne, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { haeufigkeit } from '#lib/server/alarme';
 import { db } from '#lib/server/db';
 import { alarm, meldung } from '#lib/server/db/schema';
 import { HOECHSTENS, ZEILEN, alarme_stueck, ist_stelle, mitteilungen_stueck, type Wo } from '#lib/server/verlauf_stueck';
@@ -39,6 +40,16 @@ describe('Der Verlauf stückweise', () => {
 		expect(stuecke.map((s) => s.zeilen.length)).toEqual([60, 60, 60, 60, 60, 60, 40]);
 		const ganz = await db.select({ id: alarm.id }).from(alarm).where(ne(alarm.fingerabdruck, 'alt')).orderBy(desc(alarm.beginn), desc(alarm.id));
 		expect(nummern(stuecke.flatMap((s) => s.zeilen))).toEqual(nummern(ganz));
+	});
+	it('was früher begann und in den 30 Tagen noch lief, steht am Ende auch da', async () => {
+		await alarme(70);
+		const lang = (fingerabdruck: string, tage: number, ende: Date | null, zustand = 'behoben') => ({ fingerabdruck, name: fingerabdruck, zustand, beginn: vor_minuten(tage * 1440), ende, labels: {}, annotationen: {} });
+		await db.insert(alarm).values([lang('Sieb überfällig', 49, vor_minuten(5)), lang('Fenster offen', 90, null, 'feuert'), lang('Längst vorbei', 60, vor_minuten(40 * 1440))]);
+		const stuecke = await alle(alarme_stueck);
+		expect(stuecke.map((s) => s.zeilen.length)).toEqual([60, 12]);
+		expect(stuecke[1].zeilen.slice(-2).map((z) => z.name)).toEqual(['Sieb überfällig', 'Fenster offen']);
+		// Und am Alarm steht „In 30 Tagen: 1-mal“ statt 0.
+		expect([await haeufigkeit('Sieb überfällig'), await haeufigkeit('Fenster offen'), await haeufigkeit('Längst vorbei')]).toEqual([1, 1, 0]);
 	});
 	it('auch Mitteilungen, von denen vier zugleich kamen', async () => {
 		await mitteilungen(150);

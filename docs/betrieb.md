@@ -4,46 +4,175 @@ Alle Befehle laufen im Ordner mit der Compose-Datei.
 
 ## Aktualisieren
 
+Hast du mit 0.6.2 oder früher angefangen, erneuerst du zuerst einmal die
+[Compose-Datei](#die-compose-datei-erneuern). Danach jedes Mal, im Ordner mit der
+`docker-compose.yml`:
+
 ```sh
+docker compose run --rm sicherung jetzt &&
 docker compose pull && docker compose up -d
 ```
 
-Vorher sichern. Migrationen laufen beim Start, vor dem Server; scheitert
-eine, startet Vink nicht und lässt die Datenbank, wie sie war. Was sich
-geändert hat, steht im [Änderungsverlauf](aenderungsverlauf.md).
+Scheitert die Sicherung, bleibt es bei der alten Fassung. Mit eigener Datenbank
+sicherst du dort und lässt die erste Zeile weg.
+
+Migrationen laufen beim Start, vor dem Server; scheitert eine, startet Vink
+nicht und lässt die Datenbank, wie sie war. Was sich geändert hat, steht im
+[Änderungsverlauf](aenderungsverlauf.md).
 
 Wer lieber bei einer bestimmten Fassung bleibt, trägt sie in `.env` ein, etwa
 `VINK_IMAGE=ghcr.io/bryggers/vink:0.6.2`. Welche es gibt, steht bei den
-[Releases](https://github.com/bryggers/vink/releases).
+[Releases](https://github.com/bryggers/vink/releases). Zurück auf eine ältere
+geht es nur mit der Sicherung von vorher: erst die alte Nummer eintragen, dann
+[zurückspielen](#eine-sicherung-zurückspielen). Solange die Zeile dasteht, bleibt es bei dieser Fassung, auch beim Aktualisieren. Willst du
+wieder die neueste, nimmst du sie vorher heraus.
+
+Das alte Abbild bleibt liegen, etwa 50 MB. `docker image prune -f` löscht es,
+zusammen mit solchen Resten anderer Dienste auf dem Rechner. Mit einer festen
+Nummer in der `.env` löschst du das alte mit
+`docker image rm ghcr.io/bryggers/vink:0.6.2`.
+
+### Die Compose-Datei erneuern
+
+In ihr steckt die nächtliche Sicherung, und das Aktualisieren ändert sie nicht.
+Eigene Änderungen daran kommen vorher in die `.env` oder in eine
+`docker-compose.override.yml`.
+
+Hast du mit 0.4 angefangen, läuft Vink auf Port 3000, die neue Datei nimmt 3300.
+Soll die Adresse bleiben, schreibst du vorher `VINK_PORT=3000` in die `.env`.
+
+**Nur für die Standarddatei.** Hast du das Beispiel
+[mit Tailscale](../docker/beispiele/tailscale/LIESMICH.md) oder das
+[mit kompletter Überwachung](../docker/beispiele/komplett/LIESMICH.md) genommen,
+bleibst du bei dessen Datei und aktualisierst, wie es dort steht. Sonst im Ordner mit
+der `docker-compose.yml`:
+
+```sh
+{ test -e docker-compose.yml.vorher || cp docker-compose.yml docker-compose.yml.vorher; } &&
+mkdir -p sicherungen && touch .env &&
+curl -fsSLO https://raw.githubusercontent.com/bryggers/vink/main/docker/docker-compose.yml &&
+docker compose up -d
+sudo chown -R "$USER" sicherungen && chmod -R u+w sicherungen
+```
+
+Die alte Datei liegt danach als `docker-compose.yml.vorher` daneben. Fehlt dir etwas
+Eigenes, steht es dort.
 
 ## Sicherung
 
-Mit der Standarddatei läuft ein dritter Dienst. Er sichert zwischen 3 und 4 Uhr
-die mitgelieferte Datenbank und das Volume `geheim`. Er prüft den Dump und
-löscht erst nach einer erfolgreichen Sicherung Stände ab 30 Tagen.
-Pro Tag gibt es einen Stand. Vorzeitig sichern geht mit
+Hast du mit 0.6.2 oder früher angefangen, gilt dieser Abschnitt erst, wenn du die
+[Compose-Datei erneuert](#die-compose-datei-erneuern) hast.
+
+Mit der Standarddatei läuft ein dritter Dienst. Er sichert jede Nacht nach 3 Uhr
+die mitgelieferte Datenbank und das Volume `geheim` in den Ordner `sicherungen`.
+War der Rechner da aus, holt er es kurz nach dem Einschalten nach. Er prüft jede
+Sicherung und löscht danach, was 30 Tage alt ist. Die sieben jüngsten bleiben immer.
+Von Hand, etwa vor einem Update, geht es mit
 `docker compose run --rm sicherung jetzt`. Die Meldungen stehen in
-`docker compose logs sicherung`.
+`docker compose logs sicherung`. Ist die Platte voll, steht auch dort nichts.
+Sieh deshalb ab und zu mit `ls sicherungen` nach, ob es einen Stand von heute gibt.
+
+Ein anderer, eigener Ordner, etwa auf einer zweiten Platte, steht in der `.env`:
+`SICHERUNGEN=/mnt/platte/vink`. Leg ihn vorher selbst an, sonst gehört er root. Er
+ist dann überall gemeint, wo hier `sicherungen` steht. Die Platte muss eingehängt
+sein, bevor Docker startet, sonst landet alles ohne Meldung auf der Systemplatte.
+`findmnt -T /mnt/platte/vink` zeigt, wo es wirklich liegt. Auf einer Freigabe mit
+Samba geht es genauso, mit NFS nur, wenn root dort schreiben darf
+(`no_root_squash`). Probier es gleich mit `docker compose run --rm sicherung jetzt`.
+
+Fällt mitten im Sichern der Strom aus, bleibt ein Ordner `.teil-…` liegen, den nur
+`ls -A sicherungen` zeigt. Läuft gerade keine Sicherung, löscht ihn
+`rm -rf sicherungen/.teil-*`.
 
 Kopiere `sicherungen/`, deine `.env` und die Compose-Dateien, auch eine
 `docker-compose.override.yml`, regelmäßig verschlüsselt auf einen anderen
-Rechner. Die Dateien enthalten Schlüssel.
+Rechner. Auf eine zweite Platte geht es im Ordner der App mit
+`cp -rf sicherungen .env docker-compose*.yml /mnt/kopie/vink/`, auch jedes weitere Mal. Den
+Zielordner legst du vorher an.
+
+Die Dateien enthalten Schlüssel. Lesen darf sie nur, wem der Ordner
+`sicherungen` gehört. Hat Docker ihn angelegt, ist das root. Dann führst du hier
+einmal `sudo chown -R "$USER" sicherungen` aus, das gilt auch für die nächsten.
+Auf FAT, exFAT, NTFS und Netzfreigaben hilft das nicht: Dort liest sie, wer die Platte
+oder Freigabe öffnen darf.
 Für eine externe Datenbank brauchst du eine eigene Sicherung.
 
-Auf einem leeren Rechner vor dem ersten Start die Dateien zurückkopieren.
-Steht in der `docker-compose.override.yml` ein gemeinsames Netz, legst du es
-zuerst an, etwa mit `docker network create bryggers`.
-Das Datum aus `sicherungen/vink-JJJJ-MM-TT` einsetzen.
+### Eine Sicherung zurückspielen
+
+`ls sicherungen` zeigt, was es gibt. Hinter `zurueck` kommt, was hinter `vink-`
+steht. Die zweite Sicherung eines Tages, etwa die vor einem Update, trägt auch die
+Uhrzeit. Auf **demselben Rechner**:
 
 ```sh
-docker compose run --rm sicherung zurueck 2026-12-28 &&
-docker compose up -d
+docker compose run --rm sicherung zurueck 2026-12-28-0915 ersetzen &&
+docker compose up -d --force-recreate
 ```
 
-Der erste Befehl startet die Datenbank, prüft die Prüfsummen und spielt den
-Stand in einer Transaktion ein. Die Datenbank behält ihr neues Passwort.
-Die Schlüssel für Mitteilungen kommen aus der Sicherung. Bei vorhandenen
-Tabellen bricht der Befehl ab.
+Mit `ersetzen` sichert der erste Befehl zuerst, was jetzt da steht. Der alte Stand
+kommt erst an dessen Stelle, wenn er ganz eingespielt ist. Was jemand in diesen Sekunden
+einträgt, geht verloren. Personen, Passwörter, Anmeldungen und Schlüssel sind danach wieder
+die von damals: Wen du seitdem entfernt hast, den entfernst du noch einmal. Es braucht Platz für eine weitere Sicherung und für die
+Datenbank ein zweites Mal. Fällt dabei der Strom aus, führst du beide Befehle noch
+einmal aus.
+
+Passt alles, sicherst du gleich noch einmal mit `docker compose run --rm sicherung jetzt`.
+Sonst ist der jüngste Stand bis zur Nacht der, den du gerade verworfen hast.
+
+**Startet die Datenbank nicht mehr, oder scheitert schon das Sichern,** gib ihr nach einem
+Stromausfall zuerst ein paar Minuten, und sieh mit `df -h` nach, ob die Platte voll ist.
+Dann machst du Platz, etwa mit `docker image prune -f`, und versuchst es noch einmal.
+Hilft beides nicht, prüfst du die Sicherung, die du haben willst:
+
+```sh
+(cd sicherungen/vink-2026-12-28-0915 && sha256sum -c SHA256SUMS)
+```
+
+Steht hinter jeder Datei `OK`, löschst du die Datenbank mit `docker compose down -v` und
+führst die beiden Befehle noch einmal aus. Alles, was seit dieser Sicherung dazukam, ist
+dann weg. Der Ordner `sicherungen` bleibt liegen.
+
+### Eine Sicherung prüfen
+
+Ohne `ersetzen` liest `docker compose run --rm sicherung zurueck 2026-12-28-0915`
+den ganzen Stand und meldet, ob er in Ordnung oder beschädigt ist. Solange hier
+Daten stehen, ändert der Befehl nichts.
+
+**Probier sie nicht in einem zweiten Ordner auf demselben Rechner aus.** Der Name
+`vink` steht fest in der Compose-Datei, deshalb gehört auch der zweite Ordner zu
+deinem laufenden Vink: `docker compose up -d` übernimmt dort die echte Datenbank,
+`docker compose down -v` löscht sie. Ein zweites, eigenes Vink braucht vor dem
+ersten Start in seiner `.env` `COMPOSE_PROJECT_NAME=vink-zwei`, einen anderen Port,
+etwa `VINK_PORT=3399`, und das passende `ORIGIN`. Steht dort `SICHERUNGEN`, nimmt es
+einen anderen Ordner, sonst sichert nachts nur eins von beiden. Steht in einer
+mitkopierten `docker-compose.override.yml` das Netz `bryggers`, nimmst du es dort
+heraus. Sonst heißen für die anderen Apps beide `vink`.
+
+### Auf einen neuen Rechner umziehen
+
+Läuft der alte noch, führst du dort zuerst
+`docker compose run --rm sicherung jetzt && docker compose down` aus. Sonst fehlt, was seit
+der Nacht dazukam, und beide schicken Mitteilungen.
+
+Dann kopierst du die Dateien vor dem ersten Start auf den neuen. Steht in der
+`docker-compose.override.yml` ein gemeinsames Netz, legst du es zuerst an, etwa mit
+`docker network create bryggers`. Heißt der Rechner jetzt anders, änderst du `ORIGIN` in
+der `.env`, ebenso einen Pfad in `SICHERUNGEN`. Dann spielst du den jüngsten Stand ein:
+
+```sh
+docker compose run --rm sicherung zurueck 2026-12-28-0915 &&
+docker compose up -d --force-recreate
+```
+
+**Hast du nur den Ordner `sicherungen`,** folgst du der
+[Installation](installation.md) bis vor `docker compose up -d` und legst ihn
+dann in den Ordner der App. Was sonst in der `.env` stand, trägst du neu ein.
+Dann kommen die beiden Befehle darüber.
+
+Die Geräte behalten ihre Mitteilungen, die Schlüssel dafür stecken in der Sicherung.
+Bei einer neuen Adresse legst du Vink auf jedem Telefon neu auf den Home-Bildschirm und
+schaltest die Mitteilungen dort wieder ein. Trag die neue Adresse auch überall ein, wo
+jemand Alarme an Vink schickt, etwa in Alertmanager, Grafana und Home Assistant, und löse
+dort einen Probealarm aus.
 
 ## Alternative mit eigener Sicherung
 
@@ -54,7 +183,7 @@ Dump und räumt nach 30 Tagen auf. Einmal neben die Compose-Datei legen, hier
 unter `/opt/vink`, dann per Cron:
 
 ```
-10 3 * * * root VINK_DIR=/opt/vink VINK_BACKUP_ZIEL=/backup/vink /opt/vink/backup_run.sh
+10 3 * * * root VINK_DIR=/opt/vink VINK_BACKUP_ZIEL=/backup/vink bash /opt/vink/backup_run.sh
 ```
 
 `VINK_DIR` ist der Ordner mit deiner Compose-Datei; die übrigen Einstellungen
@@ -64,15 +193,16 @@ auf Wunsch das Alter der jüngsten Sicherung an Prometheus oder
 VictoriaMetrics. Die Sicherung enthält Geheimnisse, also nicht offen
 herumliegen lassen.
 
-Von Hand, etwa vor einem Update:
+Nur die Datenbank, als einzelne Datei:
 
 ```sh
 docker compose exec -T db pg_dump -U vink vink | gzip > vink-$(date +%Y%m%d).sql.gz
 ```
 
-**Zurückspielen** in eine leere Datenbank:
+**Zurückspielen.** Was jetzt in Vink steht, ist danach weg:
 
 ```sh
+gunzip -t vink-20270105.sql.gz &&
 docker compose stop vink &&
 docker compose exec -T db psql -U vink -d postgres -c 'drop database vink' -c 'create database vink' &&
 gunzip -c vink-20270105.sql.gz | docker compose exec -T db psql -q -U vink -d vink &&

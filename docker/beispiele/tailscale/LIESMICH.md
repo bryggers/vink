@@ -15,7 +15,7 @@ als App auf dem Home-Bildschirm mit Mitteilungen.
 
 ## Einrichten
 
-Auf einem Linux-Host mit Docker Engine ab 25 und Compose ab 2.24. In der
+Auf einem Linux-Host mit Docker Engine ab 24 und Compose ab 2.20. In der
 Admin-Konsole von Tailscale müssen MagicDNS und HTTPS-Zertifikate eingeschaltet
 sein (unter „DNS“).
 
@@ -116,8 +116,11 @@ Neustart, siehe [Wenn der Sidecar neu startet](#wenn-der-sidecar-neu-startet).
 ## Aktualisieren
 
 ```sh
+sudo VINK_DIR="$PWD" bash ../../sicherung/backup_run.sh &&
 docker compose pull vink && docker compose up -d --no-deps vink
 ```
+
+Die erste Zeile [sichert](#sicherung) vorher. Liegt das Skript woanders, passt du den Pfad an.
 
 `--no-deps` lässt den Sidecar in Ruhe. Migrationen laufen beim Start von Vink.
 
@@ -139,12 +142,16 @@ Wie bei jeder Installation mit [docker/sicherung/](../../sicherung/), siehe
 [docs/betrieb.md](../../../docs/betrieb.md#sicherung):
 
 ```
-10 3 * * * root VINK_DIR=/pfad/zu/docker/beispiele/tailscale /pfad/zu/docker/sicherung/backup_run.sh
+10 3 * * * root VINK_DIR=/pfad/zu/docker/beispiele/tailscale bash /pfad/zu/docker/sicherung/backup_run.sh
 ```
 
-Zurückspielen in einem leeren Ordner, neben den Compose-Dateien, `serve.json` und der gesicherten `.env`. `geheim` ist
-hier ein Ordner, und die Datenbank heißt `vink-db`. Steht in der `docker-compose.override.yml` das Netz `bryggers`, legst du
-es vorher mit `docker network create bryggers` an:
+Zurückspielen in einem leeren Ordner, neben den Compose-Dateien, `serve.json` und der gesicherten `.env`. Läuft Vink auf
+diesem Rechner noch, hältst du es vorher in seinem Ordner mit `docker compose down` an. Zum Ausprobieren taugt das
+nicht: Der neue Ordner nimmt ihm die Container weg, und was jemand einträgt, landet dort. Kopier auch `ts-state` mit,
+dann bleibt es derselbe Knoten. Gibt es den Ordner nicht mehr, löschst du den alten Knoten in der Admin-Konsole, sonst
+heißt der neue `vink-1`, und öffnest nach dem letzten Befehl den Link aus `docker compose logs vink-ts`. `geheim` ist
+hier ein Ordner, und die Datenbank heißt `vink-db`. Steht in der `docker-compose.override.yml` das Netz `bryggers`,
+legst du es vorher mit `docker network create bryggers` an:
 
 ```sh
 sudo tar xzf geheim-….tar.gz &&

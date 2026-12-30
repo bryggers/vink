@@ -48,6 +48,10 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 		zettel: [{ typ: 'AAA', menge: 2, vorrat: 0, fehlt: 2, auf_der_liste: false }],
 		styr: true,
 		aus: false,
+		/** Unter welcher Adresse Pleje im Browser steht. Mit `ORIGIN` ändert sie sich. */
+		link: 'https://pleje.example.net' as string | null,
+		/** Steht inzwischen ein anderes Pleje unter dieser Adresse? */
+		instanz: o.instanz ?? 'pleje-1',
 		langsam_ms: 0,
 		rueckweg_gestoert: false,
 		/** Was Pleje zu `gegenseitig` sagt: ob seine eigene letzte Anmeldung bei Vink geklappt hat. */
@@ -81,7 +85,7 @@ export async function falsches_pleje(o: { bereich?: 'haushalt' | 'lesen'; instan
 				const f = welt.bei_info;
 				welt.bei_info = null;
 				await f?.();
-				return { json: { app: 'pleje', bereich: o.bereich ?? 'haushalt', version: '0.2.0', instanz_id: o.instanz ?? 'pleje-1', haushalt_name: null, link: 'https://pleje.example.net', ha_pfad: null, funktionen: { styr: welt.styr } } };
+				return { json: { app: 'pleje', bereich: o.bereich ?? 'haushalt', version: '0.2.0', instanz_id: welt.instanz, haushalt_name: null, link: welt.link, ha_pfad: null, funktionen: { styr: welt.styr } } };
 			}
 			case 'GET /api/v1/batterien':
 				return { json: { bekannt: true, styr: welt.styr, zahlen: {}, batterien: welt.batterien, zettel: welt.zettel } };

@@ -324,7 +324,7 @@
 			<Symbol name="aktiv" groesse="1.3em" />
 			<p>
 				Noch bekommt kein Gerät Mitteilungen.
-				{#if data.ersatz}Bis dahin gehen die Alarme über den Ersatzweg ({data.ersatz}).{/if}
+				{#if data.ersatz}Bis dahin gehen die Alarme über den Ersatzweg{data.ersatz === 'Ersatzweg' ? '' : ` (${data.ersatz})`}.{/if}
 				<a href="/einstellungen">Mitteilungen einschalten</a>
 			</p>
 		</div>

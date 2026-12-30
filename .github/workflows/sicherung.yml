@@ -20,6 +20,7 @@ jobs:
       - run: docker build -t app:probe ../app
       - name: Auf leerer Datenbank starten
         run: |
+          mkdir sicherungen
           echo 'HAUSHALT_NAME=Beispiel' > .env
           docker compose up -d --wait --wait-timeout 180
           docker compose exec -T vink sh -ec 'test "$HAUSHALT_NAME" = Beispiel'
@@ -40,13 +41,31 @@ jobs:
           alt=sicherungen/vink-2001-02-04
           sudo mkdir -p "$fremd" "$alt/geheim"
           sudo touch "$fremd/behalten" "$alt/SHA256SUMS" "$alt/daten.dump" "$alt/geheim/db_passwort"
-          sudo touch -d '35 days ago' "$fremd" "$alt"
+          # Wer einen Stand umbenennt, will ihn behalten.
+          sudo cp -a "$alt" "$alt-vor-dem-umzug"
+          sudo touch -d '35 days ago' "$fremd" "$alt" "$alt-vor-dem-umzug"
+          # Die sieben jüngsten bleiben immer. Erst mit sieben neueren daneben geht der alte.
+          sichern jetzt
+          sudo test -d "$alt"
+          for i in 1 2 3 4 5 6; do mkdir "sicherungen/vink-2001-03-0$i"; done
+          sudo mv "$ziel" /tmp/erster
           sichern jetzt
           sudo test -f "$fremd/behalten"
           sudo test ! -e "$alt"
-          if sichern jetzt; then echo 'Tagesstand überschrieben'; exit 1; fi
+          sudo test -f "$alt-vor-dem-umzug/daten.dump"
+          # Ohne sudo, wie in der Anleitung: Der Ordner gehört, wer installiert.
+          cp -a "$ziel" /tmp/kopie
+          erste=$(sha256sum "$ziel/daten.dump")
+          sichern jetzt
+          test "$(sha256sum "$ziel/daten.dump")" = "$erste"
+          test -f "$ziel"-[0-2][0-9][0-5][0-9]/SHA256SUMS
           if sichern zurueck "$tag"; then echo 'Nicht leere Datenbank überschrieben'; exit 1; fi
           test "$(db 'select zahl from probe')" = 42
+          # Ersetzen, während die App läuft. Der Stand davor liegt danach als Sicherung daneben.
+          db "update probe set zahl = 43"
+          sichern zurueck "$tag" ersetzen
+          test "$(db 'select zahl from probe')" = 42
+          test "$(ls -d "$ziel"-* | wc -l)" = 2
           docker compose down -v
           sudo mv "$ziel/daten.dump" /tmp/dump
           sudo touch "$ziel/daten.dump"

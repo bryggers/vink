@@ -53,7 +53,7 @@ die Mitteilungen neu einschalten.
 |---|---|---|
 | `VAPID_PUBLIC_KEY` | aus `/geheim/vapid.json` | Öffentlicher Schlüssel |
 | `VAPID_PRIVATE_KEY` | aus `/geheim/vapid.json` | Privater Schlüssel. Leer = keine Mitteilungen |
-| `VAPID_SUBJECT` | `ORIGIN`, wenn https | Kontakt für den Push-Dienst, `mailto:…` oder `https://…` |
+| `VAPID_SUBJECT` | `https://github.com/bryggers/vink` | Kontakt für den Push-Dienst, `mailto:…` oder `https://…` |
 
 ## Alarme und Quellen
 

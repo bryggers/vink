@@ -535,9 +535,14 @@ export async function pleje_stand(): Promise<PlejeAnzeige> {
 	if (!z?.url || !z.schluessel) return { stand: 'aus', url: null, link: null, gegenseitig: false, melden: null };
 	const an = { url: z.url, schluessel: z.schluessel };
 	const [info, dort] = await Promise.all([pruefen(an), z.gegenseitig ? sicht_von_pleje(an) : null]);
+	// Läuft Pleje unter einem neuen Namen, nennt es den neuen Link. Sonst führte jede Karte am Alarm weiter zum alten.
+	// Nur vom selben Pleje: Unter der Adresse könnte inzwischen ein anderes stehen.
+	const selbes = info.stand === 'verbunden' && (!z.instanzId || info.instanz_id === z.instanzId);
+	const link = (selbes ? info.link : null) ?? z.link;
+	if (link !== z.link) await in_einem_zug((tx) => ersetzen(an, { link }, tx));
 	// Eine Störung dort ändert die Anzeige, nicht den gespeicherten Zugang.
 	const verloren = dort?.stand === 'aus' || (dort?.stand === 'fehler' && process.uptime() >= ANLAUF_S);
-	return { ...info, url: z.url, link: z.link, gegenseitig: z.gegenseitig && !verloren, melden: dort?.melden ?? z.melden };
+	return { ...info, url: z.url, link, gegenseitig: z.gegenseitig && !verloren, melden: dort?.melden ?? z.melden };
 }
 
 export async function ha_stand() {

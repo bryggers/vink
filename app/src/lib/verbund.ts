@@ -36,6 +36,12 @@ export function adresse_glatt(roh: string): string | null {
 	return u && !ha_pfad(u.pathname) ? u.origin : null;
 }
 
+/** Findet ein Browser diese Adresse? Namen aus dem Docker-Netz wie `vink` oder `58ade7f9-pleje` kennt er nicht, und im Heimnetz hieße vielleicht etwas anderes so. */
+export function im_browser_erreichbar(adresse: string): boolean {
+	const name = new URL(adresse).hostname;
+	return name === 'localhost' || /[.:]/.test(name);
+}
+
 /** Eine Adresse für den Browser, mit Pfad (in Home Assistant hat Pleje einen). Alles andere als http(s) fällt weg: Sie wird zum Link. */
 export function link_glatt(roh: unknown): string | null {
 	if (typeof roh !== 'string') return null;

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Vink – Abbild für amd64 und arm64. Fertig gebaut unter
 # ghcr.io/bryggers/vink, Start mit docker/docker-compose.yml.
 FROM node:26-alpine AS bau
@@ -46,7 +47,7 @@ COPY --chown=vink:vink --chmod=755 start.sh ./
 USER vink
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
     CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-3000}/gesundheit" || exit 1
 
 CMD ["./start.sh"]

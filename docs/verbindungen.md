@@ -71,8 +71,8 @@ aus eigenen Regeln über Alertmanager, sonst kommt alles doppelt. Später
 **Welcher Alarm zu welcher Batterie gehört**, erkennt Vink an der
 Gerätekennung aus Home Assistant, egal in welchem Label sie steht, oder am
 Namen in einem der Labels `device`, `device_name`, `friendly_name`, `geraet`
-oder `geraetename`. Pleje kennt die Batterien aus Home Assistant, dafür
-braucht es dort die Integration **Battery Notes**.
+oder `geraetename`. Pleje kennt die Batterien aus Home Assistant. Welche Zelle
+hineingehört, weiß es mit der Integration **Battery Notes**.
 
 Antwortet Pleje nicht, fehlt nur der Abschnitt am Alarm. Eine Mitteilung
 wartet darauf höchstens anderthalb Sekunden.

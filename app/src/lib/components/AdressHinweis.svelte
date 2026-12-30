@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { dort_oeffnen } from '#lib/adresse';
+
 	/**
 	 * Steht Vink unter einer anderen Adresse als der, unter der es
 	 * aufgerufen wird (ORIGIN fehlt oder ist falsch), lehnt SvelteKit
@@ -20,8 +22,13 @@
 {#if falsch}
 	<p class="warnung" role="alert">
 		Vink ist auf {falsch.erwartet} eingestellt, du hast {falsch.hier} geöffnet. Unter dieser Adresse
-		klappt das Anmelden nicht. Trag <code>ORIGIN={falsch.hier}</code> in die .env neben der
-		docker-compose.yml ein und starte Vink mit <code>docker compose up -d</code> neu.
+		klappt das Anmelden nicht.
+		{#if dort_oeffnen(falsch.erwartet, falsch.hier)}
+			Öffne stattdessen <a href={falsch.erwartet}>{falsch.erwartet}</a>.
+		{:else}
+			Trag <code>ORIGIN={falsch.hier}</code> in die .env neben der docker-compose.yml ein und starte Vink
+			mit <code>docker compose up -d</code> neu.
+		{/if}
 	</p>
 {/if}
 

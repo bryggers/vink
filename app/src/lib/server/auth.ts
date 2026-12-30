@@ -238,8 +238,8 @@ export async function sitzung_anlegen(
 }
 
 /**
- * Prueft die Sitzung und verlaengert sie, wenn weniger als die Haelfte
- * der Laufzeit uebrig ist. So laeuft eine taeglich benutzte App nie ab.
+ * Prueft die Sitzung und verlaengert sie, hoechstens einmal am Tag. So
+ * laeuft sie erst nach 90 Tagen ohne Benutzung ab.
  */
 export async function sitzung_pruefen(
 	sitzungs_id: string
@@ -262,11 +262,12 @@ export async function sitzung_pruefen(
 		return null;
 	}
 
-	const haelfte = Date.now() + SITZUNGSDAUER_MS / 2;
-	if (eintrag.sitzung.laeuftAbAm.getTime() < haelfte) {
+	// Nicht erst ab der Hälfte: Je nach Zeitpunkt reichte eine Pause sonst nur für 45 statt 90 Tage.
+	if (eintrag.sitzung.laeuftAbAm.getTime() < Date.now() + SITZUNGSDAUER_MS - 24 * 60 * 60_000) {
 		const neu = new Date(Date.now() + SITZUNGSDAUER_MS);
-		await db.update(sitzung).set({ laeuftAbAm: neu }).where(eq(sitzung.id, hash));
-		return { benutzer: eintrag.benutzer, verlaengert_bis: neu };
+		// Scheitert das, etwa auf voller Platte, gilt die Anmeldung trotzdem weiter.
+		const ging = await db.update(sitzung).set({ laeuftAbAm: neu }).where(eq(sitzung.id, hash)).then(() => true, () => false);
+		if (ging) return { benutzer: eintrag.benutzer, verlaengert_bis: neu };
 	}
 
 	return { benutzer: eintrag.benutzer };

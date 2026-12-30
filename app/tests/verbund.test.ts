@@ -14,7 +14,7 @@ import { auf_die_liste, aufgabe_erledigt, batterie_gewechselt, batterie_zusaetze
 import { verlaengern } from '#lib/server/stummschaltungen';
 import { ANLAUF_S, bei_pleje_anmelden, ha_annehmen, ha_stand, pleje_annehmen, pleje_stand, pleje_verbinden, pleje_zugang, verbund_nachholen, verbund_trennen } from '#lib/server/verbund';
 import { verbinden as verbindung_verbinden, zugang } from '#lib/server/verbindungen';
-import { adresse_glatt, link_glatt, pleje_deuten } from '../src/lib/verbund';
+import { adresse_glatt, im_browser_erreichbar, link_glatt, pleje_deuten } from '../src/lib/verbund';
 import { tag_schluessel } from '../src/lib/zeit';
 import { falsches_pleje, MELDER, SCHLUESSEL } from './falsches_pleje';
 import { gegenstelle, leeren } from './hilfe';
@@ -506,6 +506,22 @@ describe('Am Alarm', () => {
 		});
 	});
 
+	it('führt zum neuen Link, wenn Pleje umgezogen ist, ohne dass jemand neu verbindet', async () => {
+		await verbinden();
+		p.welt.link = 'https://neues-haus.example.net:3100';
+		// Danach fragt Pleje selbst, eine Minute nach seinem Neustart (GET /api/v1/verbund).
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', gegenseitig: true, link: 'https://neues-haus.example.net:3100' });
+		expect(await pleje_karte(schwach)).toMatchObject({ link: 'https://neues-haus.example.net:3100/batterien' });
+		// Nennt es keinen oder antwortet es nicht, bleibt der bisherige.
+		p.welt.link = null;
+		expect(await pleje_stand()).toMatchObject({ stand: 'verbunden', link: 'https://neues-haus.example.net:3100' });
+		p.welt.aus = true;
+		expect(await pleje_stand()).toMatchObject({ stand: 'fehler', link: 'https://neues-haus.example.net:3100' });
+		// Steht unter der Adresse inzwischen ein anderes, zählt dessen Link nicht.
+		Object.assign(p.welt, { aus: false, instanz: 'pleje-2', link: 'https://woanders.example.org' });
+		expect(await pleje_stand()).toMatchObject({ link: 'https://neues-haus.example.net:3100' });
+	});
+
 	it('findet die Aufgabe nur, wenn der Alarm von Pleje kommt', async () => {
 		await verbinden();
 		const labels = { alertname: 'PflegeUeberfaellig', aufgabe_id: '9' };
@@ -658,6 +674,11 @@ describe('Kleinteile', () => {
 		expect(adresse_glatt('pleje.example.net/faellig?x=1')).toBe('https://pleje.example.net');
 		expect(adresse_glatt(' http://pleje:3000/ ')).toBe('http://pleje:3000');
 		for (const x of ['', 'kein ort', 'ftp://x', 'https://wer:was@pleje.example.net']) expect(adresse_glatt(x)).toBeNull();
+	});
+
+	it('führt nicht auf Namen, die nur das Docker-Netz kennt', () => {
+		for (const x of ['http://styr:3000', 'http://58ade7f9-pleje:3000', 'http://homeassistant:8123']) expect(im_browser_erreichbar(x), x).toBe(false);
+		for (const x of ['https://styr.example.net', 'http://192.168.1.20:3000', 'http://localhost:3000', 'http://[fd00::1]:3000', 'http://nas.local:3000']) expect(im_browser_erreichbar(x), x).toBe(true);
 	});
 
 	it('ein Link, der keiner ist, wird nicht gespeichert; in Home Assistant hat er einen Pfad', async () => {

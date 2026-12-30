@@ -54,6 +54,7 @@ jobs:
       - name: Nur Vink
         working-directory: docker
         run: |
+          mkdir sicherungen && touch .env
           docker compose up -d --wait --wait-timeout 180
           curl -fsS http://localhost:3300/gesundheit
           # Ohne Konto führt jeder Weg zum Einrichten.
@@ -94,9 +95,10 @@ jobs:
       - name: Komplette Überwachung
         working-directory: docker/beispiele/komplett
         run: |
+          touch .env
           docker compose up -d --wait --wait-timeout 180
           docker compose exec -T alertmanager amtool alert add Probealarm severity=warning \
-            --annotation=summary='Nur eine Probe' --alertmanager.url=http://localhost:9093
+            --annotation=summary='"Nur eine Probe"' --alertmanager.url=http://localhost:9093
           frage() { docker compose exec -T db psql -U vink -d vink -tAc "$1"; }
           for i in $(seq 1 60); do
             test "$(frage "select count(*) from meldung where name = 'Probealarm'")" = 1 && break
@@ -111,6 +113,8 @@ jobs:
           done
           docker compose exec -T victoriametrics wget -qO- 'http://127.0.0.1:8428/api/v1/query?query=vink_abgleich_ok&nocache=1' | grep '"1"\]'
           docker compose exec -T vmalert wget -qO- http://127.0.0.1:8880/api/v1/rules | grep -o VinkOhneGeraet | head -1
+          docker compose run --rm -T sicherung jetzt
+          sudo sh -c 'test -s sicherungen/vink-*/daten.dump'
 
       - name: Tailscale-Beispiel ist gültig
         working-directory: docker/beispiele/tailscale

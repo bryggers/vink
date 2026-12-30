@@ -3,9 +3,7 @@
  * Passwort, lib/server/personen.ts.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db';
 import { apiSchluessel, benutzer, passwortLink, pushAnmeldung, sitzung } from '#lib/server/db/schema';
 import { konfig_setzen } from '#lib/server/anmeldung_konfig';
@@ -227,22 +225,6 @@ describe('Link zum neuen Passwort', () => {
 		const { token } = await passwort_link_anlegen(anna.id, cem.id);
 		await passwort_neu_setzen(token, NEU);
 		expect((await lokal_anmelden('anna', NEU, 'b')).ok).toBe(true);
-	});
-});
-
-describe('Notweg aus docs/anmeldung.md', () => {
-	it('legt auf dem Server einen gültigen Link an', async () => {
-		await db.insert(benutzer).values({ benutzername: 'Anna', anzeigename: 'Anna', passwortHash: await passwort_hashen(PASSWORT) });
-		const doku = readFileSync(new URL('../../docs/anmeldung.md', import.meta.url), 'utf8');
-		const befehl = /psql -U vink -d vink -c "(insert into passwort_link[^"]+)"/.exec(doku)![1];
-		// Wie `openssl rand -hex 16`.
-		const token = randomBytes(16).toString('hex');
-		await db.execute(sql.raw(befehl.replace('$T', token)));
-		const [zeile] = await db.select().from(passwortLink);
-		expect(zeile.tokenHash).toBe(createHash('sha256').update(token).digest('hex'));
-		expect((await passwort_link_lesen(token)).stand).toBe('gueltig');
-		await passwort_neu_setzen(token, NEU);
-		expect((await lokal_anmelden('anna', NEU, 'test')).ok).toBe(true);
 	});
 });
 

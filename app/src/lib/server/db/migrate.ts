@@ -12,7 +12,9 @@ if (!url) {
 	process.exit(1);
 }
 
-const verbindung = postgres(url, { max: 1 });
+// Ohne onnotice schreibt postgres.js bei jedem Start die NOTICEs von
+// „create schema if not exists“ als Objekt ins Log, das wie ein Fehler aussieht.
+const verbindung = postgres(url, { max: 1, onnotice: () => {} });
 await migrate(drizzle(verbindung), { migrationsFolder: './drizzle' });
 await verbindung.end();
 console.log('Migrationen eingespielt.');

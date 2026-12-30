@@ -12,7 +12,7 @@
 	import { EIN_SATZ } from '#lib/vorlesen';
 	import { nach_safari } from '#lib/nach_safari';
 	import { gelesen, nachfragen } from '#lib/tippen';
-	import { adresse_glatt } from '#lib/verbund';
+	import { adresse_glatt, im_browser_erreichbar } from '#lib/verbund';
 
 	let {
 		offen,
@@ -33,7 +33,7 @@
 	/** Führt direkt auf die richtige Seite drüben, sobald die Adresse steht. */
 	const ziel = $derived.by(() => {
 		const a = adresse_glatt(adresse);
-		return a ? `${a}/einstellungen` : null;
+		return a && im_browser_erreichbar(a) ? `${a}/einstellungen` : null;
 	});
 
 	let war_offen = false;

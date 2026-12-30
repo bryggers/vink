@@ -14,10 +14,14 @@
 	import SchwereSymbol from '#lib/components/SchwereSymbol.svelte';
 
 	const nicht_da = $derived(page.status === 404);
+	// So endet ein Formular unter einer anderen Adresse als `ORIGIN`. AdressHinweis sagt, was fehlt.
+	const abgelehnt = $derived(page.status === 403 && Boolean(page.error?.message.startsWith('Cross-site ')));
 	const titel = $derived(nicht_da ? 'Das gibt es nicht mehr' : 'Das hat nicht geklappt');
 	const eigener_text = $derived(page.status < 500 || page.status === 503 || page.status === 502);
 	const text = $derived(
-		eigener_text && page.error?.message
+		abgelehnt
+			? 'Vink hat das abgelehnt.'
+			: eigener_text && page.error?.message
 			? page.error.message
 			: 'Vink kommt gerade nicht an seine Daten. Gleich erneut versuchen.'
 	);

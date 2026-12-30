@@ -14,4 +14,4 @@ CLAUDE.local.md
 
 # Sicherungen bleiben lokal
 *.bak-*
-/docker/sicherungen/
+/docker/**/sicherungen/

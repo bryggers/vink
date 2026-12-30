@@ -187,7 +187,7 @@
 	{/if}
 
 	{#if data.ansicht === 'alarme'}
-		{#if !gesucht && alarm_liste.zeilen.length > 0}
+		{#if !gesucht && Object.keys(data.je_tag).length > 0}
 			<section class="gruppe">
 				<div class="liste streifen-karte">
 					<TageStreifen je_tag={data.je_tag} jetzt={uhr.ms} tage={data.tage} beschriftung="Alarme" />

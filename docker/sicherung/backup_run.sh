@@ -2,7 +2,7 @@
 # Täglicher Dump der Vink-Datenbank samt Geheimnissen, per Cron zum
 # Beispiel um 03:10:
 #
-#   10 3 * * * root VINK_DIR=/opt/vink/docker VINK_BACKUP_ZIEL=/backup/vink /opt/vink/docker/sicherung/backup_run.sh
+#   10 3 * * * root VINK_DIR=/opt/vink/docker VINK_BACKUP_ZIEL=/backup/vink bash /opt/vink/docker/sicherung/backup_run.sh
 #
 # Funktioniert mit allen Compose-Dateien aus diesem Repo. Vink und die
 # Datenbank müssen dafür laufen.

@@ -131,6 +131,12 @@ describe('Sitzungen', () => {
 		await db.update(sitzung).set({ laeuftAbAm: new Date(Date.now() + SITZUNGSDAUER_MS / 3) });
 		expect((await sitzung_pruefen(id))?.verlaengert_bis).toBeInstanceOf(Date);
 		expect((await sitzung_pruefen(id))?.verlaengert_bis).toBeUndefined();
+		// Zwei Tage später wieder: Die 90 Tage zählen ab dem letzten Öffnen.
+		await db.update(sitzung).set({ laeuftAbAm: new Date(Date.now() + SITZUNGSDAUER_MS - 2 * 86_400_000) });
+		// Lässt sich das gerade nicht eintragen, gilt die Anmeldung trotzdem.
+		vi.spyOn(db, 'update').mockImplementationOnce(() => ({ set: () => ({ where: () => Promise.reject(new Error('No space left on device')) }) }) as never);
+		expect(await sitzung_pruefen(id)).toEqual({ benutzer: expect.objectContaining({ id: anna.id }) });
+		expect((await sitzung_pruefen(id))?.verlaengert_bis).toBeInstanceOf(Date);
 		const andere = await sitzung_anlegen(anna.id);
 		expect(await passwort_aendern(anna, PASSWORT, NEU, id)).toBe(1);
 		expect(await sitzung_pruefen(andere.id)).toBeNull();

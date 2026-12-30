@@ -526,13 +526,13 @@ export function letzte_einer_regel(name: string, gruppe: string, hoechstens = 10
 	return db.select().from(alarm).where(von_regel(name, gruppe)).orderBy(desc(alarm.beginn)).limit(hoechstens);
 }
 
-/** Wie oft hat dieser Alarm (Name) in den letzten 30 Tagen gefeuert? */
+/** Wie oft hat dieser Alarm (Name) in den letzten 30 Tagen gefeuert? Auch, was früher begann und noch lief. */
 export async function haeufigkeit(name: string): Promise<number> {
 	const ab = new Date(Date.now() - 30 * 24 * 3600 * 1000);
 	const [z] = await db
 		.select({ n: sql<number>`count(*)::int` })
 		.from(alarm)
-		.where(and(eq(alarm.name, name), sql`${alarm.beginn} >= ${iso(ab)}::timestamptz`));
+		.where(and(eq(alarm.name, name), or(gte(alarm.beginn, ab), ne(alarm.zustand, 'behoben'), gte(alarm.ende, ab))));
 	return z?.n ?? 0;
 }
 

@@ -2,6 +2,90 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.6.3 (2026-12-30)
+
+- Wer die Compose-Datei neu lädt, bekommt eine bessere Sicherung:
+  - Sie gehört, wem der Ordner `sicherungen` gehört. Bisher gehörte sie root
+    und ließ sich ohne `sudo` nicht kopieren. Hat Docker den Ordner angelegt,
+    braucht es einmal `sudo chown -R "$USER" sicherungen`.
+  - War der Rechner zwischen 3 und 4 Uhr aus, holt Vink sie nach. Bisher gab es
+    an dem Tag keine.
+  - `sicherung jetzt` geht mehrmals am Tag. Bisher brach es ab, wenn die Nacht
+    schon gesichert war, und vor einem Update fehlte der ganze Tag.
+  - Die sieben jüngsten bleiben immer. Bisher löschte die erste Nacht nach fünf
+    Wochen Pause alle anderen, genauso wie eine Uhr, die vorging.
+  - War die Platte beim letzten Schritt voll, hieß es „gesichert“, obwohl sich
+    der Stand nicht zurückspielen ließ. Jetzt fällt es auf, und die Nacht
+    versucht es wieder.
+  - Mit `SICHERUNGEN` in der `.env` liegt sie in einem anderen Ordner, etwa auf
+    einer zweiten Platte oder einer Freigabe.
+  - Der Dienst hält sofort an. Bisher wartete Docker bei jedem Anhalten zehn
+    Sekunden auf ihn.
+  - Zurück geht es auch auf demselben Rechner. Mit `ersetzen` am Ende sichert
+    der Befehl zuerst, was jetzt da steht, und spielt dann den alten Stand ein.
+    Bisher brach er ab, und die Anleitung nannte keinen Weg. Ohne `ersetzen`
+    sagt er nur, ob der Stand in Ordnung oder beschädigt ist.
+- Die neue Compose-Datei läuft ab Docker 24 und Compose 2.20, das
+  sind die Fassungen auf einer Synology. Bisher brauchte es 25 und 2.24. Neben
+  ihr muss jetzt eine `.env` liegen. Hast du keine, legt `touch .env` eine
+  leere an.
+- Mitteilungen aufs iPhone kamen nicht an, wenn Vink unter einem
+  Namen läuft, den es nur zu Hause gibt, etwa `https://nas.local:3300`. Apple
+  nimmt ihn nicht als Kontakt an. Ohne eigenen `VAPID_SUBJECT` nennt Vink jetzt
+  `https://github.com/bryggers/vink`. Lehnt ein Push-Dienst ab, steht seine
+  Antwort im Log.
+- Fiel beim allerersten Start der Strom aus, kam Vink danach auch
+  mit `docker compose up -d` nicht mehr hoch. Die neue Datenbank steht jetzt
+  gleich ganz auf der Platte.
+- Auf einer sehr langsamen SD-Karte brach der allererste Start ab,
+  weil Docker nur 80 Sekunden auf die Datenbank wartete. Jetzt wartet es gut
+  fünf Minuten.
+- Ein zweiter Ordner auf demselben Rechner ist dieselbe App:
+  `docker compose up -d` übernimmt dort die echte Datenbank, `docker compose
+  down -v` löscht sie. Die Anleitung warnt jetzt davor und sagt, wie man eine
+  Sicherung stattdessen prüft.
+- Auf Fedora mit dem Docker von dort entstand nie eine Sicherung:
+  SELinux ließ den Dienst nicht in den Ordner. Das Beispiel mit Tailscale
+  startete dort gar nicht. Beides geht jetzt.
+- Steht Docker auf dem Protokoll journald, startet Vink jetzt auch.
+  Bisher brach es dort ab.
+- In Portainer startet die Compose-Datei mit `ENV_DATEI=stack.env`,
+  und jeder Wert kommt an. Bisher fehlten dort still alle, die nicht einzeln in
+  der Datei stehen. Wie es mit Portainer und Dockge geht, steht in der
+  gemeinsamen Anleitung.
+- Eine Anmeldung hält 90 Tage ohne Benutzung. Bisher waren es je
+  nach Zeitpunkt nur 45.
+- Öffnet man Vink über http, obwohl es auf https eingestellt ist,
+  nennt die Seite jetzt die richtige Adresse. Bisher riet sie zum Umstellen,
+  und danach ging es unter https nicht mehr.
+- Beim Start schreibt Vink nichts mehr ins Log, das wie ein Fehler
+  aussieht.
+- Läuft Pleje unter einem neuen Namen, führen die Karten am Alarm
+  und „Pleje öffnen“ nach einer Minute dorthin. Bisher blieb es bei der alten
+  Adresse, bis jemand neu verband.
+- Das Beispiel mit kompletter Überwachung hat jetzt auch eine
+  nächtliche Sicherung.
+- Im Fenster einer Verbindung führt „Öffnen“ nicht mehr auf Namen,
+  die nur Docker kennt, etwa `http://pleje:3000`.
+- Öffnete man Vink unter einer anderen Adresse als der aus
+  `ORIGIN`, stand nach dem Absenden noch ein englischer Satz da.
+- Ein Alarm, der vor mehr als 30 Tagen begann, fehlte unter
+  „Verlauf“, auch wenn er erst heute endete, etwa bei einer lange überfälligen
+  Aufgabe aus Pleje. Jetzt steht er dort an dem Tag, an dem er begann.
+- Unter „Aktiv“ stand „über den Ersatzweg (Ersatzweg)“, wenn er
+  keinen eigenen Namen hatte.
+- Ab Docker 25 gilt Vink beim Start nach wenigen Sekunden als
+  gesund statt nach einer halben Minute. Wer alle vier Apps nach der
+  gemeinsamen Anleitung startet, wartet entsprechend kürzer.
+- Die Anleitung nennt den Weg zurück auf demselben Rechner und was
+  beim Umstieg auf OIDC zu tun ist. Der Befehl für ein vergessenes Passwort
+  nimmt den Namen groß oder klein geschrieben, zeigt für Personen ohne Passwort
+  keinen Link und hilft auch, wenn jemand die Person entfernt hat.
+
+**Beim Update:** Einmal die [Compose-Datei
+erneuern](betrieb.md#die-compose-datei-erneuern). Sonst bleibt es bei der
+bisherigen Sicherung. Eine Migration gibt es nicht.
+
 ## 0.6.2 (2026-12-29)
 
 Wer von 0.6.0 kommt, bekommt 0.6.1 gleich mit, das hatte kein eigenes Release.

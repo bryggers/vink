@@ -2,7 +2,7 @@
  * Die Seite „Verlauf“ stückweise, neueste zuerst: Alarme und Mitteilungen der letzten 30 Tage. Der Rest kommt beim Rollen
  * nach, für eine Suche alles auf einmal (lib/nachschub.svelte.ts).
  */
-import { and, desc, gte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, gte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { Stueck } from '#lib/nachschub';
 import { db } from './db';
@@ -24,15 +24,17 @@ const dort = (s: string) => {
 /** `vor`: hinter welcher Stelle es weitergeht. `bis`: alles bis dorthin, `null`: bis zum Ende. */
 export type Wo = { vor?: string; bis?: string | null };
 
-async function stueck<Z extends { stelle: string }>({ vor, bis }: Wo, zeit: PgColumn, id: PgColumn, lesen: (wo: SQL | undefined, zahl: number) => Promise<Z[]>): Promise<Stueck<Z>> {
+/** `noch`: was außerdem dazugehört, obwohl es früher begann. */
+async function stueck<Z extends { stelle: string }>({ vor, bis }: Wo, zeit: PgColumn, id: PgColumn, noch: (ab: Date) => SQL | undefined, lesen: (wo: SQL | undefined, zahl: number) => Promise<Z[]>): Promise<Stueck<Z>> {
 	const zahl = bis === undefined ? ZEILEN : HOECHSTENS;
 	const ab = new Date(Date.now() - TAGE * 86_400_000);
-	const zeilen = await lesen(and(gte(zeit, ab), vor ? sql`(${zeit}, ${id}) < ${dort(vor)}` : undefined, bis ? sql`(${zeit}, ${id}) >= ${dort(bis)}` : undefined), zahl + 1);
+	const zeilen = await lesen(and(or(gte(zeit, ab), noch(ab)), vor ? sql`(${zeit}, ${id}) < ${dort(vor)}` : undefined, bis ? sql`(${zeit}, ${id}) >= ${dort(bis)}` : undefined), zahl + 1);
 	return zeilen.length > zahl ? { zeilen: zeilen.slice(0, zahl), weiter: zeilen[zahl - 1].stelle } : { zeilen, weiter: bis ?? null };
 }
 
 export const alarme_stueck = (wo: Wo = {}) =>
-	stueck(wo, alarm.beginn, alarm.id, async (filter, zahl) => {
+	// Eine Aufgabe aus Pleje ist oft länger überfällig: Was in den 30 Tagen noch lief, steht auch da.
+	stueck(wo, alarm.beginn, alarm.id, (ab) => or(ne(alarm.zustand, 'behoben'), gte(alarm.ende, ab)), async (filter, zahl) => {
 		const { id, name, schwere, zustand, beginn, ende, labels, annotationen } = alarm;
 		const zeilen = await db
 			.select({ id, name, schwere, zustand, beginn, ende, labels, annotationen, stelle: stelle(beginn, id) })
@@ -44,7 +46,7 @@ export const alarme_stueck = (wo: Wo = {}) =>
 	});
 
 export const mitteilungen_stueck = (wo: Wo = {}) =>
-	stueck(wo, meldung.empfangenAm, meldung.id, async (filter, zahl) => {
+	stueck(wo, meldung.empfangenAm, meldung.id, () => undefined, async (filter, zahl) => {
 		const { id, empfangenAm, schwere, titel, text, zugestellt, ersatz, still, stumm } = meldung;
 		const zeilen = await db
 			.select({ id, empfangenAm, schwere, titel, text, zugestellt, ersatz, still, stumm, stelle: stelle(empfangenAm, id) })

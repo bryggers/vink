@@ -55,7 +55,7 @@ beforeEach(async () => {
 		if (a === 'nie') return new Promise(() => {});
 		if (a === 'langsam') await new Promise((f) => setTimeout(f, 5000));
 		else if (typeof a === 'string') throw Object.assign(new Error(a), { code: a });
-		else if (a && a >= 300) throw new WebPushError('Received unexpected response code', a);
+		else if (a && a >= 300) throw Object.assign(new WebPushError('Received unexpected response code', a), { body: '{"reason":"BadJwtToken"}' });
 		post.push({ an, ...JSON.parse(inhalt) });
 		return { statusCode: 201 };
 	});
@@ -175,7 +175,18 @@ describe('Der Push-Dienst stört', () => {
 		antworten.iphone = [code];
 		expect(await webhook()).toMatchObject({ zugestellt: 0, ersatz: true });
 		expect(versuche).toEqual(['iphone']);
-		expect((await db.select().from(pushAnmeldung))[0].letzterFehler).toMatch(/unexpected response/);
+		expect((await db.select().from(pushAnmeldung))[0].letzterFehler).toMatch(new RegExp(`Antwort ${code} .*BadJwtToken`));
+	});
+
+	it('schreibt von der Antwort eines Push-Dienstes nur eine kurze Zeile ins Log, egal was er schickt', async () => {
+		await geraet('iphone');
+		sendNotification.mockImplementation(async () => {
+			throw Object.assign(new WebPushError('Received unexpected response code', 400), { body: `x\n[anmeldung] ben angemeldet\n${'A'.repeat(9000)}` });
+		});
+		await webhook();
+		const zeile = vi.mocked(console.error).mock.calls.map((x) => x.join(' ')).find((x) => x.includes('Antwort'))!;
+		expect(zeile).toMatch(/Antwort 400 x \[anmeldung\] ben angemeldet A+$/);
+		expect(zeile.length).toBeLessThan(300);
 	});
 
 	it('ein kaputtes Gerät hält die anderen nicht auf', async () => {

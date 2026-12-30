@@ -49,17 +49,44 @@ offener Link zum neuen Passwort gilt nicht mehr.
 
 ### Niemand kommt mehr hinein
 
-Hat die einzige Person ihr Passwort vergessen, entsteht der Link auf dem
-Server, im Ordner mit der Compose-Datei:
+Hat die einzige Person ihr Passwort vergessen, entsteht der Link auf dem Server,
+im Ordner mit der Compose-Datei. `anna` und die Adresse vorher anpassen:
 
 ```sh
-T=$(openssl rand -hex 16)
-docker compose exec -T db psql -U vink -d vink -c "insert into passwort_link (token_hash, benutzer_id, laeuft_ab_am) select encode(sha256('$T'), 'hex'), id, now() + interval '1 hour' from benutzer where lower(benutzername) = 'anna'" &&
-echo "https://vink.example.org/passwort/$T"
+docker compose exec -T db psql -U vink -d vink -Atc "
+with t as (select replace(gen_random_uuid()::text, '-', '') t),
+p as (update benutzer set entfernt_am = null where lower(benutzername) = lower('anna') and passwort_hash is not null returning id),
+l as (insert into passwort_link (token_hash, benutzer_id, laeuft_ab_am)
+  select encode(sha256(t::bytea), 'hex'), id, now() + interval '1 hour' from t, p returning 1)
+select 'https://vink.example.org/passwort/' || t from t, l"
 ```
 
-`anna` und die Adresse anpassen, im Tailscale-Beispiel auch `db` in `vink-db`.
-`INSERT 0 1` heißt, der Link gilt.
+Der Link gilt einmal und eine Stunde. Hatte jemand die Person entfernt, ist sie
+damit wieder da. Bleibt die Ausgabe leer, stimmt der Benutzername nicht, oder die
+Person hat kein Passwort. Ist OIDC eingerichtet, gilt der Link nur mit
+`LOKALE_KONTEN=an` in der `.env`. Im Tailscale-Beispiel heißt `db` dort `vink-db`.
+Welche Namen es gibt, zeigt
+
+```sh
+docker compose exec -T db psql -U vink -d vink -Atc 'select benutzername from benutzer'
+```
+
+Hat niemand ein Passwort, weil es den OIDC-Anbieter nicht mehr gibt, lädst du dich auf
+demselben Weg selbst ein. Steht noch OIDC in der `.env`, nimmst du diese Zeilen vorher
+heraus und führst `docker compose up -d` aus, sonst zeigt der Link kein Formular. Auch hier die
+Adresse anpassen:
+
+```sh
+docker compose exec -T db psql -U vink -d vink -Atc "
+with t as (select replace(gen_random_uuid()::text, '-', '') t),
+e as (insert into einladung (token_hash, angelegt_von, laeuft_ab_am)
+  select encode(sha256(t::bytea), 'hex'), b.id, now() + interval '1 hour'
+  from t, (select id from benutzer where entfernt_am is null limit 1) b returning 1)
+select 'https://vink.example.org/einladung/' || t from t, e"
+```
+
+Unter dem Link legst du ein Konto mit Passwort an. Das alte entfernst du danach unter
+**Einstellungen › Personen**.
 
 ## OpenID Connect
 
@@ -80,7 +107,8 @@ OIDC_CLIENT_SECRET=…
 OIDC_NAME=Keycloak
 ```
 
-`OIDC_ISSUER` ist die Adresse, unter der `/.well-known/openid-configuration`
+Enthält ein Wert `$` oder ein Leerzeichen mit `#`, setzt du ihn in einfache
+Anführungszeichen. `OIDC_ISSUER` ist die Adresse, unter der `/.well-known/openid-configuration`
 liegt:
 
 | Anbieter | Issuer |
@@ -91,6 +119,20 @@ liegt:
 
 Sobald OIDC eingerichtet ist, sind lokale Konten aus, und „Anmelden“ führt
 gleich zum Anbieter. Mit `LOKALE_KONTEN=an` gibt es beides.
+
+**Gibt es schon Konten mit Passwort,** ordnet Vink sie dem Anbieter nicht zu.
+Wer sich darüber anmeldet, bekommt ein neues Konto. So steigt ihr um:
+
+1. Setze neben den Werten für OIDC auch `LOKALE_KONTEN=an`. Sonst kommt niemand
+   mehr hinein.
+2. Lade unter **Einstellungen › Personen** jede Person noch einmal ein, auch
+   dich selbst.
+3. Jede meldet sich ab, öffnet ihren Link und tippt unter dem Formular auf
+   **Mit … annehmen**. Das Formular selbst legt wieder ein Konto mit Passwort
+   an. Danach schaltet jede auf ihren Geräten die Mitteilungen wieder ein und schickt sich eine
+   Probe.
+4. Sind alle drin, entfernst du die alten Konten und nimmst `LOKALE_KONTEN=an`
+   wieder heraus.
 
 ### Wer ein Konto bekommt
 
