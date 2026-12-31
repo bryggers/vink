@@ -55,12 +55,19 @@ it('behält den DNS-Schlusspunkt und tauscht keine Teile von Punycode aus', () =
 	expect(nachbar('http://büro-pleje.lan:3100', 'pleje', 'vink')).toBe(new URL('http://büro-pleje.lan:3300').origin);
 });
 
-it('verbindet die beiden offiziellen Supervisor-Hostnamen über ihren internen Port', () => {
-	const styr = 'http://caed59fb-styr:3000';
-	const pleje = 'http://58ade7f9-pleje:3000';
-	expect(nachbarn([styr], 'styr', 'pleje')).toEqual([{ eigene: styr, dort: pleje }]);
-	expect(nachbarn([pleje], 'pleje', 'styr')).toEqual([{ eigene: pleje, dort: styr }]);
-	// Ein eigener Docker-Name oder eine öffentliche Adresse bleibt beim üblichen Verfahren.
+for (const lokal of [false, true]) {
+	it('nutzt ausschließlich die ' + (lokal ? 'lokalen' : 'offiziellen') + ' Supervisor-Adressen', () => {
+		const ids = { styr: 'caed59fb', pleje: '58ade7f9', vink: 'fd31855b', kvit: '8a37b347' };
+		const apps = Object.keys(ids) as (keyof typeof ids)[];
+		const adresse = (app: keyof typeof ids) => 'http://' + (lokal ? 'local' : ids[app]) + '-' + app + ':3000';
+		for (const ich of apps) for (const wer of apps) {
+			const eigene = adresse(ich);
+			expect(nachbarn([eigene], ich, wer)).toEqual(ich === wer ? [] : [{ eigene, dort: adresse(wer) }]);
+		}
+	});
+}
+
+it('behandelt eigene Docker-Namen und öffentliche Adressen wie gewohnt', () => {
 	expect(nachbar('http://lokal-pleje:3000', 'pleje', 'styr')).toBe('http://lokal-styr:3000');
 	expect(nachbar('https://58ade7f9-pleje.example.net', 'pleje', 'styr')).toBeNull();
 });

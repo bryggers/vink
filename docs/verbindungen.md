@@ -31,7 +31,10 @@ Vertippt? **Rückgängig** nimmt den Wechsel überall zurück.
 
 ## Pleje
 
-Auf einem Rechner genügt ein gemeinsamer Hostname
+Laufen Vink und Pleje als Apps auf demselben Home Assistant, finden sie
+sich unter „Gefunden“. Dafür musst du keine zusätzlichen Ports freigeben.
+
+In Docker genügt auf einem Rechner ein gemeinsamer Hostname
 oder eine IP mit den Standardports (Styr 3000, Pleje 3100, Vink 3300, Kvit 3400).
 Auch getrennte Namen wie `vink.example.net` und `pleje.example.net` gehen.
 Beide Adressen müssen aus den Containern erreichbar sein. Dann findet Vink Pleje selbst:
@@ -84,10 +87,9 @@ wartet darauf höchstens anderthalb Sekunden.
 
 ## Pleje als Home-Assistant-App, Vink in Docker
 
-Vink läuft separat in Docker. Die Vink-Integration in Home Assistant setzt
-diesen Server voraus. Pleje kann auf demselben Rechner wie Home Assistant
-als App laufen. Der Zugriff über die Seitenleiste (Ingress) reicht dann nur
-für Menschen. Die Server brauchen einen direkten Weg in beiden Richtungen.
+Läuft Vink separat in Docker, kann Pleje als App in Home Assistant laufen.
+Der Zugriff über die Seitenleiste (Ingress) reicht dann nur für Menschen.
+Die Server brauchen einen direkten Weg in beiden Richtungen.
 
 1. In Home Assistant unter **Einstellungen › Apps › Pleje › Konfiguration › Netzwerk**
    den internen Port `3000/tcp` zum Beispiel auf `3100` legen. Bei

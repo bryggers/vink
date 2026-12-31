@@ -2,7 +2,7 @@
   "quelle": "https://github.com/bryggers/pleje/tree/main/app",
   "sha256": {
     "src/lib/adresse.ts": "b44b82df8d8db73b410b166783d7c3e863ae6ad21896836afb97bdbc92b7c28d",
-    "src/lib/nachbar.ts": "a90a10a82cc8b7277feacd39bcceedcea0777c3d171e17af92f39ee08cc00d17",
+    "src/lib/nachbar.ts": "62ad247fd7978e963491b0274c8186073d69c2c6b8b58147f2b8c29519c42c6a",
     "src/lib/server/absender.ts": "e628b7fc2da64c1bf54619389f5d1c3ac52c1fa423a37e5ac782dcb91fa798d8",
     "src/lib/server/anbieter.ts": "679ab934ac8ba27516dc382d17448483fc47e96818c473b2a67c561d46e2e90c",
     "src/lib/server/bild_abruf.ts": "fa2f215add72d1453f8825440eda83bda69d724a16b9ad9c54bb0f2d087282f4",
@@ -14,7 +14,7 @@
     "tests/adresse.test.ts": "16bcd1c407980aabaf5052555eb651a2874d9369059d206cddc864cf04d4d0b0",
     "tests/bild_abruf.test.ts": "dc14f35bba40d36eeb01c65963bebd0188cae78bbfdfadf7b3178d3b4f77fc80",
     "tests/oidc_anbieter.test.ts": "1a26fb5b48249d0753391adf306f54fe3840f67897ca82b1b8df3c8c3f30725f",
-    "tests/nachbar.test.ts": "f8e619732ae6825d8247fdbc859b5a5dea8c86532a4f5abb1d9446205a6631f4",
+    "tests/nachbar.test.ts": "8b3583918ea815309484bf66f4ae53d32fc172f2291fb49a88526af086c236a5",
     "tests/klopfen_gemeinsam.ts": "c1f9d3e5da86dcf2d7eb91df16c333fcb31275e48e2287448540cb0cf077a131",
     "tests/zu_gross.test.ts": "ebaa32204988241661abd5bbc7a26762c05f42a54c2aaa8681ac09c726ec13e6",
     "tests/gemeinsam.test.ts": "c07c125f5ac9c7b0f6c00765a9c17e352dcf04a0596194f61e803f2ca62068e9"
