@@ -4,7 +4,7 @@
 	 * Assistant meldet sich über seine Integration selbst. Styr hat keine
 	 * eigene Verbindung, steht aber da, wenn es über Pleje dabei ist.
 	 */
-	import { onMount } from 'svelte';
+	import { getAbortSignal } from 'svelte';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import Anklopfen from '#lib/components/Anklopfen.svelte';
 	import PlejeBlatt from '#lib/components/PlejeBlatt.svelte';
@@ -27,10 +27,18 @@
 	/** Wer unter einer Nachbaradresse antwortet (lib/server/klopfen.ts). Kommt nach: Die Seite wartet nicht darauf. */
 	let gefunden = $state<{ app: Partner; url: string; klopfen: boolean }[]>([]);
 	const nebenan = $derived(p.stand === 'aus' ? gefunden : []);
-	onMount(async () => {
-		const r = await fetch('/einstellungen/apps/klopfen').catch(() => null);
-		if (r?.ok) gefunden = (await r.json()).gefunden;
+	// Auch nach dem Trennen suchen, solange die Seite offen ist.
+	const frei = $derived(p.stand === 'aus');
+	$effect(() => {
+		if (frei) void suchen(getAbortSignal());
+		else gefunden = [];
 	});
+
+	async function suchen(signal: AbortSignal) {
+		const r = await fetch('/einstellungen/apps/klopfen', { signal }).catch(() => null);
+		const daten = r?.ok && (await r.json().catch(() => null));
+		if (!signal.aborted) gefunden = daten?.gefunden ?? [];
+	}
 	let klopft_an = $state<(typeof gefunden)[number] | null>(null);
 	let vorschlag = $state<string | null>(null);
 	/** Mit Schlüssel, wie bisher: bei einer älteren Fassung oder wenn Pleje woanders steht. */

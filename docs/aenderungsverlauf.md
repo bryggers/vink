@@ -2,6 +2,11 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.6.6 (2026-12-31)
+
+- Trennst du Pleje unter **Profilbild › Apps**, sucht Vink sofort wieder nach Pleje. Du kannst direkt auf **Verbinden** tippen und die Zahl vergleichen.
+- Mit [Pleje ab 0.5.5](https://github.com/bryggers/pleje-homeassistant) erscheint nach dem Trennen keine Warnung über einen ungültigen Schlüssel mehr.
+
 ## 0.6.5 (2026-12-31)
 
 - Du kannst [Vink als App auf Home Assistant OS installieren](installation.md#mit-home-assistant-os). Die Integration für Alarme aus Home Assistant bleibt separat.
