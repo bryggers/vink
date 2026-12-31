@@ -2,6 +2,11 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.6.7 (2026-12-31)
+
+- Startet Pleje später als Vink, öffne **Profilbild › Apps** erneut, sobald Pleje läuft. Vink sucht dann sofort wieder.
+- Mit Pleje ab 0.5.6 erscheint Vink auch nach dem Trennen in den offenen Einstellungen von Pleje wieder unter **Gefunden**.
+
 ## 0.6.6 (2026-12-31)
 
 - Trennst du Pleje unter **Profilbild › Apps**, sucht Vink sofort wieder nach Pleje. Du kannst direkt auf **Verbinden** tippen und die Zahl vergleichen.
