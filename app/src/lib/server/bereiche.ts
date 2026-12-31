@@ -26,7 +26,7 @@ function pruefen(e: BereichEingabe): BereichEingabe {
 	if (label && (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(label.name) || !label.wert)) {
 		throw new EingabeFehler('Ein Label braucht einen Namen (Buchstaben, Ziffern, Unterstrich) und einen Wert.');
 	}
-	if (gruppen.length === 0 && !label) throw new EingabeFehler('Bitte mindestens eine Gruppe wählen.');
+	if (gruppen.length === 0 && !label) throw new EingabeFehler('Wähle mindestens eine Gruppe oder gib ein Label mit Wert ein.');
 	return { name, gruppen, label };
 }
 

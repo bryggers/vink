@@ -192,7 +192,8 @@ Unter „Im Browser“ gehört die Adresse derselben Oberfläche, wie du sie
 **Einstellungen › Bereiche** lassen sich Gruppen zusammenfassen („Netzwerk“
 aus `icmp`, `dns` und `speedtest`). Sie gliedern den Tab „Regeln“ und stehen
 bei einer Wartung zur Auswahl. Ein Bereich kann auch Alarme ohne Regel
-umfassen, erkannt an einem Label, etwa `quelle=home-assistant`.
+umfassen. Gib dafür unter **Alarme ohne Regel** das Label und den Wert aus
+dem Alarm ein, etwa `quelle` und `home-assistant`. Das geht auch ohne Gruppe.
 
 ## Messwerte
 

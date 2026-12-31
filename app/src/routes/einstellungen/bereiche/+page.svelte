@@ -150,7 +150,7 @@
 				{/each}
 			</div>
 		{:else}
-			<p class="blatt-fussnote">Noch keine. Die Gruppen kommen aus den Regeln, siehe Einstellungen › Quellen.</p>
+			<p class="blatt-fussnote">Noch keine Gruppen. Verbinde unter Einstellungen › Quellen deine Regeln oder gib unten ein Label mit Wert ein.</p>
 		{/if}
 
 		<h3 class="blatt-kopf">Alarme ohne Regel</h3>
@@ -164,7 +164,7 @@
 				<input class="blatt-feld" type="text" bind:value={label_wert} placeholder="z. B. homeassistant" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" />
 			</label>
 		</div>
-		<p class="blatt-fussnote">Freiwillig: Alarme mit diesem Label gehören bei einer Wartung mit dazu, auch wenn ein anderes Programm sie schickt.</p>
+		<p class="blatt-fussnote">Bei einer Wartung gehören Alarme mit diesem Label zum Bereich. Eine Gruppe brauchst du dafür nicht.</p>
 
 		{#if id}
 			<div class="blatt-karte">
