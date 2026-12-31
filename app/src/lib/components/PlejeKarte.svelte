@@ -78,7 +78,11 @@
 		{:else}
 			{@render angabe(k.titel, k.geraet)}
 			{@render angabe(k.frisch ? 'Wieder fällig' : 'Fällig', k.text)}
-			{@render angabe('Erledigt', k.frisch ? 'heute' : k.letzte ? tag_mit_jahr(k.letzte) : 'noch nie')}
+			{#if k.frisch}
+				{@render angabe('Erledigt', 'heute')}
+			{:else if k.letzte}
+				{@render angabe('Erledigt', tag_mit_jahr(k.letzte))}
+			{/if}
 			{#if k.rhythmus}{@render angabe('Rhythmus', k.rhythmus)}{/if}
 			{#if k.material}{@render angabe('Material', k.material.text, k.material.fehlt)}{/if}
 			{#if !k.frisch}

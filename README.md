@@ -66,23 +66,30 @@ Bei uns läuft sie seit Dezember 2026. Ein fertiges Produkt ist sie nicht, und d
 | nur Docker | Alarme aus eigenen Skripten, mit Verlauf, Stummschalten und Wartung |
 | Alertmanager oder Grafana | alles, was dort schon Alarm schlägt |
 | Prometheus, oder vmalert mit VictoriaMetrics | dazu die Regeln, die Kurven und was sich gerade anbahnt |
+| [Pleje](https://github.com/bryggers/pleje) | wichtige überfällige Aufgaben, die du direkt am Alarm abhaken kannst |
 | [Home Assistant](https://github.com/bryggers/vink-homeassistant) | Alarme aus dem Haus, etwa Rauch, Wasser oder schwache Batterien |
 
-Wer noch gar keine Überwachung hat, fängt mit [diesem Beispiel](docker/beispiele/komplett/LIESMICH.md) an. Es startet Messwerte, Regeln, Alertmanager und Vink zusammen.
+Wer eine eigene Serverüberwachung aufbauen will, fängt mit [diesem Beispiel](docker/beispiele/komplett/LIESMICH.md) an. Es startet Messwerte, Regeln, Alertmanager und Vink zusammen.
 
 Wie die Apps zusammenarbeiten, steht bei [Bryggers](https://github.com/bryggers).
 
 ## Installieren
+
+Du brauchst Docker ab 24 mit Compose ab 2.20 auf amd64 oder arm64.
+Ersetze vor dem Kopieren `192.168.1.20` durch die Adresse des Rechners, auf dem Docker läuft.
 
 ```sh
 mkdir -p vink/sicherungen && cd vink
 curl -LO https://raw.githubusercontent.com/bryggers/vink/main/docker/docker-compose.yml
 echo 'ORIGIN=http://192.168.1.20:3300' >> .env   # Adresse dieses Rechners
 chmod 600 .env
-docker compose up -d
+docker compose up -d --wait
 ```
 
-Das braucht Docker ab 24 mit Compose ab 2.20, auf amd64 oder arm64. Danach die Adresse öffnen und das erste Konto anlegen. Den Eintrag für Alertmanager, Grafana oder ein Skript gibt es unter **Einstellungen › Schlüssel** fertig zum Kopieren.
+Öffne die Adresse hinter `ORIGIN=` und lege das erste Konto an.
+
+- Mit Pleje oder Home Assistant wähle unter **Aktiv** den Eintrag **Pleje oder Home Assistant**. [So probierst du deinen ersten Alarm mit Pleje aus](https://github.com/bryggers/.github/blob/main/ZUSAMMEN.md#der-erste-alarm-ohne-alertmanager).
+- Für Alertmanager, Grafana oder ein Skript gibt es unter **Einstellungen › Schlüssel** einen fertigen Eintrag zum Kopieren.
 
 Mitteilungen brauchen [HTTPS](docs/installation.md#https). Auf dem iPhone muss Vink dafür auf dem Home-Bildschirm liegen, das will Apple so.
 

@@ -36,8 +36,9 @@ oder eine IP mit den Standardports (Styr 3000, Pleje 3100, Vink 3300, Kvit 3400)
 Auch getrennte Namen wie `vink.example.net` und `pleje.example.net` gehen.
 Beide Adressen müssen aus den Containern erreichbar sein. Dann findet Vink Pleje selbst:
 
-1. In Vink **Profilbild › Apps**. Unter **Gefunden** bei Pleje auf
-   **Verbinden**, Vink zeigt eine Zahl.
+1. In Vink **Profilbild › Apps** öffnen. Beim ersten Start kommst du über
+   **Pleje oder Home Assistant** direkt dorthin. Tippe unter **Gefunden** bei
+   Pleje auf **Verbinden**. Vink zeigt eine Zahl.
 2. Pleje fragt nach, auch mit einer Mitteilung, wenn du sie dort eingeschaltet
    hast. Steht dort dieselbe Zahl, **Erlauben** antippen.
 
@@ -67,6 +68,10 @@ Aufgaben, die überfällig sind, und leere Batterien, für die keine Zellen da
 sind. Schalte ihn aus, wenn diese Alarme schon auf anderem Weg kommen, etwa
 aus eigenen Regeln über Alertmanager, sonst kommt alles doppelt. Später
 ändern lässt er sich in Pleje, unter Verbindungen › Vink.
+
+Mit **Als erledigt eintragen** am Alarm landet die Aufgabe im Verlauf von
+Pleje. Unter **Erledigt** steht das Datum des letzten Eintrags im Verlauf.
+Das Startdatum aus „Zuletzt gemacht“ legt den ersten Termin fest.
 
 **Welcher Alarm zu welcher Batterie gehört**, erkennt Vink an der
 Gerätekennung aus Home Assistant, egal in welchem Label sie steht, oder am

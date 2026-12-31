@@ -349,33 +349,43 @@
 		<div class="ruhig">
 			<span class="winken"><Symbol name="aktiv" groesse="3em" /></span>
 			<h2>Willkommen{vorname ? `, ${vorname}` : ''}</h2>
-			<p>Noch kommt kein Alarm an. Drei Schritte, dann meldet sich Vink.</p>
+			<p>Noch kommt kein Alarm an. Wer soll ihn schicken?</p>
 		</div>
 		<section class="gruppe">
-			<ol class="liste schritte">
+			<ul class="liste">
 				<li>
-					<a class="zeile" href="/einstellungen/quellen">
-						<span class="nummer" aria-hidden="true">1</span>
+					<a class="zeile" href="/einstellungen/apps">
 						<div class="inhalt">
-							<div class="haupt">Quellen verbinden</div>
-							<div class="neben">Alertmanager, dazu vmalert oder Prometheus für die Regeln. Wer keinen Alertmanager hat, lässt das aus.</div>
+							<div class="haupt">Pleje oder Home Assistant</div>
+							<div class="neben">Pleje meldet wichtige überfällige Aufgaben. Home Assistant kann zum Beispiel vor Wasser im Keller warnen.</div>
 						</div>
 						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
 					</a>
 				</li>
 				<li>
 					<a class="zeile" href="/einstellungen/schluessel">
-						<span class="nummer" aria-hidden="true">2</span>
 						<div class="inhalt">
-							<div class="haupt">Schlüssel anlegen</div>
-							<div class="neben">Damit schicken Alertmanager, Grafana oder eine App ihre Alarme. Der fertige Eintrag steht gleich dabei.</div>
+							<div class="haupt">Alertmanager, Grafana oder ein Skript</div>
+							<div class="neben">Lege einen Schlüssel an. Den fertigen Eintrag kannst du gleich kopieren.</div>
+						</div>
+						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
+					</a>
+				</li>
+			</ul>
+		</section>
+		<section class="gruppe">
+			<ul class="liste">
+				<li>
+					<a class="zeile" href="/einstellungen/quellen">
+						<div class="inhalt">
+							<div class="haupt">Quellen verbinden</div>
+							<div class="neben">Optional, damit Vink bei Alertmanager nachfragt und Regeln aus Prometheus oder vmalert zeigt.</div>
 						</div>
 						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
 					</a>
 				</li>
 				<li>
 					<a class="zeile" href="/einstellungen">
-						<span class="nummer" aria-hidden="true">3</span>
 						<div class="inhalt">
 							<div class="haupt">Mitteilungen einschalten</div>
 							<div class="neben">
@@ -385,7 +395,7 @@
 						<span class="winkel"><Symbol name="winkel-rechts" groesse="1em" /></span>
 					</a>
 				</li>
-			</ol>
+			</ul>
 		</section>
 	{:else if !satz}
 		<!-- Ist die Entwarnung gerade nicht belegt, steht an ihrer Stelle, was
@@ -677,21 +687,6 @@
 	.winken {
 		color: var(--text-dritt);
 		display: inline-flex;
-	}
-
-	.schritte .nummer {
-		flex: none;
-		display: grid;
-		place-items: center;
-		width: 28px;
-		height: 28px;
-		border-radius: 50%;
-		align-self: flex-start;
-		background: var(--akzent-leise);
-		color: var(--akzent);
-		font-size: var(--unterzeile);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
 	}
 
 	.haken {
