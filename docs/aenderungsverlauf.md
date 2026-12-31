@@ -2,6 +2,13 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.6.5 (2026-12-31)
+
+- Du kannst [Vink als App auf Home Assistant OS installieren](installation.md#mit-home-assistant-os). Die Integration für Alarme aus Home Assistant bleibt separat.
+- Beim ersten Öffnen wählst du, wer Alarme schicken soll. Vink findet die Pleje-App auf demselben Home Assistant über ihre interne Adresse.
+- Bei einer Pflegeaufgabe steht das Datum des letzten Eintrags im Verlauf. Das Startdatum der Aufgabe zählt dafür nicht.
+- Beim Anlegen eines Bereichs erklärt Vink, wie du ihn ohne Regelgruppe mit einem Label und einem Wert speicherst.
+
 ## 0.6.4 (2026-12-30)
 
 - Scheitert eine Meldung an einem ungültigen Schlüssel, steht unter „Aktiv“, von

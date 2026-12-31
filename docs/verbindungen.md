@@ -31,8 +31,10 @@ Vertippt? **Rückgängig** nimmt den Wechsel überall zurück.
 
 ## Pleje
 
-Laufen Vink und Pleje als Apps auf demselben Home Assistant, finden sie
-sich unter „Gefunden“. Dafür musst du keine zusätzlichen Ports freigeben.
+Laufen Vink und Pleje als Apps auf demselben Home Assistant, öffne in Vink
+**Profilbild › Apps**. Tippe unter **Gefunden** auf **Pleje**. Fragt Vink nach
+einem Schlüssel, lege ihn wie unten beschrieben in Pleje an. Lass die interne
+Adresse von Pleje stehen. Dafür musst du keinen zusätzlichen Port freigeben.
 
 In Docker genügt auf einem Rechner ein gemeinsamer Hostname
 oder eine IP mit den Standardports (Styr 3000, Pleje 3100, Vink 3300, Kvit 3400).

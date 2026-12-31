@@ -1,9 +1,16 @@
 # Installation
 
-Die Standarddatei startet Vink, PostgreSQL und die nächtliche Sicherung.
-Das Abbild `ghcr.io/bryggers/vink` gibt es für amd64 und arm64.
+## Mit Home Assistant OS
+
+[Öffne Vink in Home Assistant](https://my.home-assistant.io/redirect/supervisor_addon/?addon=fd31855b_vink&repository_url=https%3A%2F%2Fgithub.com%2Fbryggers%2Fvink-homeassistant) und bestätige die Quelle.
+Tippe auf **Installieren**. Die App bringt die Datenbank mit. Lege vor dem Start unter
+**Konfiguration** das erste Konto an. Die [Anleitung für Home Assistant](https://github.com/bryggers/vink-homeassistant/blob/main/vink/DOCS.md)
+erklärt die Anmeldung, die Integration für Alarme und die Sicherung.
 
 ## Mit Docker Compose
+
+Die Standarddatei startet Vink, PostgreSQL und die nächtliche Sicherung.
+Das Abbild `ghcr.io/bryggers/vink` gibt es für amd64 und arm64.
 
 Du brauchst ein Linux mit 64 Bit, Docker Engine ab 24 und Compose ab 2.20.
 `docker version` und `docker compose version` zeigen beide. Fehlt ein Befehl oder

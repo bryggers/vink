@@ -75,6 +75,17 @@ Wie die Apps zusammenarbeiten, steht bei [Bryggers](https://github.com/bryggers)
 
 ## Installieren
 
+### Mit Home Assistant OS
+
+[![Vink in Home Assistant öffnen](https://my.home-assistant.io/badges/supervisor_addon.svg)](https://my.home-assistant.io/redirect/supervisor_addon/?addon=fd31855b_vink&repository_url=https%3A%2F%2Fgithub.com%2Fbryggers%2Fvink-homeassistant)
+
+Füge die Quelle hinzu und tippe auf **Installieren**. Lege vor dem Start unter **Konfiguration** einen Benutzernamen und ein Passwort mit mindestens zehn Zeichen fest. Speichere und starte Vink. Öffne die Benutzeroberfläche und melde dich an. Leere danach das Passwortfeld in der Konfiguration und speichere erneut.
+
+Für Alarme von Home Assistant brauchst du zusätzlich die Integration **Vink**.
+[Anleitung für App und Integration](https://github.com/bryggers/vink-homeassistant/blob/main/vink/DOCS.md)
+
+### Mit Docker Compose
+
 Du brauchst Docker ab 24 mit Compose ab 2.20 auf amd64 oder arm64.
 Ersetze vor dem Kopieren `192.168.1.20` durch die Adresse des Rechners, auf dem Docker läuft.
 

@@ -1,6 +1,6 @@
 {
   "name": "vink",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "Alarme aus Alertmanager, Grafana und eigenen Apps als Mitteilung und Ansicht auf dem Handy",
   "license": "AGPL-3.0-or-later",
   "homepage": "https://github.com/bryggers/vink",
@@ -42,5 +42,10 @@
     "openid-client": "^6.9.0",
     "postgres": "^4.1.1",
     "web-push": "^4.0.0"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
   }
 }
