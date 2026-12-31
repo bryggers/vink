@@ -102,7 +102,10 @@ export async function gefunden(): Promise<Gefunden[]> {
 			if (await hier.verbindung(app)) return [];
 			let k = karte.get(app);
 			if (!k || k.bis <= Date.now()) karte.set(app, (k = { bis: Date.now() + FRIST.karte, funde: suchen(app) }));
-			return k.funde;
+			const funde = await k.funde;
+			// Beim ersten Öffnen startet die andere App vielleicht noch. Nur Treffer behalten.
+			if (!funde.length && karte.get(app) === k) karte.delete(app);
+			return funde;
 		})
 	);
 	return l.flatMap(([n]) => (n ? [n] : []));

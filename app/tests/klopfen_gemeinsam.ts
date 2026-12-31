@@ -151,6 +151,13 @@ export function klopf_tests({ er, einseitig, rufen, anfang, adressen, eintragen,
 
 	describe('Finden', () => {
 		const ihn = async () => (await gefunden()).filter((g) => g.app === er);
+		it('findet eine später gestartete App beim nächsten Öffnen', async () => {
+			FRIST.karte = 60_000;
+			nebenan({ wie: null });
+			expect(await ihn()).toEqual([]);
+			nebenan();
+			expect(await ihn()).toEqual([{ app: er, url: DORT, klopfen: true }]);
+		});
 		it('nennt, wer unter der Nachbaradresse antwortet, und ob er das Klopfen kennt', async () => {
 			nebenan();
 			expect(await ihn()).toEqual([{ app: er, url: DORT, klopfen: true }]);

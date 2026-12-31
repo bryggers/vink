@@ -6,7 +6,7 @@
     "src/lib/server/absender.ts": "e628b7fc2da64c1bf54619389f5d1c3ac52c1fa423a37e5ac782dcb91fa798d8",
     "src/lib/server/anbieter.ts": "679ab934ac8ba27516dc382d17448483fc47e96818c473b2a67c561d46e2e90c",
     "src/lib/server/bild_abruf.ts": "fa2f215add72d1453f8825440eda83bda69d724a16b9ad9c54bb0f2d087282f4",
-    "src/lib/server/klopfen.ts": "cee4358c32b3982a0320fa21dbdf27079958e8d682e3c745d8fbf842a5fdc6ba",
+    "src/lib/server/klopfen.ts": "8655174dfab23c0a102eafddedc10f3cebcfaf6ebdad064da3477eb7ca4818c7",
     "src/lib/server/kurz.ts": "b22499c1e7151e02b9ed5b6bfac308cb4e302c57b062e04c171fc64cfb3e284d",
     "src/lib/server/zu_gross.ts": "ff2a16440e6076c9372a43b426512c98623fba6c4796d2fe322a2d19e4821624",
     "src/lib/server/woran.ts": "b6ff218a1130c48b224b709b3e8b7826f248d3ef3916af751a975fe44aca82f8",
@@ -15,7 +15,7 @@
     "tests/bild_abruf.test.ts": "dc14f35bba40d36eeb01c65963bebd0188cae78bbfdfadf7b3178d3b4f77fc80",
     "tests/oidc_anbieter.test.ts": "1a26fb5b48249d0753391adf306f54fe3840f67897ca82b1b8df3c8c3f30725f",
     "tests/nachbar.test.ts": "8b3583918ea815309484bf66f4ae53d32fc172f2291fb49a88526af086c236a5",
-    "tests/klopfen_gemeinsam.ts": "c1f9d3e5da86dcf2d7eb91df16c333fcb31275e48e2287448540cb0cf077a131",
+    "tests/klopfen_gemeinsam.ts": "a37789337bfb4aadc2100e298a4686cf590ac0d0464ce871c99b25b1d51ccabe",
     "tests/zu_gross.test.ts": "ebaa32204988241661abd5bbc7a26762c05f42a54c2aaa8681ac09c726ec13e6",
     "tests/gemeinsam.test.ts": "c07c125f5ac9c7b0f6c00765a9c17e352dcf04a0596194f61e803f2ca62068e9"
   },

@@ -36,6 +36,7 @@ auf demselben Home Assistant, öffne in Vink **Profilbild › Apps**.
 Tippe unter **Gefunden** bei Pleje auf **Verbinden**. Öffne Pleje in der
 Seitenleiste. Zeigen beide Apps dieselbe Zahl, tippe in Pleje auf **Erlauben**.
 Die Apps tauschen ihre Schlüssel selbst aus. Der Pleje-Port kann geschlossen bleiben.
+Wenn Pleje erst später startet, öffne **Apps** erneut. Vink sucht dann sofort wieder.
 Fragt Vink nach einem Schlüssel, aktualisiere beide Apps oder lege wie unten
 beschrieben einen Schlüssel in Pleje an. Lass dann die interne Adresse stehen.
 
