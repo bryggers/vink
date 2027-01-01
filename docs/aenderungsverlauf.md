@@ -2,7 +2,7 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
-## Noch nicht veröffentlicht
+## 0.6.9 (2027-01-01)
 
 - Geht die Antwort des Push-Dienstes verloren, erkennt das Handy Wiederholungen zwölf Stunden lang. Das verhindert doppeltes Klingeln auch nach vielen anderen Mitteilungen. Bei kleineren Alarmgruppen berücksichtigt Vink mehrere frühere Zustellversuche, soweit Platz in der Mitteilung ist.
 - Schickt Alertmanager nach einem Fehlversuch eine andere Gruppe, zählt ein seit mindestens zwei Minuten beendeter Alarm darin als behoben. Feuert er nach einer verspäteten Sammelentwarnung erneut, meldet Vink den neuen Alarm.
