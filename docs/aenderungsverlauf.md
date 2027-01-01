@@ -2,6 +2,10 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## 0.6.8 (2027-01-01)
+
+- Öffne **Einstellungen › Apps › Home Assistant › Integration einrichten**. Gib in Home Assistant die Adresse von Vink ein und lass das Schlüsselfeld leer. Vergleiche die sechsstellige Zahl in beiden Apps und bestätige den Zugriff.
+
 ## 0.6.7 (2026-12-31)
 
 - Startet Pleje später als Vink, öffne **Profilbild › Apps** erneut, sobald Pleje läuft. Vink sucht dann sofort wieder.
