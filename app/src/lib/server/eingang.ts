@@ -136,9 +136,16 @@ async function ersatz(e: AmEingang, roh: string, eilt: boolean, arten: string[])
  * eine Zeile im Verlauf und die `id` (push.ts). Im Speicher genügt: Nach
  * einem Neustart gibt es höchstens eine Zeile mehr.
  */
-const fehlschlaege = new Map<string, { versuche: number; wieder_ab: number; meldung: number; id: string; vorbei: boolean }>();
+const fehlschlaege = new Map<string, { versuche: number; wieder_ab: number; meldung: number; id: string; vorbei: boolean; male: Set<string> }>();
 /** Ein Alarm in einer Mitteilung, und seine Zeile, wie sie jetzt ist. Ließ er sich nicht eintragen, fehlt sie. Dann steht in `wer`, welcher es ist. */
 type Teil = { a: AmAlarm; z?: Alarm; wer?: string };
+const welches_mal = (z: Alarm) => `${z.id}:${z.mal}`;
+/** Auch in einer anderen Gruppe kann dieses Mal schon unterwegs gewesen sein. */
+function schon_versucht(z: Alarm) {
+	const mal = welches_mal(z);
+	for (const f of fehlschlaege.values()) if (f.male.has(mal)) return true;
+	return false;
+}
 const zeilen_von = (teile: Teil[]) => teile.flatMap(({ z }) => z ?? []);
 const aussagen = (teile: Teil[]): Aussage[] =>
 	teile.map(({ a, z, wer }) => ({
@@ -262,9 +269,10 @@ const unbelegt = (z: Alarm) => z.absender === ALERTMANAGER && regeln_schweigen()
  * `kennt`: Was dort schon zu lesen war. Dann zählt nur, was daran neu ist: Zu einem bekannten
  * Alarm genügt „Behoben“, und was noch immer feuert, klingelt nur noch einmal, wenn jemand
  * eigens daran erinnern wollte. Stand der Alarm dort nie, sagt „Behoben“ nichts: Dann heißt auch
- * das „Vorbei: …“. `ganz`: Es fehlt nichts, weil es stumm ist.
+ * das „Vorbei: …“. `ganz`: Es fehlt nichts, weil es stumm ist. `nur`: Bei einem neuen Webhook
+ * mit schon versuchten Alarmen nur diese auffrischen. Der Rest geht hinaus, wie er kam.
  */
-async function auffrischen(e: AmEingang, absender: string, teile: Teil[], kennt: Aussage[] = [], geduld = 0): Promise<{ brief?: Verfasst; stumm?: Rest; ganz: boolean }> {
+async function auffrischen(e: AmEingang, absender: string, teile: Teil[], kennt: Aussage[], geduld = 0, nur?: Set<Teil>): Promise<{ brief?: Verfasst; stumm?: Rest; ganz: boolean }> {
 	const zeilen = zeilen_von(teile);
 	const heutige = await db
 		.select()
@@ -285,7 +293,7 @@ async function auffrischen(e: AmEingang, absender: string, teile: Teil[], kennt:
 		const [sagt] = aussagen([t]);
 		/** Stand er als Alarm darin, oder nur, dass er vorbei ist? */
 		const als_alarm = a.status === 'firing';
-		if (!z) {
+		if (!z || (nur && !nur.has(t))) {
 			(als_alarm ? aktiv : behoben).push(t);
 			continue;
 		}
@@ -348,7 +356,13 @@ async function zustellen(e: AmEingang, absender: string, teile: Teil[], roh: str
 	const bisher = fehlschlaege.get(welche);
 	// „Behoben“ geht erst hinaus, wenn jemand den Alarm hat.
 	const gemeldet = teile.filter(({ a, z }) => a.status !== 'firing' || (z && z.gemeldetAm !== null)).map((t): Teil => ({ ...t, a: { ...t.a, status: 'firing' } }));
-	const jetzt = weg === 'laut' && (nachgereicht || bisher) ? await auffrischen(e, absender, teile, aussagen(gemeldet), ZUSATZ_MS) : undefined;
+	// Die Zweiminutenfrist eines kurzen Alarms läuft auch dann weiter, wenn die Gruppe wechselt.
+	let erneut: Set<Teil> | undefined;
+	if (weg === 'laut' && !nachgereicht && !bisher) {
+		const alte = teile.filter(({ a, z }) => a.status === 'firing' && z?.zustand === 'behoben' && schon_versucht(z));
+		if (alte.length) erneut = new Set(alte);
+	}
+	const jetzt = weg === 'laut' && (nachgereicht || bisher || erneut) ? await auffrischen(e, absender, teile, aussagen(gemeldet), ZUSATZ_MS, erneut) : undefined;
 	// Eben ist etwas davon stumm geworden. Der nächste Anlauf lässt es aus.
 	if (jetzt && !(jetzt.brief && jetzt.ganz)) return { ...NICHTS, gescheitert: true };
 	const { t, ...brief } = jetzt?.brief ?? (await verfassen(e, absender, teile, { laut: weg === 'laut' }));
@@ -424,7 +438,8 @@ async function zustellen(e: AmEingang, absender: string, teile: Teil[], roh: str
 			const versuche = (bisher?.versuche ?? 0) + 1;
 			const jetzt = Date.now();
 			for (const [k, f] of fehlschlaege) if (jetzt - f.wieder_ab > 12 * 60 * MINUTE) fehlschlaege.delete(k);
-			fehlschlaege.set(welche, { versuche, wieder_ab: jetzt + pause(versuche), meldung: nr, id, vorbei });
+			const male = new Set(teile.flatMap(({ a, z }) => a.status === 'firing' && z ? [welches_mal(z)] : []));
+			fehlschlaege.set(welche, { versuche, wieder_ab: jetzt + pause(versuche), meldung: nr, id, vorbei, male });
 		}
 		let unbekannt = ergebnis.gescheitert;
 		r?.spaeter((zugestellt, dort) => {
@@ -485,7 +500,12 @@ async function nachtragen(welche: string, absender: string, zeilen: Alarm[], gel
 	} else if (entwarnung) {
 		await als_gemeldet(zeilen);
 		d.ergebnis.vermerkt = true;
-	} else await davor_gemeldet(zeilen.filter((z) => steht_da(z, true)));
+	} else {
+		// Auch in einer gemischten Gruppe räumt „Vorbei“ einen bekannten Alarm weg.
+		// Sonst hält steht_noch das nächste Mal für bereits gemeldet.
+		await als_gemeldet(zeilen.filter((z) => z.gemeldetAm !== null && steht_da(z, false)));
+		await davor_gemeldet(zeilen.filter((z) => steht_da(z, true)));
+	}
 }
 
 /**

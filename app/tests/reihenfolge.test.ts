@@ -126,6 +126,34 @@ describe('Mitteilungen auf dem Handy', () => {
 		expect(da()).toEqual(['Brand 13']);
 	});
 
+	it('erkennt nach dem Update auch Nummern ohne gespeicherte Uhrzeit', async () => {
+		ablage.set('/mitteilungen/klangen', JSON.stringify(['n1']));
+		await brand(1, 2);
+		expect(gezeigt.at(-1)?.silent).toBe(true);
+	});
+
+	it('erkennt einen späten Versuch auch nach vielen anderen Mitteilungen und einem Neustart', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const beginn = Date.now();
+		await brand(1, 1);
+		for (let i = 2; i <= 65; i++) await brand(i, i);
+		vi.setSystemTime(beginn + 12 * 3600_000);
+		await brand(66, 66);
+		await starten();
+		await brand(1, 67, { aktiv: 3 });
+		expect(gezeigt.filter((m) => !m.silent)).toHaveLength(66);
+		expect(gezeigt.at(-1)).toMatchObject({ titel: 'Brand 1', silent: true });
+		expect(zahl).toBe(3);
+	});
+
+	it('klingelt für den Rest einer Gruppe nur, wenn keiner der passenden Versuche ankam', async () => {
+		await brand(1, 1, { auch: ['fehlt'] });
+		await starten();
+		await brand(2, 2, { auch: ['fehlt', 'n1'] });
+		expect(gezeigt.map((m) => m.silent === true)).toEqual([false, true]);
+		expect(da()).toEqual(['Brand 2']);
+	});
+
 	it('zählt der Server neu, weit unter dem Bekannten, ist das keine alte: Sonst verwürfe das Gerät jeden weiteren Alarm', async () => {
 		const damals = Date.parse('2027-06-01T00:00:00Z');
 		const jetzt = Date.parse('2026-12-20T00:00:00Z');

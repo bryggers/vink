@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Gemeldet } from '#lib/angetippt';
 import { stand_schreiben } from '#lib/frische';
-import { ueberholt } from '#lib/marke';
+import { PUSH_FRIST_MS, ueberholt } from '#lib/marke';
 import { in_ruhe, tag_schluessel } from '#lib/zeit';
 import { sendNotification, setVapidDetails, WebPushError } from 'web-push';
 import { VAPID_PRIVATE_KEY, VAPID_SUBJECT } from '$app/env/private';
@@ -72,10 +72,16 @@ const kuerzen = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).
 /** Dazu kommt beim Verschicken: `nr` zum Wiedererkennen (`nummer`), `folge` für die Reihenfolge, `stand` für offene Seiten (lib/frische.ts). */
 type Beigabe = { nr?: string; folge?: number; stand?: string };
 
-export function nutzlast(m: Mitteilung & Beigabe): string {
+export function nutzlast(m: Mitteilung & Beigabe, auch: string[] = []): string {
 	let s = JSON.stringify(m);
 	for (let n = 2000; Buffer.byteLength(s) > NUTZLAST_BYTES && n > 50; n = Math.floor(n * 0.8)) {
-		s = JSON.stringify({ ...m, titel: kuerzen(m.titel, 200), text: m.text && kuerzen(m.text, n) });
+		m = { ...m, titel: kuerzen(m.titel, 200), text: m.text && kuerzen(m.text, n) };
+		s = JSON.stringify(m);
+	}
+	// Weitere passende Nummern nur, soweit sie neben den Alarmtext passen.
+	for (let n = auch.length; n > 0; n = Math.floor(n / 2)) {
+		const mit = JSON.stringify({ ...m, auch: auch.slice(0, n) });
+		if (Buffer.byteLength(mit) <= NUTZLAST_BYTES) return mit;
 	}
 	return s;
 }
@@ -119,9 +125,9 @@ async function naechste_folge(): Promise<number | undefined> {
 }
 
 /** `zahl` für das App-Symbol. Erst in der Schlange des Geräts rufen: Was es später bekommt, braucht die höhere Folge und nennt, was dann gilt. */
-async function packen(m: Mitteilung, nr: string, zahl?: () => Promise<number | undefined>): Promise<string> {
+async function packen(m: Mitteilung, nr: string, auch: string[], zahl?: () => Promise<number | undefined>): Promise<string> {
 	const aktiv = zahl ? await zahl().catch(() => undefined) : m.aktiv;
-	return nutzlast({ ...m, aktiv, nr, folge: await naechste_folge(), stand: stand_schreiben(stand()) });
+	return nutzlast({ ...m, aktiv, nr, folge: await naechste_folge(), stand: stand_schreiben(stand()) }, auch);
 }
 
 export type Anlass = {
@@ -164,9 +170,6 @@ export async function geraete_zahl(): Promise<number> {
 const GEDULD_MS = 8000;
 /** So lange bis zum zweiten Versuch, wenn der Push-Dienst nur kurz nicht konnte. Kurz, denn so lange warten auch die nächsten Alarme für dieses Gerät. */
 const PAUSE_MS = 500;
-
-/** Danach hilft auch eine Mitteilung nicht mehr, und die App zeigt es ohnehin. So lange behält sie der Push-Dienst für ein Handy ohne Netz, und so lange versucht es Vink. */
-const FRIST_MS = 12 * 3600_000;
 
 function senden(g: PushAnmeldung, inhalt: string, eilt: boolean, bis: number): Promise<unknown> {
 	const { host } = new URL(g.endpunkt);
@@ -282,25 +285,25 @@ function umschlag(brief: Brief) {
  * bekommt, liest, was dann gilt: Vielleicht ist der Alarm inzwischen vorbei oder stumm.
  */
 function sendung(g: PushAnmeldung, brief: Brief, { id = randomUUID(), neu = false, arten = [], draengt = false, zahl, auffrischen }: Sache, angekommen?: (wie: Brief) => void): Sendung {
-	let bis = Date.now() + FRIST_MS;
+	let bis = Date.now() + PUSH_FRIST_MS;
 	/** Diese Alarme hat das Gerät wohl: Was es vor dem Start las, weiß Vink nicht mehr. */
 	const von_frueher = brief.anlass.entwarnung ? brief.sagt.filter((x) => x.mal < gelesen_seit * 1000).map((x) => ({ ...x, feuert: true })) : [];
 	const kennt = () => [...(gelesen.get(g.id) ?? []), ...von_frueher];
 	/**
-	 * Für eine `nr`, die es schon zeigte, klingelt ein Gerät nicht noch einmal (service-worker.ts). Deshalb
-	 * bekommt der Brief die eines früheren nur, wenn dort schon alles stand, wofür er klingeln soll und was
-	 * das Gerät nicht sicher weiß, und von mehreren die, die am ehesten ankam. Dann bleibt es still, sonst
-	 * klingelt es. Wer eigens erinnert, soll klingeln: Dann zählt nur, was für dieselbe Erinnerung schon
-	 * hinausging.
+	 * Eine frühere Nummer passt, wenn darunter schon alles stand, wofür es klingeln soll und was
+	 * das Gerät nicht sicher weiß. Für den Rest einer Gruppe passen manchmal mehrere. Welche ankam,
+	 * weiß nur das Gerät. Die wahrscheinlichste steht vorn, falls nur für eine Platz ist.
+	 * Erinnert jemand eigens, zählen nur Versuche für diese Erinnerung.
 	 */
 	const nummer = () => {
 		const neues = klingelt_fuer(brief).filter((x) => !steht_in(gelesen.get(g.id) ?? [])(x));
 		const erinnert = !neu && brief.m.schwere !== 'behoben';
 		const passend = (ungewiss.get(g.id) ?? []).filter((u) => (!erinnert || u.id === id) && sagt_alles(u.sagt, neues.length ? neues : brief.sagt));
-		return passend.sort((x, y) => y.offen - x.offen)[0]?.nr ?? randomUUID();
+		const [nr = randomUUID(), ...auch] = passend.sort((x, y) => y.offen - x.offen).map((u) => u.nr);
+		return { nr, auch };
 	};
 	/** So lange läuft auch die Frist nicht. */
-	const ruhen = () => ((bis = Date.now() + FRIST_MS), 'ruht' as const);
+	const ruhen = () => ((bis = Date.now() + PUSH_FRIST_MS), 'ruht' as const);
 	const s: Sendung = {
 		...umschlag(brief),
 		eilt: eilig(brief.anlass) || draengt,
@@ -331,10 +334,10 @@ function sendung(g: PushAnmeldung, brief: Brief, { id = randomUUID(), neu = fals
 			if (spaet && will === 'ruhe') await ruhe_merken([g.id], id);
 			let a: Ausgang = 'entfaellt';
 			if (!spaet || will === 'ja') {
-				const nr = nummer();
+				const { nr, auch } = nummer();
 				const bisher = ungewiss.get(g.id) ?? [];
 				let offen = bisher.find((u) => u.nr === nr)?.offen ?? 0;
-				a = await an_geraet(g, { nr, ...umschlag(brief) }, await packen(brief.m, nr, zahl), eilig(brief.anlass), bis, () => offen++);
+				a = await an_geraet(g, { nr, ...umschlag(brief) }, await packen(brief.m, nr, auch, zahl), eilig(brief.anlass), bis, () => offen++);
 				if (a === 'ja') las(g.id, brief.sagt);
 				if (a !== 'nein') ungewiss.set(g.id, [...(a === 'ja' ? [] : [{ nr, id, sagt: [...brief.sagt, ...klingelt_fuer(brief)], offen, um: Date.now() }]), ...bisher.filter((u) => u.nr !== nr)].slice(0, UNGEWISS_HOECHSTENS));
 			}

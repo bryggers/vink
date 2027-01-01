@@ -1,3 +1,6 @@
+/** So lange versuchen es Vink und der Push-Dienst. Mindestens so lange erkennt das Gerät einen zweiten Versuch. */
+export const PUSH_FRIST_MS = 12 * 3600_000;
+
 /**
  * Überholt eine neue Mitteilung eine ältere? Die Marke steht für eine
  * Alarmart. Nennt die neue alles, was davon noch feuert, oder die

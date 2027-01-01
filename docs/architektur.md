@@ -194,14 +194,15 @@ Versuch liest Vink die Alarme darin neu:
 | ist gerade stumm | Er fehlt und ruht, bei jedem Gerät für sich. Wird er wieder laut und feuert noch, klingelt er dann. |
 | endete stumm | Er fehlt, und „Behoben“ kommt dort auch nicht. |
 | ist noch keine zwei Minuten vorbei | Er steht noch darin, und gleich danach kommt „Behoben“. |
-| ist länger vorbei | „1 davon behoben“. Ist sonst nichts übrig, heißt es „Vorbei: …“ und nennt die Zeit. |
+| ist seit mindestens zwei Minuten vorbei | „1 davon behoben“. Ist sonst nichts übrig, heißt es „Vorbei: …“ und nennt die Zeit. |
 | ist vorbei, aber niemand belegt es | Er bleibt ein Alarm und drängt wie einer. War er stumm, ruht er weiter. |
 
 Die Grenze liegt bei zwei Minuten, weil so lange auch ein Alarm brauchen kann, den nichts aufhält:
 Alertmanager sammelt eine halbe, und Abgleich und Takt kommen jede. „Vorbei: …“ drängt nicht, und
 danach braucht das Gerät kein „Behoben“ mehr. Dasselbe gilt für alles, was der Takt nachholt. Nur der
-erste Versuch eines Webhooks geht hinaus, wie er kam: Einen kurzen Alarm schickt Alertmanager oft
-erst, wenn er schon vorbei ist.
+erste Versuch eines Webhooks geht hinaus, wie er kam. Einen kurzen Alarm schickt Alertmanager oft
+erst, wenn er schon vorbei ist. Die Ausnahme gilt für jedes Mal einzeln. Schickt Alertmanager nach
+einem Fehlschlag eine andere Gruppe, zählen für den alten Alarm weiter die zwei Minuten ab seinem Ende.
 
 **Nicht belegt** ist, was in Alertmanager endet, während die Quelle der Regeln schweigt
 (`eingang.ts › unbelegt`): Er hört dann nichts mehr von ihr und lässt auch ablaufen, was noch brennt.
@@ -215,7 +216,9 @@ Deshalb darf dasselbe aus der Schlange kommen und vom Takt.
 **„Behoben“ liest nur, wo der Alarm auch stand.** Kam er bei einem Gerät nie an, weil es gestört war,
 Nachtruhe hatte oder ihn der Ersatzweg zustellte, heißt es dort „Vorbei: …“, schon beim ersten Versuch
 (`push.ts › alarm_steht`). Was ein Gerät las, weiß Vink nur, seit es läuft. Von einem Alarm, der davor
-begann, nimmt es an, dass er ankam.
+begann, nimmt es an, dass er ankam. Kommt „Vorbei“ für eine Gruppe verspätet an, merkt sich Vink
+auch das Ende der darin genannten, schon gemeldeten Alarme. Sonst könnte es das nächste Mal für
+bereits gemeldet halten.
 
 Was ruht, hält nichts auf und verfällt nicht. Jede Minute sieht Vink nach, ob es wieder laut ist
 (`schlangen_wecken`).
@@ -225,21 +228,27 @@ vorhin.
 
 **Klingeln soll es für jedes Mal einmal,** auch wenn nur die Antwort des Push-Dienstes verloren ging
 und Vink deshalb nicht weiß, ob die Mitteilung ankam. Dann schickt es sie noch einmal mit derselben
-`nr`. Der Service Worker merkt sich die letzten fünfzig, für die es klingelte, und zeigt sie still.
-Eine alte `nr` gibt es aber nur, wenn unter ihr schon alles stand, was das Gerät nicht sicher weiß
+`nr`. Der Service Worker merkt sich alle Nummern, für die es in den letzten zwölf Stunden klingelte,
+mindestens die letzten fünfzig. Damit erkennt er einen neuen Versuch auch nach vielen anderen Alarmen.
+
+Eine alte `nr` gibt es nur, wenn unter ihr schon alles stand, was das Gerät nicht sicher weiß
 (`push.ts › nummer`), auch ein Mal, von dem nur noch das Ende dasteht. Brennt derselbe Alarm von
 Neuem, kam einer dazu oder wurde aus der Warnung etwas Kritisches, ist es eine neue, und es klingelt.
 „Vorbei: …“ kommt still, wo der Alarm vielleicht schon stand. Lässt es sich nicht entscheiden, klingelt
-es lieber einmal zu viel. Und erinnert der Absender eigens, klingelt es immer, auch das nur einmal.
+es lieber einmal zu viel. Wurde eine Gruppe kleiner, passen manchmal mehrere Nummern. Vink schickt
+weitere passende Nummern in `auch` mit, soweit neben dem Alarmtext Platz ist. Hat das Gerät für eine
+davon schon geklingelt, zeigt es den aktuellen Stand still. Erinnert der Absender eigens, zählen nur
+Versuche für diese Erinnerung.
 
 Auch die Zusammenfassung am Morgen behält ihre `nr`, bis eine Antwort kommt, längstens bis Mitternacht.
 Bleibt die Antwort aus, liegt sie vermutlich schon da. Dann schickt Vink sie immer seltener noch einmal,
 am Ende etwa alle fünfzehn Minuten (`push.ts › liegt_wohl_da`). Steht fest, dass keine Verbindung
 zustande kam, oder kann der Push-Dienst gerade nicht, versucht es Vink weiter jede Minute.
 
-Das alles steht nur im Speicher. Startet Vink neu, fehlt einem Gerät, was gerade bei ihm lag und ein
-anderes schon hatte. Was noch niemand hat, steht in der Datenbank und kommt nach. Beim Beenden wartet
-Vink auf keines davon.
+Das Gerät speichert die Nummern auch über einen Neustart des Service Workers hinweg.
+Vink selbst hält die Warteschlangen der einzelnen Geräte im Arbeitsspeicher. Startet Vink neu,
+fehlt einem Gerät, was gerade bei ihm lag und ein anderes schon hatte. Was noch niemand hat,
+steht in der Datenbank und kommt nach. Beim Beenden wartet Vink auf keines davon.
 
 **Ersatzweg:** Ist kein Gerät angemeldet, oder wollte ein Gerät die
 Mitteilung und keines hat sie bekommen, geht der Eingang an einen Webhook,

@@ -233,6 +233,14 @@ describe('Die Nutzlast', () => {
 		expect(JSON.parse(nutzlast(m))).toEqual(m);
 	});
 
+	it('lässt bei Platzmangel weitere Nummern weg und behält den Alarmtext', () => {
+		const m = { titel: 'Rauch', text: 'ü'.repeat(1700), nr: 'erste' };
+		const nummern = Array.from({ length: 200 }, (_, i) => String(i).padStart(36, '0'));
+		const inhalt = nutzlast(m, nummern);
+		expect(verschluesselt(inhalt)).toBeLessThanOrEqual(4096);
+		expect(JSON.parse(inhalt)).toMatchObject({ ...m, auch: expect.arrayContaining([nummern[0]]) });
+	});
+
 	it('hält die Grenze auch mit der echten Verschlüsselung', async () => {
 		const { WebPushLib } = await vi.importActual<{ WebPushLib: new () => { generateRequestDetails: (g: object, n: string, o: object) => { body: Buffer } } }>('../node_modules/web-push/src/web-push-lib.js');
 		const ec = createECDH('prime256v1');

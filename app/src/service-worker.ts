@@ -19,7 +19,7 @@
  * SvelteKit meldet ihn selbst an; der Weg `/service-worker.js` ist in
  * hooks.server.ts offen.
  */
-import { aelter, danach_gilt, schon_ueberholt, ueberholt, type Gezaehlt } from '#lib/marke';
+import { aelter, danach_gilt, PUSH_FRIST_MS, schon_ueberholt, ueberholt, type Gezaehlt } from '#lib/marke';
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
@@ -29,6 +29,8 @@ type Nutzlast = {
 	pfad?: string;
 	/** Daran erkennt die Seite sie in der Mitteilungszentrale wieder (lib/angetippt.ts). */
 	nr?: string;
+	/** Auch unter jeder dieser Nummern ging schon alles hinaus, wofür es klingeln soll. */
+	auch?: string[];
 	marke?: string;
 	/** Von derselben Alarmart feuert noch etwas, das hier nicht vorkommt (lib/marke.ts). */
 	daneben?: boolean;
@@ -157,6 +159,9 @@ async function zahl_setzen({ aktiv, folge }: Nutzlast) {
 	await (aktiv > 0 ? nav.setAppBadge?.(aktiv) : nav.clearAppBadge?.())?.catch(() => undefined);
 }
 
+// Ältere Service Worker speicherten nur die Nummer.
+type Klang = string | { nr: string; um: number };
+
 /**
  * Jede Mitteilung muss zu sehen sein, sonst nimmt iOS die Erlaubnis zurück.
  * Kommt eine zu spät, steht deshalb noch einmal da, was inzwischen gilt, still.
@@ -165,15 +170,21 @@ async function zeigen(d: Fertig) {
 	const { folge } = d;
 	if (folge === undefined) return hinstellen(d);
 	const m = { ...d, folge };
-	const [da = [], klangen = []] = await Promise.all([gemerkt<(Fertig & Gezaehlt)[]>(`marke ${d.marke}`), gemerkt<string[]>('klangen')]);
+	const [da = [], klangen = []] = await Promise.all([gemerkt<(Fertig & Gezaehlt)[]>(`marke ${d.marke}`), gemerkt<Klang[]>('klangen')]);
 	const gilt = schon_ueberholt(m, da);
 	if (gilt) return hinstellen(gilt, true);
 	// Bekam Vink vom Push-Dienst keine Antwort, schickt es dieselbe noch einmal. Klang sie hier schon, bleibt sie still, auch wenn inzwischen eine andere dasteht.
-	const klang = m.nr !== undefined && klangen.includes(m.nr);
+	const nummern = new Set([m.nr, ...(m.auch ?? [])]);
+	const klang = klangen.some((k) => nummern.has(typeof k === 'string' ? k : k.nr));
 	// Erst zeigen: Beendet iOS den Service Worker mittendrin, soll sie nicht als gezeigt gelten.
 	await hinstellen(m, klang);
 	await merken(`marke ${d.marke}`, danach_gilt(m, da).slice(0, 20));
-	if (m.nr && !klang) await merken('klangen', [m.nr, ...klangen].slice(0, 50));
+	if (m.nr && !klang) {
+		// In der Zustellfrist können beliebig viele andere klingeln. Die letzten fünfzig bleiben auch danach.
+		const um = Date.now();
+		const behalten = klangen.filter((k, i) => i < 49 || (typeof k !== 'string' && um - k.um <= PUSH_FRIST_MS));
+		await merken('klangen', [{ nr: m.nr, um }, ...behalten]);
+	}
 }
 
 /** Offene Seiten erfahren es auch von hier: Ist ihre Leitung weg, wüssten sie sonst nichts davon. */

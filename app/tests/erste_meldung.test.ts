@@ -35,7 +35,7 @@ vi.mock('$app/env/private', async (echt) => ({ ...(await echt<object>()), ...VAP
 vi.mock('$app/env/public', async (echt) => ({ ...(await echt<object>()), ...VAPID }));
 const { WebPushError } = (await import('web-push')) as unknown as { WebPushError: new (m: string, status: number) => Error };
 
-type Post = { an: string; um: number; eilt: boolean; daneben?: boolean; marke?: string; ttl: number; titel: string; text: string; pfad: string; schwere: string; aktiv?: number; folge: number; nr: string };
+type Post = { an: string; um: number; eilt: boolean; daneben?: boolean; marke?: string; ttl: number; titel: string; text: string; pfad: string; schwere: string; aktiv?: number; folge: number; nr: string; auch?: string[] };
 let post: Post[] = [];
 /** Wie es dem Push-Dienst mit einem Gerät geht. Eine Zahl ist sein Status, eine Funktion sagt, wann er weitermacht. */
 let zustand: Record<string, 'haengt' | 'langsam' | 'reisst' | 'kein Netz' | 'keine Adresse' | 'antwortet nicht' | number | (() => Promise<void>)> = {};
@@ -2501,6 +2501,8 @@ describe('Was ein Gerät erst später bekommt, sagt, was dann gilt', () => {
 			await webhook(eingang([{ host: 'flur', seit: 400, ende: true, bis: 460 }, keller], '4'));
 			await minuten(2);
 			expect(titel('ipad').slice(2)).toEqual(['Rauch', 'Behoben: Rauch']);
+			expect(post[2].text).toBe('Rauch/flur brennt\n1 davon behoben');
+			expect(post[3].text).toBe('Rauch/flur brennt\nRauch/keller brennt');
 		});
 
 		it('ließ er sich nur beim zweiten Mal nicht eintragen, ist es trotzdem derselbe: Danach steht dort nichts mehr', async () => {
@@ -2524,6 +2526,22 @@ describe('Was ein Gerät erst später bekommt, sagt, was dann gilt', () => {
 			zustand = {};
 			await minuten(3);
 			expect(titel('ipad')).toEqual(['Vorbei: Rauch']);
+		});
+
+		it.each([
+			[119, 'Rauch: Rauch/keller brennt, Rauch/dach brennt, Rauch/flur brennt'],
+			[120, 'Rauch: Rauch/dach brennt, Rauch/flur brennt, 1 davon behoben']
+		] as const)('wechselt die Gruppe nach einem Fehlschlag, zählt die Frist für jedes Mal einzeln (%i Sekunden)', async (sekunden, text) => {
+			await alertmanager();
+			zustand = { iphone: 403, ipad: 403 };
+			const keller = { host: 'keller', seit: -10, ende: true, bis: 0 };
+			expect(await webhook(eingang([keller], '4'))).toBe(503);
+			await vergehen(sekunden);
+			zustand = {};
+			// Das Dach meldet der Verteiler zum ersten Mal, obwohl es schon länger vorbei ist.
+			const dach = { host: 'dach', seit: -700, ende: true, bis: -600 };
+			expect(await webhook(eingang([keller, dach, { host: 'flur', seit: 100 }], '4'))).toBe(200);
+			expect(texte()).toEqual([text]);
 		});
 
 		it('schickt ihn ein Verteiler zum ersten Mal, bleibt es dabei: erst der Alarm, dann „Behoben“, auch wenn er schon zehn Minuten vorbei ist', async () => {
@@ -3270,6 +3288,22 @@ describe('Was ein Gerät erst später bekommt, sagt, was dann gilt', () => {
 			await minuten(3);
 			expect(klingelt()).toEqual(['klingelt /alarm/1 Rauch: Rauch/keller brennt']);
 			expect(klang().at(-1)).toBe('still /alarm/1 Rauch: Rauch/keller brennt');
+		});
+
+		it('nennt für den Rest einer Gruppe alle passenden Versuche ohne Antwort', async () => {
+			await ohne_antwort(() => app('Rauch/keller'), 60);
+			const einzeln = post.find((p) => p.an === 'ipad')!;
+			await ohne_antwort(() => app('Rauch/keller', 'Rauch/dach'), 30);
+			const zusammen = post.find((p) => p.an === 'ipad' && p.text.includes('dach'))!;
+			expect(zusammen.nr).not.toBe(einzeln.nr);
+			expect(zusammen.auch).toBeUndefined();
+			await stumm('Rauch', 'dach');
+			await minuten(1);
+			zustand = {};
+			await minuten(3);
+			const rest = post.findLast((p) => p.an === 'ipad')!;
+			expect(rest.text).toBe('Rauch/keller brennt');
+			expect([rest.nr, ...(rest.auch ?? [])].sort()).toEqual([einzeln.nr, zusammen.nr].sort());
 		});
 
 		it('Auch wenn er statt keiner Antwort einen Fehler sah: Ein Proxy sagt 504, und sie kam trotzdem an', async () => {
