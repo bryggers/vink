@@ -91,21 +91,32 @@ function anstehen<T>(arten: string[], kritisch: boolean, tun: () => Promise<T>):
 	return hinaus.dran(arten, () => (draengende.delete(arten), tun()));
 }
 
+/** Home Assistant erwartet auch für Grafana und eigene Webhooks das Format von Alertmanager. */
+function ha_webhook(e: AmEingang, details: boolean): string {
+	if (details) {
+		const n = e.truncatedAlerts;
+		return JSON.stringify({ ...e, version: '4', truncatedAlerts: n && Number.isInteger(n) && n > 0 ? n : 0 });
+	}
+	// Auch Gruppenschlüssel und Fingerabdrücke können Namen enthalten. In einer laufenden
+	// Gruppe bestimmen nur die noch offenen Alarme, wie dringend die Mitteilung ist.
+	return JSON.stringify({
+		version: '4',
+		status: e.status,
+		commonLabels: { severity: schwerste(e.alerts.filter((a) => a.status === e.status)) },
+		commonAnnotations: {},
+		groupLabels: {},
+		alerts: e.alerts.map((a) => ({ status: a.status, labels: { severity: normale_schwere(a.labels.severity) }, annotations: {} }))
+	});
+}
+
 /** `null`: Es ist keiner eingerichtet. */
 async function ersatz(e: AmEingang, roh: string, eilt: boolean, arten: string[]): Promise<boolean | null> {
 	const z = await zugang('ersatz');
 	if (!z) return null;
 	const tun = async () => {
 		try {
-			// Aus dem ursprünglichen Webhook keine freien Felder übernehmen. Auch Gruppenschlüssel und Fingerabdrücke können Namen enthalten.
-			const body = await ersatz_details(z) ? roh : JSON.stringify({
-				version: '4',
-				status: e.status,
-				commonLabels: { severity: schwerste(e.alerts) },
-				commonAnnotations: {},
-				groupLabels: {},
-				alerts: e.alerts.map((a) => ({ status: a.status, labels: { severity: normale_schwere(a.labels.severity) }, annotations: {} }))
-			});
+			const details = await ersatz_details(z);
+			const body = z.ersatzSchluessel ? ha_webhook(e, details) : roh;
 			await mit_geduld(z.url, 8000, (ms) => abrufen(z, '', { method: 'POST', headers: { 'content-type': 'application/json' }, body, ms }));
 			return 'ja';
 		} catch (fehler) {

@@ -1,6 +1,7 @@
 /** Von der Freigabe am Gerät bis zu den Antworten an Home Assistant, mit dem echten Einlass. */
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
+import { POST as eingang } from '../src/routes/eingang/+server';
 import { handle } from '../src/hooks.server';
 import { actions as bestaetigen } from '../src/routes/home-assistant/+page.server';
 import { actions as verwalten } from '../src/routes/einstellungen/schluessel/+page.server';
@@ -186,6 +187,38 @@ it('wendet die aktuellen Freigaben auch auf den ausgehenden Ersatzweg an', async
 		expect(await zugang('ersatz')).toBeNull();
 		await stand(voll, 'Wasser', 'Rauch:page', 'Licht');
 		expect(g.anfragen).toHaveLength(3);
+	} finally {
+		await g.zu();
+	}
+});
+
+it('nimmt für den anonymen Ersatzweg die Schwere der noch offenen Alarme', async () => {
+	const g = await gegenstelle(() => ({ status: 200 }));
+	try {
+		const s = await neu({ ersatzweg: true });
+		await ha_annehmen({ link: null, ersatz_url: g.url + '/hook', ersetzen: false }, basis, s.id);
+		const kritisch = { labels: { alertname: 'Wasser', severity: 'critical' }, startsAt: '2026-12-01T10:00:00Z' };
+		const warnung = { labels: { alertname: 'Wasser', severity: 'warning' }, startsAt: '2026-12-01T11:00:00Z' };
+		await anfrage(voll, eingang, '/eingang', 'POST', { alerts: [kritisch] });
+		const ende = { ...kritisch, status: 'resolved', endsAt: '2026-12-01T11:00:00Z' };
+		await anfrage(voll, eingang, '/eingang', 'POST', { alerts: [ende, warnung] });
+		expect(JSON.parse(g.anfragen.at(-1)!.koerper)).toMatchObject({
+			status: 'firing', commonLabels: { severity: 'warning' },
+			alerts: [{ status: 'resolved' }, { status: 'firing' }]
+		});
+	} finally {
+		await g.zu();
+	}
+});
+
+it('liefert auch Grafana mit freigegebenen Details im Webhook-Format von Home Assistant', async () => {
+	const g = await gegenstelle(() => ({ status: 200 }));
+	try {
+		const s = await neu({ ersatzweg: true, details: true });
+		await ha_annehmen({ link: null, ersatz_url: g.url + '/hook', ersetzen: false }, basis, s.id);
+		const alarm = { status: 'firing', labels: { alertname: 'Wasser' }, annotations: { summary: 'Wasser im Keller' } };
+		await anfrage(voll, eingang, '/eingang', 'POST', { version: '1', status: 'firing', alerts: [alarm] });
+		expect(JSON.parse(g.anfragen.at(-1)!.koerper)).toMatchObject({ version: '4', status: 'firing', alerts: [alarm] });
 	} finally {
 		await g.zu();
 	}

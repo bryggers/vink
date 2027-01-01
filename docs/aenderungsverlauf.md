@@ -4,6 +4,7 @@ Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
 ## Noch nicht veröffentlicht
 
+- Der Ersatzweg zu Home Assistant überträgt auch Grafana-Meldungen mit Details. Ohne Details richtet sich die Dringlichkeit nach den noch offenen Alarmen der Gruppe.
 - Beim Verbinden von Home Assistant wählst du in Vink, was es lesen und ändern darf. Anfangs sieht es Alarmzahlen, Schwere und Systemstatus und darf eigene Alarme melden und beheben. Unter **Einstellungen › Schlüssel** änderst du die Freigaben für jeden Zugang einzeln.
 - **Beim Update** bleiben die Rechte vorhandener Schlüssel erhalten. Mit **Zugriff einschränken** kannst du einen bisherigen Haushaltsschlüssel auf die [Freigaben für Home Assistant](verbindungen.md#home-assistant) umstellen.
 

@@ -171,8 +171,11 @@ eigener Schalter in den Optionen der Integration, alle sind anfangs aus.
 
 **Ersatzweg.** Auf Wunsch meldet Home Assistant einen Alarm, solange in Vink
 kein Gerät angemeldet ist oder keines erreicht wird. Ohne Freigabe für Details
-bekommt es nur Status und Schwere. Entziehst du die Freigabe für den Ersatzweg
-oder widerrufst du seinen Schlüssel, entfernt Vink diesen Ersatzweg.
+bekommt es nur Status und Schwere. Bei einer Gruppe zählt die höchste
+Schwere der noch offenen Alarme. Vink übergibt der Integration auch
+Meldungen von Grafana im Format von Alertmanager (Version 4).
+Entziehst du die Freigabe für den Ersatzweg oder widerrufst du seinen
+Schlüssel, entfernt Vink diesen Ersatzweg.
 
 ## Styr
 

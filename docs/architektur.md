@@ -249,8 +249,11 @@ immer erst der Alarm, dann sein Ende.
 
 Ein Ersatzweg aus Home Assistant gehört zum Schlüssel, der ihn eingerichtet
 hat (`verbindung.ersatz_schluessel`). Kurz vor dem Versand prüft Vink dessen
-`freigaben`. Ohne Details stellt es den Webhook nur aus Status und Schwere
-zusammen. Beim Widerruf löscht die Datenbank den zugehörigen Ersatzweg.
+`freigaben`. Die Integration bekommt auch Meldungen von Grafana im Format
+von Alertmanager (Version 4). Ohne Details stellt Vink den Webhook nur aus
+Status und Schwere zusammen. Solange noch etwas offen ist, zählt die
+höchste Schwere unter den offenen Alarmen. Beim Widerruf löscht die
+Datenbank den zugehörigen Ersatzweg.
 Wer die Freigaben ändert, beendet damit auch die Ereignisströme des Schlüssels.
 Beim Öffnen prüft Vink nach dem Eintragen des Stroms und vor der ersten
 Mitteilung noch einmal, ob der Schlüssel und seine Freigaben weiter gelten.
