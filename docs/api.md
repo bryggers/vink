@@ -7,7 +7,7 @@ Zeiten ISO 8601 in UTC.
 
 `Authorization: Bearer vink_…`, angelegt unter **Einstellungen › Schlüssel**.
 Vink zeigt einen Schlüssel nur einmal und speichert nur seinen Hash. Er
-öffnet keine Seite der App. Ohne Schlüssel geht nur [Anklopfen](#anklopfen).
+öffnet keine Seite der App. Ohne Schlüssel gehen [Anklopfen](#anklopfen) und [Home Assistant verbinden](#home-assistant-verbinden).
 
 | Bereich | In der App | Darf |
 |---|---|---|
@@ -296,6 +296,21 @@ es trotzdem.
   dem Schlüssel aus dem Verbund (die Antwort enthält dann nur `pleje`), `grund`
   in der Antwort auf `leihweise` und die Kopfzeile `x-instanz`. Auch dass
   `gegenseitig` einen später gestörten Rückweg zeigt, gilt erst seitdem.
+
+## Home Assistant verbinden
+
+`POST /api/v1/home-assistant` nimmt JSON ohne Anmeldung an.
+Mit `{"action":"start","app":"vink"}` erhält die Integration eine sechsstellige
+Zahl (`user_code`), einen geheimen `device_code` und die Frist `expires_in` in
+Sekunden. Nur die Zahl steht im Link `/home-assistant?code=123456`.
+Den Zugriff bestätigt die angemeldete Person in der App.
+
+Mit `{"action":"redeem","app":"vink","device_code":"…"}` erhält die Integration
+einmalig `api_key` für den Bereich `haushalt`. Bis zur Freigabe antwortet die
+App mit 202. Bei fehlender Berechtigung oder vollem Schlüsselspeicher gilt 409,
+bei Ablehnung, Ablauf oder erneutem Abruf 410 und bei zu vielen Starts 429.
+Offene Anfragen verfallen nach fünf Minuten und bei einem Neustart.
+Verwende HTTPS oder ein vertrautes privates Netz.
 
 ## Anklopfen
 

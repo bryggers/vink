@@ -122,16 +122,21 @@ Die Server brauchen einen direkten Weg in beiden Richtungen.
 
 ## Home Assistant
 
-Du brauchst die Integration „Vink“ (Repo
-[vink-homeassistant](https://github.com/bryggers/vink-homeassistant),
-über den Marketplace oder von Hand nach `custom_components/vink`).
+Öffne in Vink **Einstellungen › Apps › Home Assistant › Integration einrichten**
+oder gehe direkt zu [Vink im Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=bryggers&repository=vink-homeassistant&category=integration).
 
-1. In Vink **Profilbild › Schlüssel › Neuer Schlüssel**, als Zweck
-   **Home Assistant**. Kopieren.
-2. In Home Assistant **Einstellungen › Geräte & Dienste › Integration
-   hinzufügen › Vink**. Adresse und Schlüssel einsetzen.
-3. Wählen, was Home Assistant tun soll. Ohne eingerichtetes Handy muss
-   der Ersatzweg aus sein. Alles lässt sich später ändern.
+1. Installiere die Integration. Falls die Einrichtung nicht von selbst startet,
+   öffne **Einstellungen › Geräte & Dienste › Integration hinzufügen › Vink**.
+2. Gib die Adresse ein, unter der Home Assistant Vink erreicht. Lass den
+   Schlüssel leer und öffne den Link neben der Zahl.
+3. Vergleiche beide Zahlen. Stimmen sie überein, tippe in Vink auf
+   **Erlauben** und bestätige in Home Assistant. Die Zahl gilt fünf Minuten.
+4. Wähle, welche Alarme Home Assistant melden soll. Ohne eingerichtetes Handy
+   muss der Ersatzweg aus sein. Alles lässt sich später ändern.
+
+Für ältere Versionen legst du unter **Einstellungen › Schlüssel › Neuer Schlüssel**
+einen Schlüssel für **Home Assistant** an. Unter **Schlüssel** kannst du auch
+den automatisch angelegten Schlüssel widerrufen.
 
 Danach gibt es in Home Assistant:
 

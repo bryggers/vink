@@ -1,5 +1,7 @@
 # Installation
 
+Läuft Vink schon in Docker, kannst du [Home Assistant über die Integration verbinden](verbindungen.md#home-assistant). Alle Alarme bleiben in Vink.
+
 ## Mit Home Assistant OS
 
 [Öffne Vink in Home Assistant](https://my.home-assistant.io/redirect/supervisor_addon/?addon=fd31855b_vink&repository_url=https%3A%2F%2Fgithub.com%2Fbryggers%2Fvink-homeassistant) und bestätige die Quelle.

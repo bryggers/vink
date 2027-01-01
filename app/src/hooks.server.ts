@@ -52,6 +52,7 @@ const offen = [
 	'/gesundheit',
 	// Pleje von nebenan (lib/server/klopfen.ts).
 	'/api/v1/anklopfen',
+	'/api/v1/home-assistant',
 	'/manifest.webmanifest',
 	// SvelteKit liefert den Service Worker unter diesem Namen aus. Er darf
 	// nicht in den Login umgeleitet werden, sonst gibt es keine Mitteilungen.
