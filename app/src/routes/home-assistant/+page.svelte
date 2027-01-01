@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { ansagen } from '#lib/ansage';
 	import Anmeldeseite from '#lib/components/Anmeldeseite.svelte';
 	import { nach_safari } from '#lib/nach_safari';
 	import type { ActionData, PageData } from './$types';
@@ -17,6 +18,7 @@
 		} catch {
 			kopiert = 'Zum Kopieren die Adresse lange drücken und markieren.';
 		}
+		ansagen(kopiert);
 	}
 </script>
 
@@ -49,7 +51,7 @@
 			<p>Gib in Home Assistant die Adresse von Vink ein und lass den API-Schlüssel leer.</p>
 			<strong class="adresse">{data.adresse}</strong>
 			<button class="neben" type="button" onclick={kopieren}>Adresse kopieren</button>
-			{#if kopiert}<p class="klein" role="status">{kopiert}</p>{/if}
+			{#if kopiert}<p class="klein">{kopiert}</p>{/if}
 		{:else}
 			<p>Gib in Home Assistant die IP-Adresse deines Servers samt Port ein. Die Adresse dieses Geräts funktioniert nur hier. Lass den API-Schlüssel leer.</p>
 		{/if}
