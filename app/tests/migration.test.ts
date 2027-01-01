@@ -126,3 +126,19 @@ describe('Migration 0010', () => {
 		await pg.close();
 	});
 });
+
+describe('Migration 0012', () => {
+	it('belässt die bisherigen Schlüssel und den Ersatzweg beim vollen Zugriff', async () => {
+		const pg = new PGlite();
+		for (const d of dateien.filter((d) => d < '0012')) await einspielen(pg, d);
+		await pg.exec(`insert into api_schluessel (name, hash, anfang, bereich) values
+			('Home Assistant', 'a', 'eins', 'haushalt'), ('App', 'b', 'zwei', 'melden')`);
+		await pg.exec(`insert into verbindung (dienst, url) values ('ersatz', 'https://ha.example.org/hook')`);
+		await einspielen(pg, dateien.find((d) => d.startsWith('0012'))!);
+		expect((await pg.query('select bereich, freigaben from api_schluessel order by hash')).rows).toEqual([
+			{ bereich: 'haushalt', freigaben: null }, { bereich: 'melden', freigaben: null }
+		]);
+		expect((await pg.query('select url, ersatz_schluessel from verbindung')).rows).toEqual([{ url: 'https://ha.example.org/hook', ersatz_schluessel: null }]);
+		await pg.close();
+	});
+});

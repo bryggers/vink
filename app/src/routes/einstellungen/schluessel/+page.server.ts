@@ -1,7 +1,8 @@
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { EINGANG_SCHLUESSEL } from '$app/env/private';
-import { ist_bereich, schluessel_anlegen, schluessel_liste, schluessel_widerrufen } from '#lib/server/api_schluessel';
+import { freigaben_lesen } from '#lib/freigaben';
+import { ersatz_ohne_zuordnung, freigaben_sichern, ist_bereich, schluessel_anlegen, schluessel_liste, schluessel_widerrufen } from '#lib/server/api_schluessel';
 import { EingabeFehler } from '#lib/server/fehler';
 
 /** Schlüssel für Absender und Programme (lib/server/api_schluessel.ts). Sie gehören der Instanz, nicht einer Person. */
@@ -11,6 +12,7 @@ export const load: PageServerLoad = async ({ url }) => ({
 		angelegtAm: s.angelegtAm.toISOString(),
 		zuletztBenutztAm: s.zuletztBenutztAm?.toISOString() ?? null
 	})),
+	alter_ersatzweg: await ersatz_ohne_zuordnung(),
 	fester: Boolean(EINGANG_SCHLUESSEL),
 	adresse: url.origin
 });
@@ -23,8 +25,19 @@ export const actions: Actions = {
 		if (!ist_bereich(bereich)) return fail(400, { fehler: 'Bitte wählen, was der Schlüssel darf.' });
 		const name = String(d.get('name') ?? '');
 		try {
-			const { klartext } = await schluessel_anlegen({ name, bereich, von: locals.benutzer?.id });
+			const freigaben = bereich === 'haushalt' && d.get('wofuer') === 'home_assistant' ? freigaben_lesen(d) : undefined;
+			const { klartext } = await schluessel_anlegen({ name, bereich, freigaben, von: locals.benutzer?.id });
 			return { klartext };
+		} catch (f) {
+			if (f instanceof EingabeFehler) return fail(f.status, { fehler: f.message });
+			throw f;
+		}
+	},
+	freigaben: async ({ request }) => {
+		const d = await request.formData();
+		try {
+			await freigaben_sichern(String(d.get('id')), String(d.get('vorher')), freigaben_lesen(d), d.get('zuordnen') === 'ja');
+			return { gesichert: true };
 		} catch (f) {
 			if (f instanceof EingabeFehler) return fail(f.status, { fehler: f.message });
 			throw f;

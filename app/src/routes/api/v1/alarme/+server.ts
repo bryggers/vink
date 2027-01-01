@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { aktive, gesichert_um, verlauf, zahl_gilt } from '#lib/server/alarme';
-import { absender_kennung } from '#lib/server/api_schluessel';
+import { absender_kennung, verlangen } from '#lib/server/api_schluessel';
 import { alarm_json, antworten, ganze_zahl, koerper } from '#lib/server/api_v1';
 import { stand_lesen, stand_uebernehmen } from '#lib/server/eingang';
 import { EingabeFehler } from '#lib/server/fehler';
@@ -10,6 +10,7 @@ import { EingabeFehler } from '#lib/server/fehler';
 export const GET: RequestHandler = antworten(async (e) => {
 	const zustand = e.url.searchParams.get('zustand') ?? 'feuert';
 	if (zustand !== 'feuert' && zustand !== 'alle') throw new EingabeFehler('„zustand“ kennt nur feuert und alle.');
+	if (zustand === 'alle') verlangen(e.locals.schluessel, 'verlauf');
 	// Vor den Alarmen: Ein Abgleich, der dazwischenkommt, hat sie nicht bestätigt.
 	const stand = { gilt: await zahl_gilt(), stand_um: (await gesichert_um())?.toISOString() ?? null };
 	const jetzt = await aktive();
@@ -34,5 +35,8 @@ export const PUT: RequestHandler = async (e) => {
 	const s = e.locals.schluessel;
 	// Eine Sitzung im Browser hat keinen eigenen Stand, den sie melden könnte.
 	if (!s) return json({ fehler: 'Melden geht nur mit einem Schlüssel.' }, { status: 401 });
-	return antworten(async ({ request }) => stand_uebernehmen(absender_kennung(s.id), stand_lesen(await koerper(request))))(e);
+	return antworten(async ({ request }) => {
+		verlangen(s, 'melden');
+		return stand_uebernehmen(absender_kennung(s.id), stand_lesen(await koerper(request)));
+	})(e);
 };

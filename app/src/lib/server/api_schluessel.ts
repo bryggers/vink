@@ -7,18 +7,20 @@
  * - `melden`: Alarme schicken (`/eingang`, `PUT /api/v1/alarme`) und
  *   `GET /api/v1/info`, damit sich der Schlüssel prüfen lässt.
  * - `lesen`: nur `GET` unter `/api/v1/`, dazu `/metrics`.
- * - `haushalt`: beides und alles Weitere unter `/api/v1/`, etwa für die
- *   Integration in Home Assistant.
+ * - `haushalt`: beides und alles Weitere unter `/api/v1/`, bei Home
+ *   Assistant auf die einzelnen Freigaben beschränkt.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { EINGANG_SCHLUESSEL } from '$app/env/private';
+import { freigaben_stand, type Freigabe, type Freigaben } from '#lib/freigaben';
 import { KLOPFEN_MS } from '#lib/nachbar';
 import { ist_uuid } from '#lib/uuid';
 import { beenden } from './alarme';
 import { db } from './db';
-import { alarm, apiSchluessel, benutzer, instanz } from './db/schema';
-import { EingabeFehler } from './fehler';
+import { alarm, apiSchluessel, benutzer, instanz, verbindung, verbund } from './db/schema';
+import { verbindungen_vergessen } from './verbindungen';
+import { EingabeFehler, inzwischen_anders } from './fehler';
 import { stroeme_schliessen } from './live';
 import { speicherbar } from './text';
 
@@ -49,7 +51,7 @@ const VERBUND = 0x76657262;
  */
 export const verbund_sperren = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(${VERBUND})`);
 
-export async function schluessel_anlegen(o: { name: string; bereich: Bereich; von?: string | null; fuer?: string | null }, tx: Tx = db) {
+export async function schluessel_anlegen(o: { name: string; bereich: Bereich; freigaben?: Freigaben; von?: string | null; fuer?: string | null }, tx: Tx = db) {
 	const name = speicherbar(o.name).replace(/\s+/g, ' ').trim();
 	if (!name || name.length > 60) throw new EingabeFehler('Bitte einen Namen mit höchstens 60 Zeichen angeben.');
 	if (!o.fuer && (await tx.$count(apiSchluessel)) >= HOECHSTENS) {
@@ -63,6 +65,7 @@ export async function schluessel_anlegen(o: { name: string; bereich: Bereich; vo
 			hash: hash(klartext),
 			anfang: klartext.slice(0, 9),
 			bereich: o.bereich,
+			freigaben: o.freigaben,
 			fuer: o.fuer ?? null,
 			angelegtVon: o.von ?? null,
 			// `now()` ist der Beginn der Transaktion: Nach Warten auf die Sperre sähe der Schlüssel älter aus als einer von vorhin.
@@ -79,6 +82,7 @@ export async function schluessel_liste() {
 			name: apiSchluessel.name,
 			anfang: apiSchluessel.anfang,
 			bereich: apiSchluessel.bereich,
+			freigaben: apiSchluessel.freigaben,
 			fuer: apiSchluessel.fuer,
 			von: benutzer.anzeigename,
 			angelegtAm: apiSchluessel.angelegtAm,
@@ -88,6 +92,48 @@ export async function schluessel_liste() {
 		.leftJoin(benutzer, eq(apiSchluessel.angelegtVon, benutzer.id))
 		.where(ne(apiSchluessel.bereich, 'klopfen'))
 		.orderBy(desc(apiSchluessel.angelegtAm));
+}
+
+// Ein früher von Home Assistant eingerichteter Webhook ist nur an seiner Adresse zu erkennen.
+// Erst beim Umstellen eines vollen Schlüssels kann ihn jemand ausdrücklich zuordnen.
+const ohne_zuordnung = and(
+	eq(verbindung.dienst, 'ersatz'),
+	isNull(verbindung.ersatzSchluessel),
+	sql`${verbindung.url} = (select ${verbund.ersatzUrl} from ${verbund} where ${verbund.app} = 'home_assistant')`
+);
+export const ersatz_ohne_zuordnung = async () => (await db.$count(verbindung, ohne_zuordnung)) > 0;
+
+export async function freigaben_sichern(id: string, vorher: string, freigaben: Freigaben, zuordnen = false) {
+	if (!ist_uuid(id)) throw new EingabeFehler('Ungültige Kennung.');
+	const ersatz_geaendert = await db.transaction(async (tx) => {
+		const [s] = await tx.select().from(apiSchluessel).where(eq(apiSchluessel.id, id)).for('update');
+		if (!s) throw new EingabeFehler('Diesen Schlüssel gibt es nicht mehr.', 404);
+		if (s.bereich !== 'haushalt' || s.fuer) throw new EingabeFehler('Für diesen Schlüssel gibt es keine Freigaben.', 403);
+		if (freigaben_stand(s.freigaben) !== vorher) throw inzwischen_anders();
+		await tx.update(apiSchluessel).set({ freigaben }).where(eq(apiSchluessel.id, id));
+		if (s.freigaben === null) {
+			const [alt] = await tx.select({ dienst: verbindung.dienst }).from(verbindung).where(ohne_zuordnung).for('update');
+			if (!!alt !== zuordnen) throw inzwischen_anders();
+			if (alt) await tx.update(verbindung).set({ ersatzSchluessel: id }).where(ohne_zuordnung);
+		}
+		if (freigaben.ersatzweg) return zuordnen;
+		const weg = await tx.delete(verbindung).where(eq(verbindung.ersatzSchluessel, id)).returning({ dienst: verbindung.dienst });
+		return weg.length > 0;
+	});
+	stroeme_schliessen(absender_kennung(id));
+	if (ersatz_geaendert) verbindungen_vergessen('ersatz');
+}
+
+/** Zwischen Einlass und Öffnen des Stroms können sich die Freigaben geändert haben. */
+export async function strom_erlaubt(s: Treffer) {
+	const [jetzt] = await db.select({ freigaben: apiSchluessel.freigaben }).from(apiSchluessel).where(eq(apiSchluessel.id, s.id));
+	return !!jetzt && freigaben_stand(jetzt.freigaben) === freigaben_stand(s.freigaben ?? null);
+}
+
+export const darf = (s: Treffer | undefined, was: Freigabe) => s?.freigaben == null || s.freigaben[was] === true;
+
+export function verlangen(s: Treffer | undefined, was: Freigabe) {
+	if (!darf(s, was)) throw new EingabeFehler('Diese Aktion ist für den Schlüssel nicht freigegeben.', 403);
 }
 
 export const absender_kennung = (schluessel_id: string) => `schluessel:${schluessel_id}`;
@@ -115,6 +161,8 @@ export const klopfschluessel_loeschen = () => weg(eq(apiSchluessel.bereich, 'klo
 export async function schluessel_widerrufen(id: string): Promise<boolean> {
 	if (!ist_uuid(id)) return false;
 	const ids = await weg(eq(apiSchluessel.id, id), db);
+	// Mit dem Schlüssel löscht die Datenbank auch seinen Ersatzweg.
+	if (ids.length) verbindungen_vergessen('ersatz');
 	await verstummen(ids);
 	return ids.length > 0;
 }
@@ -176,7 +224,7 @@ export async function am_schluessel_vergessen(): Promise<void> {
 	await db.update(apiSchluessel).set({ alertmanager: false }).where(eq(apiSchluessel.alertmanager, true));
 }
 
-export type Treffer = { id: string; name: string; bereich: Bereich; fuer: string | null };
+export type Treffer = { id: string; name: string; bereich: Bereich; fuer: string | null; freigaben?: Freigaben | null };
 
 function gleich(a: string, b: string) {
 	const x = Buffer.from(hash(a));
@@ -202,7 +250,7 @@ export async function schluessel_aufloesen(klartext: string, { probe = false } =
 		await db.update(apiSchluessel).set({ zuletztBenutztAm: new Date() }).where(eq(apiSchluessel.id, s.id));
 		if (s.fuer && !probe) await fuer_widerrufen(and(eq(apiSchluessel.fuer, s.fuer), aelter_als(s.id), sql`${apiSchluessel.angelegtAm} < now() - interval '2 minutes'`));
 	}
-	return { id: s.id, name: s.name, bereich: ist_bereich(s.bereich) ? s.bereich : 'lesen', fuer: s.fuer };
+	return { id: s.id, name: s.name, bereich: ist_bereich(s.bereich) ? s.bereich : 'lesen', fuer: s.fuer, freigaben: s.freigaben };
 }
 
 /** Der Schlüssel aus `Authorization: Bearer …`, sonst `null`. */

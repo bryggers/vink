@@ -14,6 +14,7 @@
  * - `stummschaltung` benutzt Vink nur, wenn kein Alertmanager verbunden
  *   ist; sonst liegen Stummschaltungen dort.
  */
+import type { Freigaben } from '../../freigaben';
 import { sql } from 'drizzle-orm';
 import {
 	boolean,
@@ -286,6 +287,8 @@ export const auftrag = pgTable('auftrag', {
 export const verbindung = pgTable('verbindung', {
 	/** `alertmanager`, `regeln`, `messwerte` oder `ersatz`. */
 	dienst: text('dienst').primaryKey(),
+	/** Der Ersatzweg aus Home Assistant endet mit dem Schlüssel, der ihn eingerichtet hat. */
+	ersatzSchluessel: uuid('ersatz_schluessel').references(() => apiSchluessel.id, { onDelete: 'cascade' }),
 	url: text('url').notNull(),
 	/** Bearer-Token. Liegt im Klartext hier: Vink muss es vorzeigen können. */
 	token: text('token'),
@@ -304,8 +307,10 @@ export const apiSchluessel = pgTable('api_schluessel', {
 	hash: text('hash').notNull().unique(),
 	/** Die ersten Zeichen, zum Wiedererkennen. */
 	anfang: text('anfang').notNull(),
-	/** `melden` (Alarme schicken), `lesen` (nur GET unter /api/v1/) oder `haushalt` (alles unter /api/v1/). */
+	/** `melden` (Alarme schicken), `lesen` (nur GET unter /api/v1/) oder `haushalt` (nach Freigaben). */
 	bereich: text('bereich').notNull(),
+	/** Nur bei eingeschränkten Haushaltsschlüsseln. Ohne Eintrag gilt der bisherige Bereich. */
+	freigaben: jsonb('freigaben').$type<Freigaben>(),
 	/** Beim Verbinden für eine App ausgestellt (lib/server/verbund.ts), etwa `pleje`. Leer = von Hand angelegt. */
 	fuer: text('fuer'),
 	/** Damit meldet sich der verbundene Alertmanager: Ein Alarm kam damit an und stand zugleich in dessen Liste (lib/server/eingang.ts). */

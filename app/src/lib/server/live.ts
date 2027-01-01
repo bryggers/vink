@@ -97,16 +97,17 @@ export function ereignisstrom(
 			steuerung.enqueue('retry: 5000\n\n');
 			const wartet: { text: string; ersetzbar: boolean }[] = [];
 			let stockt = 0;
+			let geprueft = false;
 			nachreichen = () => {
 				stockt = 0;
-				while (wartet.length && steuerung.desiredSize! > 0) steuerung.enqueue(wartet.shift()!.text);
+				while (geprueft && wartet.length && steuerung.desiredSize! > 0) steuerung.enqueue(wartet.shift()!.text);
 			};
 			const senden = (x: { name: string; daten: unknown } | null | undefined, ersetzbar = false) => {
 				if (!x) return;
 				const i = ersetzbar ? wartet.findIndex((w) => w.ersetzbar) : -1;
 				if (i >= 0) wartet.splice(i, 1);
 				wartet.push({ text: `event: ${x.name}\ndata: ${JSON.stringify(x.daten)}\n\n`, ersetzbar });
-				if (steuerung.desiredSize! > 0) nachreichen();
+				if (geprueft && steuerung.desiredSize! > 0) nachreichen();
 				else if (wartet.length > RUECKSTAU) schliessen();
 			};
 			const abmelden = anmelden((e) => senden(uebersetzen(e), e.art === 'aenderung'));
@@ -125,12 +126,18 @@ export function ereignisstrom(
 			stroeme.set(schliessen, wem);
 			aufraeumen = () => {
 				abmelden();
+				wartet.length = 0;
 				stroeme.delete(schliessen);
 				clearInterval(puls);
 			};
 			senden(anfang?.());
 			signal.addEventListener('abort', schliessen);
-			void gilt().then((ja) => ja || schliessen(), schliessen);
+			// Erst nach der Prüfung senden, auch wenn zwischenzeitlich eine Mitteilung kam.
+			void gilt().then((ja) => {
+				if (!ja) return schliessen();
+				geprueft = true;
+				nachreichen();
+			}, schliessen);
 		},
 		pull: () => nachreichen(),
 		cancel: () => aufraeumen()

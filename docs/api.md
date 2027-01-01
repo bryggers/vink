@@ -13,7 +13,7 @@ Vink zeigt einen Schlüssel nur einmal und speichert nur seinen Hash. Er
 |---|---|---|
 | `melden` | Alertmanager, Grafana, App oder Skript | `POST /eingang`, `PUT /api/v1/alarme`, `GET /api/v1/info`. Pleje mit dem Schlüssel aus dem [Verbund](#verbund) auch `GET /api/v1/verbund`, dort nur die eigene Verbindung |
 | `lesen` | Nur lesen | jedes `GET` unter `/api/v1/`, `GET /metrics` |
-| `haushalt` | Home Assistant, Pleje, voller Zugriff | alles davon, dazu Stummschalten, Wartung und Verbund |
+| `haushalt` | Home Assistant, Pleje, voller Zugriff | mit `freigaben` nur die [ausgewählten Rechte](#freigaben-für-home-assistant), sonst alles davon, dazu Stummschalten, Wartung und Verbund |
 | `klopfen` | (von selbst, beim [Anklopfen](#anklopfen)) | nur, sich zu verbinden, fünf Minuten lang |
 
 `POST`, `PUT` und `DELETE` brauchen `Content-Type: application/json`, auch
@@ -27,7 +27,7 @@ passt:
 |---|---|
 | 400 | Körper nicht lesbar oder unvollständig |
 | 401 | Schlüssel fehlt oder gilt nicht mehr |
-| 403 | Schlüssel hat den falschen Bereich, oder `Content-Type: application/json` fehlt |
+| 403 | Bereich oder Freigabe fehlt, oder `Content-Type: application/json` fehlt |
 | 404 | Das gibt es nicht (mehr) |
 | 409 | Geht so gerade nicht, etwa weil der Alarm schon behoben ist |
 | 413 | Zu viele Alarme auf einmal, oder mehr als 4 MB |
@@ -35,6 +35,50 @@ passt:
 | 429 | Es hat gerade zu oft geklopft (Anklopfen) |
 | 500 | Vink konnte es gerade nicht verarbeiten, später noch einmal versuchen |
 | 503 | Alertmanager ist nicht erreichbar, dort liegen die Stummschaltungen. Bei `/eingang`: Gerade ist niemand zu erreichen, später noch einmal versuchen |
+
+## Freigaben für Home Assistant
+
+Bei einer neuen Kopplung gibt `GET /api/v1/info` neben `"bereich": "haushalt"`
+die Freigaben dieses Schlüssels zurück. Voreingestellt ist diese Auswahl.
+
+```json
+{
+  "freigaben": {
+    "details": false, "verlauf": false, "melden": true, "stumm": false,
+    "wartung": false, "kritisch": false, "ersatzweg": false, "pleje": false
+  }
+}
+```
+
+Auch mit achtmal `false` bleiben `info`, die aktiven Alarme samt Zahlen,
+`GET /api/v1/stumm` und der Ereignisstrom lesbar. Für alles Weitere prüft
+Vink die Freigaben bei jeder Anfrage. Fehlt eine, antwortet Vink mit 403.
+
+| Freigabe | Erlaubt |
+|---|---|
+| `details` | Alarmnamen, Titel, Texte, Labels, Links und Angaben zu Stummschaltungen lesen |
+| `verlauf` | `?zustand=alle` und einzelne behobene Alarme lesen |
+| `melden` | Nur den eigenen Stand mit `PUT /api/v1/alarme` melden |
+| `stumm` | Alarme stummschalten und Stummschaltungen aufheben. Für das Aufheben einer Wartung unter `/stumm/{id}` braucht es zusätzlich `wartung` |
+| `wartung` | Wartung beginnen und beenden |
+| `kritisch` | Zusätzlich zu `stumm` oder `wartung` auch Kritisches stummschalten |
+| `ersatzweg` | Unter `/verbund` Home Assistant samt Ersatzweg lesen, eintragen und trennen |
+| `pleje` | Unter `/verbund` Pleje lesen, vermitteln und trennen. Einen weiteren Schlüssel anfordern kann Home Assistant damit nicht |
+
+Ohne `details` enthalten Alarme nur `id`, `schwere`, `zustand`, `stumm`, `beginn`,
+`ende`, `von_dir` sowie leere Werte für `name`, `titel` und `labels` (`{}`).
+Bei Stummschaltungen fehlen `titel`, `wer` und `anlass`. Das Ereignis
+`mitteilung` enthält nur `art`, `schwere`, `feuernd`, `behoben` und `alarm_ids`.
+Am Ersatzweg bleiben Status und Schwere der Alarme. Auch im Verlauf gelten diese Grenzen.
+
+Ohne `kritisch` lehnt Vink eine Stummschaltung ab, die aktive kritische Alarme
+träfe, auch nach Namen oder für eine ganze Gruppe. Künftige kritische Alarme
+bleiben laut. `GET /api/v1/verbund` zeigt nur die freigegebenen Verbindungen.
+`/eingang` und `/metrics` bleiben für eingeschränkte Schlüssel gesperrt.
+
+Ändert jemand die Freigaben, schließt Vink die Ereignisströme dieses Schlüssels.
+Beim Neuverbinden die Freigaben mit `/info` neu lesen. Fehlt `freigaben`,
+gilt der volle Umfang des jeweiligen Bereichs.
 
 ## `PUT /api/v1/alarme`: den Stand melden
 
@@ -303,7 +347,7 @@ es trotzdem.
 Mit `{"action":"start","app":"vink"}` erhält die Integration eine sechsstellige
 Zahl (`user_code`), einen geheimen `device_code` und die Frist `expires_in` in
 Sekunden. Nur die Zahl steht im Link `/home-assistant?code=123456`.
-Den Zugriff bestätigt die angemeldete Person in der App.
+Die angemeldete Person wählt in Vink die [Freigaben](#freigaben-für-home-assistant) und bestätigt den Zugriff.
 
 Mit `{"action":"redeem","app":"vink","device_code":"…"}` erhält die Integration
 einmalig `api_key` für den Bereich `haushalt`. Bis zur Freigabe antwortet die

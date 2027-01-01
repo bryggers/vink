@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { ansagen } from '#lib/ansage';
+	import HaFreigaben from '#lib/components/HaFreigaben.svelte';
 	import Anmeldeseite from '#lib/components/Anmeldeseite.svelte';
 	import { nach_safari } from '#lib/nach_safari';
 	import type { ActionData, PageData } from './$types';
@@ -28,10 +29,11 @@
 		<a class="neben" href="/">Zurück zu Vink</a>
 	</Anmeldeseite>
 {:else if data.anfrage}
-	<Anmeldeseite titel="Home Assistant verbinden?" text="Home Assistant darf Alarme melden und stummschalten und die Wartung in Vink steuern.">
+	<Anmeldeseite titel="Home Assistant verbinden?">
 		<strong class="zahl">{data.anfrage.zahl}</strong>
 		<p>Erlaube den Zugriff nur, wenn du die Einrichtung selbst gestartet hast und Home Assistant dieselbe Zahl zeigt.</p>
-		<form method="POST" use:enhance={() => {
+		<form method="POST" use:enhance={({ cancel }) => {
+			if (sendet) return cancel();
 			sendet = true;
 			return async ({ update }) => {
 				try { await update(); } finally { sendet = false; }
@@ -39,8 +41,11 @@
 		}}>
 			<input type="hidden" name="id" value={data.anfrage.id} />
 			<input type="hidden" name="zahl" value={data.anfrage.zahl} />
-			<button class="haupt" name="wahl" value="ja" disabled={sendet}>Erlauben</button>
-			<button class="neben" name="wahl" value="nein" disabled={sendet}>Ablehnen</button>
+			{#key data.anfrage.id}
+				<HaFreigaben ruht={sendet} />
+			{/key}
+			<button class="haupt" name="wahl" value="ja" aria-disabled={sendet}>Erlauben</button>
+			<button class="neben" name="wahl" value="nein" aria-disabled={sendet}>Ablehnen</button>
 		</form>
 		{#if form?.fehler}<p role="alert">{form.fehler}</p>{/if}
 	</Anmeldeseite>

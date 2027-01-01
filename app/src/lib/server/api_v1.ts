@@ -4,7 +4,7 @@
  */
 import { json, type RequestEvent } from '@sveltejs/kit';
 import { ueberschrift, zeile } from '#lib/alarm';
-import { absender_kennung } from './api_schluessel';
+import { absender_kennung, darf } from './api_schluessel';
 import type { Alarm } from './db/schema';
 import { EingabeFehler } from './fehler';
 import { speicherbar } from './text';
@@ -70,16 +70,13 @@ export const wer = (e: RequestEvent) => e.locals.schluessel?.name ?? e.locals.be
 /** So sieht ein Alarm nach außen aus. */
 export const alarm_json = (a: Alarm, e: RequestEvent) => ({
 	id: a.id,
-	name: a.name,
-	titel: ueberschrift(a),
-	text: zeile(a),
 	schwere: a.schwere,
 	zustand: a.zustand,
 	stumm: a.unterdrueckt,
 	beginn: a.beginn.toISOString(),
 	ende: a.ende?.toISOString() ?? null,
-	labels: a.labels,
 	von_dir: Boolean(e.locals.schluessel) && a.absender === absender_kennung(e.locals.schluessel!.id),
-	link: `${e.url.origin}/alarm/${a.id}`,
-	pfad: `/alarm/${a.id}`
+	...(darf(e.locals.schluessel, 'details')
+		? { name: a.name, titel: ueberschrift(a), text: zeile(a), labels: a.labels, link: `${e.url.origin}/alarm/${a.id}`, pfad: `/alarm/${a.id}` }
+		: { name: '', titel: '', labels: {} })
 });

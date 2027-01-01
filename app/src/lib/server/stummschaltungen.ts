@@ -319,10 +319,11 @@ const laufende_eine = async (id: string) => (await stummschaltungen()).find((s) 
  * nur, wenn sie noch genau so gilt, wie man sie selbst gesetzt hat: Was jemand
  * inzwischen daran geändert hat, gehört ihm.
  */
-export function aufheben(id: string, bis?: Date): Promise<boolean> {
+export function aufheben(id: string, bis?: Date, pruefe?: (s: Stummschaltung) => void): Promise<boolean> {
 	return der_reihe_nach(async () => {
 		const s = await laufende_eine(id);
 		if (!s || (bis && !(Math.abs(Date.parse(s.endsAt) - bis.getTime()) <= 1000))) return false;
+		pruefe?.(s);
 		await sicher_aendern(
 			async () => {
 				await (await ablage()).aufheben(id);

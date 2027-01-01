@@ -132,9 +132,17 @@
 						<div class="haupt">Home Assistant</div>
 						{#if ha.link}<div class="neben">{ohne_schema(ha.link)}</div>{/if}
 					</div>
-					<span class="wert">{ha.verbunden ? 'verbunden' : 'nicht verbunden'}</span>
+					<span class="wert">{ha.verbunden ? 'verbunden' : data.zugang ? 'Zugriff erlaubt' : 'nicht verbunden'}</span>
 				</div>
 			</li>
+			{#if ha.verbunden || data.zugang}
+				<li>
+					<a class="zeile" href="/einstellungen/schluessel">
+						<span class="haupt">Freigaben und Schlüssel</span>
+						<span class="winkel"><Symbol name="winkel-rechts" groesse="0.9em" /></span>
+					</a>
+				</li>
+			{/if}
 			{#if ha.verbunden}
 				{#if ha.anderer_ersatzweg}
 					<li>
@@ -158,10 +166,10 @@
 			{/if}
 		</ul>
 		<p class="fuss">
-			{#if ha.verbunden}
-				Home Assistant sieht, was hier aktiv ist, kann stummschalten und eigene Alarme melden. Was genau, steht dort in der Integration „Vink“.
+			{#if ha.verbunden || data.zugang}
+				Unter „Schlüssel“ legst du für jeden Zugang fest, was Home Assistant lesen und ändern darf.
 			{:else}
-				Vergleiche die Zahl in beiden Apps und erlaube den Zugriff. Danach kann Home Assistant selbst Alarme melden und stummschalten.
+				Vergleiche die Zahl in beiden Apps und wähle, was Home Assistant darf.
 			{/if}
 		</p>
 	</section>
@@ -172,7 +180,7 @@
 
 <Aktionsblatt
 	offen={ha_trennen}
-	nachricht="Der Schlüssel gilt weiter. Endgültig getrennt ist die Verbindung erst, wenn die Integration in Home Assistant gelöscht ist."
+	nachricht="Der Schlüssel gilt weiter. Um den Zugriff zu beenden, widerrufe ihn unter „Schlüssel“."
 	aktionen={[{ text: 'Verbindung trennen', zerstoerend: true, tun: () => void trennen() }]}
 	onabbrechen={() => (ha_trennen = false)}
 />

@@ -6,6 +6,8 @@
 	 * dem man ihn braucht.
 	 */
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
+	import HaFreigaben from '#lib/components/HaFreigaben.svelte';
+	import { freigaben_stand } from '#lib/freigaben';
 	import Formblatt from '#lib/components/Formblatt.svelte';
 	import Kurz from '#lib/components/Kurz.svelte';
 	import Seite from '#lib/components/Seite.svelte';
@@ -30,6 +32,10 @@
 	let neu = $state.raw<Neu[]>([]);
 	/** Was davon schon dastand, als sich das Blatt öffnete. Das macht dem nächsten Platz. */
 	let gesehen: Neu[] = [];
+	let zugang = $state.raw<(typeof data.schluessel)[number] | null>(null);
+	let zuordnen = $state(false);
+	let sichert = $state(false);
+	let zugangsfehler = $state('');
 	let widerrufen = $state<{ id: string; name: string; anfang: string } | null>(null);
 	/** Solange nicht klar ist, ob einer angelegt wurde, ruht der Knopf. Warum, steht so lange da, auch wenn jemand weitertippt oder das Blatt inzwischen zu war. */
 	let unklar = $state<string | null>(null);
@@ -47,7 +53,28 @@
 		blatt = true;
 	}
 
-	async function anlegen(e: SubmitEvent) {
+	function felder(form: HTMLFormElement) {
+		return Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v)]));
+	}
+
+	async function sichern(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
+		e.preventDefault();
+		const s = zugang;
+		if (sichert || !s) return;
+		sichert = true;
+		const r = await aktion('/einstellungen/schluessel?/freigaben', {
+			id: s.id, vorher: freigaben_stand(s.freigaben), ...felder(e.currentTarget)
+		});
+		sichert = false;
+		if (!r.ok && zugang === s && !r.unklar) zugangsfehler = r.fehler;
+		else {
+			if (zugang === s) zugang = null;
+			hinweis_zeigen({ text: r.ok ? 'Freigaben gesichert' : r.fehler });
+		}
+		await aktualisieren();
+	}
+
+	async function anlegen(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		e.preventDefault();
 		if (sendet || unklar) return;
 		sendet = true;
@@ -55,7 +82,7 @@
 		const bekannt = new Set(data.schluessel.map((s) => s.id));
 		const fuer = wofuer;
 		const noch_hier = oeffnung.diese();
-		const r = await aktion<{ klartext: string }>('/einstellungen/schluessel?/anlegen', { name: n, bereich: WOFUER[fuer].bereich });
+		const r = await aktion<{ klartext: string }>('/einstellungen/schluessel?/anlegen', { name: n, bereich: WOFUER[fuer].bereich, wofuer: fuer, ...felder(e.currentTarget) });
 		if (!r.ok) {
 			if (noch_hier()) fehler = r.fehler;
 			else hinweis_zeigen({ text: r.fehler });
@@ -136,7 +163,7 @@
 						<div class="inhalt" {...EIN_SATZ}>
 							<div class="haupt">{s.name}</div>
 							<div class="neben">
-								{s.bereich === 'melden' ? 'Meldet Alarme' : s.bereich === 'lesen' ? 'Liest nur' : 'Voller Zugriff'}&nbsp;· {s.anfang}…&nbsp;·
+								{s.freigaben ? 'Eingeschränkt' : s.bereich === 'melden' ? 'Meldet Alarme' : s.bereich === 'lesen' ? 'Liest nur' : 'Voller Zugriff'}&nbsp;· {s.anfang}…&nbsp;·
 								<Kurz text={s.zuletztBenutztAm ? `zuletzt ${vor(s.zuletztBenutztAm)}` : `noch nie benutzt, seit ${zeitpunkt(s.angelegtAm)}`} />
 							</div>
 						</div>
@@ -146,6 +173,15 @@
 							<button class="text-knopf" type="button" aria-label="Widerrufen: {s.name}" onclick={() => (widerrufen = s)}>Widerrufen</button>
 						{/if}
 					</div>
+					{#if s.bereich === 'haushalt' && !s.fuer}
+						<button class="zeile knopf" type="button" aria-label="Freigaben für {s.name}, {s.anfang}" aria-disabled={sichert}
+							onclick={() => {
+								if (sichert) return;
+								zugangsfehler = '';
+								zuordnen = data.alter_ersatzweg && !s.freigaben;
+								zugang = s;
+							}}>{s.freigaben ? 'Freigaben ändern' : 'Zugriff einschränken'} …</button>
+					{/if}
 				</li>
 			{/each}
 			{#if data.fester}
@@ -166,7 +202,7 @@
 	</section>
 </Seite>
 
-<Formblatt offen={blatt} ruht={!name.trim()} tippen titel="Schlüssel" klein onschliessen={() => (blatt = false)}>
+<Formblatt offen={blatt} ruht={!name.trim()} tippen titel="Schlüssel" klein={wofuer !== 'home_assistant'} onschliessen={() => (blatt = false)}>
 	{#snippet links()}
 		<button type="button" class="kopfknopf" onclick={() => (blatt = false)}>Abbrechen</button>
 	{/snippet}
@@ -186,12 +222,38 @@
 				<input class="blatt-feld" type="text" bind:value={name} placeholder={WOFUER[wofuer].name} maxlength="60" autocomplete="off" />
 			</label>
 		</div>
+		{#if wofuer === 'home_assistant'}
+			<HaFreigaben ruht={sendet} />
+		{/if}
 		{#if fehler ?? unklar}
 			<p class="blatt-fussnote blatt-fehler" role="alert">{fehler ?? unklar}</p>
 		{:else}
 			<p class="blatt-fussnote">{WOFUER[wofuer].erklaerung}</p>
 		{/if}
 	</form>
+</Formblatt>
+
+<Formblatt fragt offen={zugang !== null} titel="Freigaben" onschliessen={() => (zugang = null)}>
+	{#snippet links(weg)}
+		<button type="button" class="kopfknopf" onclick={weg}>Abbrechen</button>
+	{/snippet}
+	{#snippet rechts()}
+		<button type="submit" form="freigaben" class="kopfknopf fett" aria-disabled={sichert}>Sichern</button>
+	{/snippet}
+	{#if zugang}
+		<form id="freigaben" onsubmit={sichern}>
+			<h3>{zugang.name} · {zugang.anfang}…</h3>
+			{#if !zugang.freigaben}
+				<p class="blatt-fussnote">Mit „Sichern“ gilt dieser Schlüssel nur noch für Home Assistant. Webhooks an Vink und der Abruf von Metriken brauchen dann einen eigenen Schlüssel.</p>
+			{/if}
+			{#if zuordnen}
+				<input type="hidden" name="zuordnen" value="ja" />
+				<p class="blatt-fussnote">Der bisherige Ersatzweg von Home Assistant hat noch keinen zugeordneten Schlüssel. Beim Sichern gehört er zu diesem Schlüssel. Lässt du den Ersatzweg aus, trennt Vink ihn.</p>
+			{/if}
+			<HaFreigaben auswahl={zugang.freigaben ?? undefined} ruht={sichert} />
+			{#if zugangsfehler}<p role="alert" class="blatt-fussnote blatt-fehler">{zugangsfehler}</p>{/if}
+		</form>
+	{/if}
 </Formblatt>
 
 <Aktionsblatt

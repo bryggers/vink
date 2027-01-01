@@ -62,8 +62,7 @@ const offen = [
 const unter = (pfad: string, wurzel: string) => pfad === wurzel || pfad.startsWith(`${wurzel}/`);
 
 /**
- * Wege für Programme und welcher Bereich dort genügt; `haushalt` darf
- * überall hin. `null` heißt: kein solcher Weg. Prüfen, ob sich der
+ * Wege für Programme und welcher Bereich dort genügt. `null` heißt: kein solcher Weg. Prüfen, ob sich der
  * Schlüssel eignet, darf jeder (`GET /api/v1/info`). Der vom Anklopfen
  * taugt nur dafür und zum Verbinden.
  */
@@ -76,6 +75,15 @@ function verlangt(pfad: string, methode: string): Bereich[] | null {
 	// Eine verbundene App darf ihre eigene Verbindung erneuern und trennen. Ob es ihre ist, prüft der Weg.
 	if (unter(pfad, '/api/v1/verbund')) return ['melden', 'haushalt', 'klopfen'];
 	return pfad === '/api/v1/alarme' && methode === 'PUT' ? ['melden', 'haushalt'] : ['haushalt'];
+}
+
+// Neue Wege sind für eingeschränkte Schlüssel erst nach ausdrücklicher Freigabe offen.
+// Welche Angaben und Aktionen erlaubt sind, prüfen die einzelnen Wege.
+function ha_weg(pfad: string, methode: string) {
+	if (methode === 'GET' || methode === 'HEAD') return /^\/api\/v1\/(info|alarme(?:\/[0-9]+)?|stumm|ereignisse|verbund)$/.test(pfad);
+	if (methode === 'PUT') return pfad === '/api/v1/alarme';
+	if (methode === 'POST') return /^\/api\/v1\/(stumm|wartung|verbund)$/.test(pfad);
+	return methode === 'DELETE' && /^\/api\/v1\/(stumm\/[^/]+|wartung|verbund\/[^/]+)$/.test(pfad);
 }
 
 /** Niemand rahmt Vink ein, um einen Tipp auf „Stummschalten“ zu stehlen. */
@@ -118,6 +126,9 @@ const einlassen: Handle = async ({ event, resolve }) => {
 			const eigene_verbindung = treffer.fuer === 'pleje' && treffer.bereich === 'melden' && pfad === '/api/v1/verbund' && event.request.method === 'GET';
 			if (!programm.includes(treffer.bereich) && !eigene_verbindung) {
 				return json({ fehler: `Dafür braucht es einen Schlüssel mit dem Bereich ${programm.flatMap((b) => (b === 'klopfen' ? [] : BEREICH_TEXT[b])).join(' oder ')}.` }, { status: 403 });
+			}
+			if (treffer.freigaben && !ha_weg(pfad, event.request.method)) {
+				return json({ fehler: 'Dieser Weg ist für den Schlüssel nicht freigegeben.' }, { status: 403 });
 			}
 			if (alarme) abgewiesen_vorbei(absender(adresse_von(event)));
 			event.locals.schluessel = treffer;

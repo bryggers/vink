@@ -8,7 +8,7 @@
  * ist, hat Vorrang; wer dort trennt, bekommt wieder den Wert aus der
  * Umgebung.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
 	ALERTMANAGER_TOKEN,
 	ALERTMANAGER_URL,
@@ -24,7 +24,7 @@ import {
 import { regeln_lesen } from '#lib/regeln';
 import { AbrufFehler, abrufen, adresse_zeigen, json_abrufen, type Ziel } from './abruf';
 import { db } from './db';
-import { verbindung } from './db/schema';
+import { apiSchluessel, verbindung } from './db/schema';
 import { EingabeFehler } from './fehler';
 import { fremde_stelle, keine_antwort } from './woran';
 
@@ -36,6 +36,7 @@ export type Zugang = Ziel & {
 	/** Adresse derselben Oberfläche im Browser, für Links. */
 	link: string | null;
 	aus: 'app' | 'umgebung';
+	ersatzSchluessel?: string;
 };
 
 const UMGEBUNG: Record<Dienst, { url?: string; token?: string; link?: string }> = {
@@ -57,7 +58,7 @@ async function lesen(): Promise<Map<Dienst, Zugang>> {
 		if (u.url) aus.set(d, { url: u.url, token: u.token ?? null, link: u.link ?? null, aus: 'umgebung' });
 	}
 	for (const z of await db.select().from(verbindung)) {
-		if (ist_dienst(z.dienst)) aus.set(z.dienst, { url: z.url, token: z.token, link: z.link, aus: 'app' });
+		if (ist_dienst(z.dienst)) aus.set(z.dienst, { url: z.url, token: z.token, link: z.link, aus: 'app', ...(z.ersatzSchluessel ? { ersatzSchluessel: z.ersatzSchluessel } : {}) });
 	}
 	return aus;
 }
@@ -81,6 +82,19 @@ export async function zugang(d: Dienst): Promise<Zugang | null> {
 		speicher = undefined;
 		throw f;
 	}
+}
+
+/** Kurz vor dem Versand prüfen. In der Warteschlange kann sich der Zugang geändert haben. */
+export async function ersatz_details(z: Zugang): Promise<boolean> {
+	if (!z.ersatzSchluessel) {
+		if (await zugang('ersatz') !== z) throw new EingabeFehler('Der Ersatzweg hat sich inzwischen geändert.', 409);
+		return true;
+	}
+	const [s] = await db.select({ freigaben: apiSchluessel.freigaben }).from(verbindung)
+		.innerJoin(apiSchluessel, eq(apiSchluessel.id, verbindung.ersatzSchluessel))
+		.where(and(eq(verbindung.dienst, 'ersatz'), eq(verbindung.url, z.url), eq(apiSchluessel.id, z.ersatzSchluessel)));
+	if (!s || (s.freigaben !== null && !s.freigaben.ersatzweg)) throw new EingabeFehler('Der Ersatzweg ist nicht mehr freigegeben.', 403);
+	return s.freigaben === null || s.freigaben.details === true;
 }
 
 /** Fürs Anzeigen: ohne Token und Passwort. */
@@ -185,18 +199,27 @@ function probe_eingang() {
 export type NeueVerbindung = { url: string; token: string | null; link: string | null };
 
 /** Prüft und sichert. Ohne neues Token gilt das alte, solange die Adresse dieselbe bleibt. */
-export async function verbinden(d: Dienst, neu: NeueVerbindung): Promise<string> {
+export async function verbinden(d: Dienst, neu: NeueVerbindung, ersatzSchluessel?: string): Promise<string> {
 	const alt = await zugang(d);
 	// Das Passwort in einer unveränderten Adresse kommt nie in den Browser zurück.
-	const url = alt && neu.url.trim() === adresse_zeigen(alt.url) ? alt.url : adresse_lesen(neu.url);
+	const url = !ersatzSchluessel && alt && neu.url.trim() === adresse_zeigen(alt.url) ? alt.url : adresse_lesen(neu.url);
 	const [vorher, jetzt] = [alt && new URL(alt.url), new URL(url)];
 	// Von https auf http nicht: Dort ginge es unverschlüsselt durchs Netz.
 	const dasselbe = vorher?.host === jetzt.host && !(vorher.protocol === 'https:' && jetzt.protocol === 'http:');
-	const token = neu.token?.trim() || (dasselbe ? alt?.token ?? null : null);
+	const token = ersatzSchluessel ? null : neu.token?.trim() || (dasselbe ? alt?.token ?? null : null);
 	const link = neu.link?.trim() ? adresse_lesen(neu.link, 'Die Adresse im Browser') : null;
 	const befund = await verbindung_pruefen(d, { url, token });
-	const werte = { url, token, link, geaendertAm: new Date() };
-	await db.insert(verbindung).values({ dienst: d, ...werte }).onConflictDoUpdate({ target: verbindung.dienst, set: werte });
+	// Beim Sichern derselben Adresse unter Quellen bleiben die Freigaben erhalten.
+	const zuordnung = ersatzSchluessel ?? (alt?.url === url ? alt.ersatzSchluessel : null) ?? null;
+	const werte = { url, token, link, ersatzSchluessel: zuordnung, geaendertAm: new Date() };
+	await db.transaction(async (tx) => {
+		// Während der Probe kann der Zugang entzogen worden sein.
+		if (zuordnung) {
+			const [s] = await tx.select().from(apiSchluessel).where(eq(apiSchluessel.id, zuordnung)).for('update');
+			if (!s || (s.freigaben !== null && !s.freigaben.ersatzweg)) throw new EingabeFehler('Der Ersatzweg ist nicht mehr freigegeben.', 403);
+		}
+		await tx.insert(verbindung).values({ dienst: d, ...werte }).onConflictDoUpdate({ target: verbindung.dienst, set: werte });
+	});
 	verbindungen_vergessen(d);
 	// Beim Ersatzweg steckt das Geheimnis meist im Pfad (…/api/webhook/<Kennung>).
 	console.log(`[verbindung] ${d}: ${d === 'ersatz' ? new URL(url).origin : adresse_zeigen(url)} (${befund}).`);

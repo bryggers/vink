@@ -14,7 +14,7 @@
  * Entwarnungen will.
  *
  * Der Ersatzweg: Ist kein Gerät für Mitteilungen angemeldet, oder sind
- * alle gescheitert, die den Alarm wollten, geht der Eingang unverändert
+ * alle gescheitert, die den Alarm wollten, geht der Eingang
  * an einen Webhook (Einstellungen › Quellen › Ersatzweg). So geht vor der
  * ersten Anmeldung kein Alarm verloren, und ein kaputter Push-Weg fällt
  * nicht ins Leere.
@@ -39,8 +39,8 @@ import { alarm_steht, an_alle, eilig, empfaenger, ruhe_merken, sagt_alles, schla
 import { regeln_schweigen, regeln_zuletzt } from './regeln';
 import { reihe, reihen, schlange, type Posten } from './reihen';
 import { laufende_oder_gemerkte, stumm_durch } from './stummschaltungen';
-import { gemeinsam, marke, speicherbar, text_bauen, texte, type AmAlarm, type AmEingang, type Text } from './text';
-import { bei_wechsel, ersatz_name, zugang } from './verbindungen';
+import { gemeinsam, marke, schwerste, speicherbar, text_bauen, texte, type AmAlarm, type AmEingang, type Text } from './text';
+import { bei_wechsel, ersatz_details, ersatz_name, zugang } from './verbindungen';
 
 /** Alles vom selben Absender mit demselben Namen. Auf dem Handy steht davon nur die letzte Mitteilung. */
 type Art = Pick<Alarm, 'absender' | 'name'>;
@@ -92,12 +92,21 @@ function anstehen<T>(arten: string[], kritisch: boolean, tun: () => Promise<T>):
 }
 
 /** `null`: Es ist keiner eingerichtet. */
-async function ersatz(roh: string, eilt: boolean, arten: string[]): Promise<boolean | null> {
+async function ersatz(e: AmEingang, roh: string, eilt: boolean, arten: string[]): Promise<boolean | null> {
 	const z = await zugang('ersatz');
 	if (!z) return null;
 	const tun = async () => {
 		try {
-			await mit_geduld(z.url, 8000, (ms) => abrufen(z, '', { method: 'POST', headers: { 'content-type': 'application/json' }, body: roh, ms }));
+			// Aus dem ursprünglichen Webhook keine freien Felder übernehmen. Auch Gruppenschlüssel und Fingerabdrücke können Namen enthalten.
+			const body = await ersatz_details(z) ? roh : JSON.stringify({
+				version: '4',
+				status: e.status,
+				commonLabels: { severity: schwerste(e.alerts) },
+				commonAnnotations: {},
+				groupLabels: {},
+				alerts: e.alerts.map((a) => ({ status: a.status, labels: { severity: normale_schwere(a.labels.severity) }, annotations: {} }))
+			});
+			await mit_geduld(z.url, 8000, (ms) => abrufen(z, '', { method: 'POST', headers: { 'content-type': 'application/json' }, body, ms }));
 			return 'ja';
 		} catch (fehler) {
 			console.error(`[ersatz] ${ersatz_name()} nicht erreicht:`, (fehler as Error).message);
@@ -370,7 +379,7 @@ async function zustellen(e: AmEingang, absender: string, teile: Teil[], roh: str
 				ergebnis.gescheitert = true;
 			} else if (r.zugestellt === 0 && (an.wollen.length > 0 || an.angemeldet === 0)) {
 				if (an.wollen.length > 0) console.warn(`[eingang] Kein Gerät erreicht, nehme den Ersatzweg (${ersatz_name()}).`);
-				const ueber_ersatz = await ersatz(roh, eilig(anlass), stichworte);
+				const ueber_ersatz = await ersatz(e, roh, eilig(anlass), stichworte);
 				ergebnis.ersatz = ueber_ersatz === true;
 				// Ist weder ein Gerät noch ein Ersatzweg eingerichtet, gibt es niemanden, den Vink noch erreichen könnte.
 				ergebnis.gescheitert = ueber_ersatz === false || (ueber_ersatz === null && an.wollen.length > 0);

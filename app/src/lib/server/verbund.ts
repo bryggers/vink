@@ -9,11 +9,11 @@
  * Styr braucht keine eigene Verbindung: Vorrat und Einkaufsliste kommen
  * über Pleje an den Alarm (lib/server/pleje.ts).
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { EIGENE_ADRESSE } from '$app/env/private';
 import { adresse_glatt, ist_ha_panel, link_glatt, pleje_deuten, type PlejeStand } from '#lib/verbund';
 import { anfragen } from './abruf';
-import { aeltere_loeschen, FESTER, schluessel_anlegen, schluessel_da, schluessel_fuer_loeschen, schluessel_loeschen, schluessel_widerrufen, verbund_schluessel_aufraeumen, verbund_sperren, verstummen, type Treffer, type Tx } from './api_schluessel';
+import { aeltere_loeschen, FESTER, schluessel_anlegen, schluessel_da, schluessel_fuer_loeschen, schluessel_loeschen, schluessel_widerrufen, verbund_schluessel_aufraeumen, verbund_sperren, verlangen, verstummen, type Treffer, type Tx } from './api_schluessel';
 import { db } from './db';
 import { apiSchluessel, verbund } from './db/schema';
 import { EingabeFehler, inzwischen_anders } from './fehler';
@@ -96,7 +96,9 @@ export async function pleje_verbindung() {
 	return an && { ...an, instanzId: z!.instanzId };
 }
 
-export const ha_verbunden = async () => (await zeile('home_assistant')) !== undefined;
+// Eine Kopplung ohne Ersatzweg kommt ohne Eintrag im Verbund aus.
+export const ha_zugang = async () => (await db.$count(apiSchluessel, isNotNull(apiSchluessel.freigaben))) > 0;
+export const ha_verbunden = async () => (await zeile('home_assistant')) !== undefined || await ha_zugang();
 
 /** Eine Anfrage an Pleje. Umleitungen folgt sie nicht, der Schlüssel bleibt beim Ziel. */
 export function an_pleje(z: Pick<PlejeZugang, 'url' | 'schluessel'>, methode: 'GET' | 'POST' | 'DELETE', pfad: string, koerper?: unknown, ms = 8000, kopf: Record<string, string> = {}) {
@@ -393,6 +395,7 @@ const antwort = async (link: string | null) => ({ app: 'vink' as const, instanz_
 
 /** Ein Schlüssel, der nur melden darf, ändert höchstens die Verbindung der App, für die Vink ihn ausgestellt hat. */
 export function nur_fuer_sich(app: VerbundApp, s: Treffer | null | undefined) {
+	verlangen(s ?? undefined, app === 'pleje' ? 'pleje' : 'ersatzweg');
 	if (s && s.bereich !== 'haushalt' && s.fuer !== app) throw new EingabeFehler('Dieser Schlüssel darf nur seine eigene Verbindung ändern.', 403);
 }
 
@@ -445,15 +448,18 @@ async function ersatz_von_ha(z: Zeile | undefined) {
 }
 
 /** `app: "home_assistant"`: Die Integration meldet sich an, auf Wunsch mit einem Webhook als Ersatzweg. */
-export async function ha_annehmen(a: { link: string | null; ersatz_url: string | null; ersetzen: boolean }, eigene: string) {
+export async function ha_annehmen(a: { link: string | null; ersatz_url: string | null; ersetzen: boolean }, eigene: string, schluessel?: string) {
 	const von_dort = await ersatz_von_ha(await zeile('home_assistant'));
+	const jetzt = await zugang('ersatz');
+	const anderer = jetzt?.ersatzSchluessel && jetzt.ersatzSchluessel !== schluessel;
+	// Eine weitere Installation, die keinen Ersatzweg möchte, lässt den bestehenden in Ruhe.
+	if (anderer && !a.ersatz_url) return { ...(await antwort(eigener_link(eigene))), gegenseitig: true };
 	if (a.ersatz_url) {
-		const jetzt = await zugang('ersatz');
-		if (jetzt && jetzt.url !== a.ersatz_url && !von_dort && !a.ersetzen) {
+		if (!a.ersetzen && (anderer || (jetzt && jetzt.url !== a.ersatz_url && !von_dort))) {
 			throw new EingabeFehler('Vink hat schon einen anderen Ersatzweg.', 409);
 		}
 		// Schickt eine Probe und wirft, wenn Vink Home Assistant so nicht erreicht.
-		await verbindung_verbinden('ersatz', { url: a.ersatz_url, token: null, link: null });
+		await verbindung_verbinden('ersatz', { url: a.ersatz_url, token: null, link: null }, schluessel);
 	} else if (von_dort) await verbindung_trennen('ersatz');
 	const ersatzUrl = a.ersatz_url && ((await zugang('ersatz'))?.url ?? null);
 	await in_einem_zug((tx) => sichern('home_assistant', { link: a.link && adresse_glatt(a.link), gegenseitig: true, ersatzUrl }, tx));
@@ -474,7 +480,7 @@ export async function ha_annehmen(a: { link: string | null; ersatz_url: string |
  * nicht erfahren hat.
  */
 export function verbund_trennen(app: VerbundApp, mit?: Treffer | null, nur?: Welche, instanz?: string | null): Promise<boolean> {
-	if (app === 'home_assistant') return ha_trennen().then(() => true);
+	if (app === 'home_assistant') return ha_trennen(mit).then(() => true);
 	const lauf = pleje_trennen(mit, nur, instanz);
 	// Wer sich danach neu anmeldet, wartet, bis Pleje davon weiß. Sonst träfe es dort die neue Verbindung.
 	zuletzt = Promise.allSettled([zuletzt, lauf]);
@@ -504,7 +510,10 @@ async function pleje_trennen(mit?: Treffer | null, nur?: Welche, instanz?: strin
 	return dort && !von_dort ? absagen(dort) : true;
 }
 
-async function ha_trennen() {
+async function ha_trennen(mit?: Treffer | null) {
+	// Beim Entfernen eines älteren Eintrags kann schon ein anderer übernehmen.
+	const von = (await zugang('ersatz'))?.ersatzSchluessel;
+	if (mit && von && mit.id !== von) return;
 	if (await ersatz_von_ha(await zeile('home_assistant'))) await verbindung_trennen('ersatz');
 	if (await in_einem_zug((tx) => loeschen('home_assistant', tx))) console.log('[verbund] Home Assistant getrennt.');
 }

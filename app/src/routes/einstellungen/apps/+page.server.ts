@@ -3,11 +3,11 @@ import type { Actions, PageServerLoad } from './$types';
 import { EingabeFehler, gescheitert } from '#lib/server/fehler';
 import { ablehnen, erlauben, ist_partner, klopfen, zuruecknehmen } from '#lib/server/klopfen';
 import { batterien_bereithalten } from '#lib/server/pleje';
-import { ha_stand, ist_app, pleje_stand, pleje_verbinden, verbund_trennen } from '#lib/server/verbund';
+import { ha_stand, ha_zugang, ist_app, pleje_stand, pleje_verbinden, verbund_trennen } from '#lib/server/verbund';
 
 export const load: PageServerLoad = async ({ url }) => {
-	const [pleje, home_assistant] = await Promise.all([pleje_stand(), ha_stand()]);
-	return { pleje, home_assistant, adresse: url.origin };
+	const [pleje, home_assistant, zugang] = await Promise.all([pleje_stand(), ha_stand(), ha_zugang()]);
+	return { pleje, home_assistant, zugang, adresse: url.origin };
 };
 
 /** Anklopfen statt Schlüssel kopieren (lib/server/klopfen.ts). */

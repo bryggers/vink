@@ -2,6 +2,11 @@
 
 Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
+## Noch nicht veröffentlicht
+
+- Beim Verbinden von Home Assistant wählst du in Vink, was es lesen und ändern darf. Anfangs sieht es Alarmzahlen, Schwere und Systemstatus und darf eigene Alarme melden und beheben. Unter **Einstellungen › Schlüssel** änderst du die Freigaben für jeden Zugang einzeln.
+- **Beim Update** bleiben die Rechte vorhandener Schlüssel erhalten. Mit **Zugriff einschränken** kannst du einen bisherigen Haushaltsschlüssel auf die [Freigaben für Home Assistant](verbindungen.md#home-assistant) umstellen.
+
 ## 0.6.8 (2027-01-01)
 
 - Öffne **Einstellungen › Apps › Home Assistant › Integration einrichten**. Gib in Home Assistant die Adresse von Vink ein und lass das Schlüsselfeld leer. Vergleiche die sechsstellige Zahl in beiden Apps und bestätige den Zugriff.

@@ -129,23 +129,40 @@ oder gehe direkt zu [Vink im Marketplace](https://my.home-assistant.io/redirect/
    öffne **Einstellungen › Geräte & Dienste › Integration hinzufügen › Vink**.
 2. Gib die Adresse ein, unter der Home Assistant Vink erreicht. Lass den
    Schlüssel leer und öffne den Link neben der Zahl.
-3. Vergleiche beide Zahlen. Stimmen sie überein, tippe in Vink auf
-   **Erlauben** und bestätige in Home Assistant. Die Zahl gilt fünf Minuten.
-4. Wähle, welche Alarme Home Assistant melden soll. Ohne eingerichtetes Handy
-   muss der Ersatzweg aus sein. Alles lässt sich später ändern.
+3. Vergleiche die Zahlen. Stimmen sie überein, wähle in Vink die Freigaben,
+   tippe auf **Erlauben** und bestätige in Home Assistant. Die Zahl gilt fünf Minuten.
+4. Wähle in Home Assistant, welche Alarme es melden soll.
 
-Für ältere Versionen legst du unter **Einstellungen › Schlüssel › Neuer Schlüssel**
-einen Schlüssel für **Home Assistant** an. Unter **Schlüssel** kannst du auch
-den automatisch angelegten Schlüssel widerrufen.
+Home Assistant sieht immer die Alarmzahlen, die Schwere und den Status von Vink.
+Anfangs darf es außerdem eigene Alarme melden und beheben. Soll es zum Beispiel
+bei jedem kritischen Alarm ein Licht einschalten, reicht dafür die Schwere. Soll eine Automation
+auf den Namen des Alarms reagieren, gib auch die Details frei. Die Liste am
+Sensor „Aktive Alarme“ bleibt aus dem Verlauf von Home Assistant heraus.
+Für Namen und Texte im Ereignis „Mitteilung“ schalte in Home Assistant unter
+**Konfigurieren › Einstellungen** zusätzlich **Persönliche Details in Ereignissen und Verlauf speichern** ein.
+Den Zugriff auf behobene Alarme in Vink kannst du getrennt freigeben.
 
-Danach gibt es in Home Assistant:
+Stummschalten, Wartung, Ersatzweg und das Verbinden mit Pleje haben eigene
+Schalter. Kritisches bleibt bei Stummschaltungen und Wartungen laut, solange du
+es nicht ausdrücklich einschließt. Mit der Freigabe allein beginnt keine Wartung.
 
-- **Sensoren** für aktive und kritische Alarme, dazu „Alarm“ und „Kritischer
-  Alarm“ zum Auslösen von Automationen,
-- das Ereignis **Mitteilung**, mit genau dem, was Vink gerade aufs Handy
-  geschickt hat,
-- den Schalter **Wartung**: alles stumm, außer Kritischem,
-- Aktionen zum Melden, Beheben und Stummschalten.
+Ist bereits eine andere Home-Assistant-Installation als Ersatzweg eingetragen,
+bleibt sie beim Koppeln erhalten. Einen Wechsel musst du ausdrücklich bestätigen.
+Entfernst du danach den alten Eintrag, bleibt der neue Ersatzweg eingerichtet.
+
+Unter **Einstellungen › Schlüssel › Freigaben ändern** passt du die Auswahl für
+jeden Zugang einzeln an. Sie gilt sofort. Mit **Widerrufen** beendest du den
+Zugriff. Unter **Neuer Schlüssel › Home Assistant** kannst du die Freigaben
+auch für einen Schlüssel wählen, den du von Hand einträgst.
+
+Vorhandene Schlüssel mit vollem Zugriff behalten ihre Rechte. Wähle für den
+gewünschten Schlüssel **Zugriff einschränken** und sichere die Auswahl. Danach
+brauchen Programme, die Webhooks an Vink schicken oder Metriken abrufen,
+einen eigenen Schlüssel. Falls Vink den bisherigen Ersatzweg von Home Assistant
+noch keinem Schlüssel zuordnen kann, weist es vor dem Sichern darauf hin.
+Stelle dann zuerst den Schlüssel um, der den Ersatzweg bekommen soll, und
+schalte **Ersatzweg einrichten und trennen** ein. Lässt du den Schalter aus,
+trennt Vink den bisherigen Ersatzweg.
 
 **Home Assistant meldet selbst.** Ohne Prometheus entstehen Alarme am
 einfachsten hier: ausgewählte Sensoren (Rauch, Wasser, Tür), schwache
@@ -153,7 +170,9 @@ Batterien, Geräte ohne Verbindung, offene Reparaturen. Jede Quelle ist ein
 eigener Schalter in den Optionen der Integration, alle sind anfangs aus.
 
 **Ersatzweg.** Auf Wunsch meldet Home Assistant einen Alarm, solange in Vink
-kein Gerät angemeldet ist oder keines erreicht wird.
+kein Gerät angemeldet ist oder keines erreicht wird. Ohne Freigabe für Details
+bekommt es nur Status und Schwere. Entziehst du die Freigabe für den Ersatzweg
+oder widerrufst du seinen Schlüssel, entfernt Vink diesen Ersatzweg.
 
 ## Styr
 

@@ -7,5 +7,6 @@ import { klopft_bei } from '#lib/server/klopfen';
 export const GET: RequestHandler = antworten(async ({ url, locals: { schluessel: s } }) => ({
 	...(await instanz_info(url.origin)),
 	bereich: s?.bereich ?? null,
+	...(s?.freigaben ? { freigaben: s.freigaben } : {}),
 	...(s?.bereich === 'klopfen' ? { klopft_bei: klopft_bei(s.id) } : {})
 }));

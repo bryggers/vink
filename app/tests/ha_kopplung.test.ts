@@ -37,7 +37,10 @@ it('erst nach der Bestätigung erhält genau ein Abruf einen gültigen Haushalts
 	const r = antworten.find((r) => r.ok)!;
 	expect(r.headers.get('cache-control')).toBe('no-store');
 	const { api_key } = await r.json();
-	expect((await schluessel_aufloesen(api_key))?.bereich).toBe('haushalt');
+	expect(await schluessel_aufloesen(api_key)).toMatchObject({
+		bereich: 'haushalt',
+		freigaben: { details: false, verlauf: false, melden: true, stumm: false, wartung: false, kritisch: false, ersatzweg: false, pleje: false }
+	});
 	expect(await db.$count(apiSchluessel)).toBe(1);
 });
 

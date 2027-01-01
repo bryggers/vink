@@ -4,7 +4,7 @@
  * weiß der, der getippt hat, noch nichts.
  */
 import { eq } from 'drizzle-orm';
-import type { Abgleicher } from '#lib/wartung';
+import { OHNE_KRITISCH, type Abgleicher } from '#lib/wartung';
 import { abgleichen, abgleich_stand, ALERTMANAGER, dieses_mal } from './alarme';
 import { aktive_alarme, am_verbunden } from './alertmanager';
 import { db } from './db';
@@ -37,9 +37,12 @@ export function alarm_stummschalten(
 	a: { id?: number; mal?: number; name: string; labels: Record<string, string> },
 	umfang: 'dieser' | 'alle',
 	bis: Date,
-	von: string
+	von: string,
+	auch_kritisches = true
 ): Promise<Geschaltet> {
 	const abgleicher: Abgleicher[] =
 		umfang === 'alle' ? [{ name: 'alertname', value: a.name, isRegex: false }] : Object.entries(a.labels).map(([name, value]) => ({ name, value, isRegex: false }));
+	// Auch ein einzelner Alarm ohne severity könnte später als kritisch wiederkommen.
+	if (!auch_kritisches) abgleicher.push(OHNE_KRITISCH);
 	return stummschalten({ abgleicher, bis, von, kommentar: umfang === 'alle' ? `Vink: alle ${a.name}` : `Vink: ${a.name}` }, a.id === undefined ? undefined : feuert_noch(a.id, a.mal));
 }

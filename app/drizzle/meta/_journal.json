@@ -85,6 +85,13 @@
       "when": 1798649657807,
       "tag": "0011_schluessel_alertmanager",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798825787255,
+      "tag": "0012_ha_freigaben",
+      "breakpoints": true
     }
   ]
 }

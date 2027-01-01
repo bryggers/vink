@@ -165,6 +165,10 @@ Was man dabei leicht wieder kaputtmacht:
 - **Eine Quelle wird erst gesichert, wenn drüben das Richtige antwortet.**
   Sonst steht im Blatt, woran es liegt. Tokens kommen nie zurück in den
   Browser.
+- **Home Assistant** zeigt beim Vergleich der sechsstelligen Zahl dieselben
+  Schalter wie unter „Schlüssel“. Anfangs darf es zusätzlich zum Grundzugriff
+  nur eigene Alarme melden und beheben. Die Wahl für Kritisches erscheint
+  erst mit „Alarme stummschalten“ oder „Wartung starten und beenden“.
 - **Fertige Einträge statt einer Anleitung:** Beim Anlegen eines Schlüssels
   steht der Eintrag für Alertmanager, Grafana oder ein Skript gleich mit
   Adresse und Schlüssel da.

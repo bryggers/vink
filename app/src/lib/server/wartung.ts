@@ -100,7 +100,7 @@ export async function zuruecknehmen(form: FormData) {
 	return { erledigt: true };
 }
 
-const ist_wartung = (s: Stummschaltung) => s.comment === WARTUNG_KOMMENTAR || kommentar_lesen(s.comment) !== null;
+export const ist_wartung = (s: Stummschaltung) => s.comment === WARTUNG_KOMMENTAR || kommentar_lesen(s.comment) !== null;
 
 export type LaufendeWartung = { bis: string; anlass: string; auch_kritisches: boolean };
 

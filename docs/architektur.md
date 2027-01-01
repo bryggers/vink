@@ -247,6 +247,14 @@ unverändert im Format von Alertmanager. So kann dort dieselbe Automation
 stehen, die vorher Alertmanager direkt bediente. „Vorbei“ gibt es in diesem Format nicht: Dorthin geht
 immer erst der Alarm, dann sein Ende.
 
+Ein Ersatzweg aus Home Assistant gehört zum Schlüssel, der ihn eingerichtet
+hat (`verbindung.ersatz_schluessel`). Kurz vor dem Versand prüft Vink dessen
+`freigaben`. Ohne Details stellt es den Webhook nur aus Status und Schwere
+zusammen. Beim Widerruf löscht die Datenbank den zugehörigen Ersatzweg.
+Wer die Freigaben ändert, beendet damit auch die Ereignisströme des Schlüssels.
+Beim Öffnen prüft Vink nach dem Eintragen des Stroms und vor der ersten
+Mitteilung noch einmal, ob der Schlüssel und seine Freigaben weiter gelten.
+
 **War niemand zu erreichen,** gilt der Alarm nicht als gemeldet. Ein verbundener
 Alertmanager bekommt `503` und schickt ihn noch einmal. Alles andere holt der
 Takt nach: gleich, dann nach einer Minute, drei, sieben und danach alle zehn, so lange,

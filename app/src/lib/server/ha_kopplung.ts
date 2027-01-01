@@ -1,3 +1,4 @@
+import { STANDARD_FREIGABEN, type Freigaben } from '#lib/freigaben';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 
 /** Eine Adresse, die immer zum eigenen Rechner führt, hilft Home Assistant nicht. */
@@ -11,12 +12,12 @@ export function serveradresse(url: URL): string | null {
  * die Einrichtung begonnen hat. Erst beim Abholen entsteht ein API-Schlüssel.
  * Wie beim Anklopfen gelten offene Anfragen nur in diesem Prozess.
  */
-type Anfrage = { zahl: string; id: string; bis: number; erlaubtVon?: string };
+type Anfrage = { zahl: string; id: string; bis: number; erlaubt?: { von: string; freigaben: Freigaben } };
 const DAUER = 300;
 const hash = (code: string) => createHash('sha256').update(code).digest('hex');
 const antwort = (status: number, daten: object = {}) => Response.json(daten, { status, headers: { 'cache-control': 'no-store' } });
 
-export function kopplung(app: string, ausstellen: (von: string) => Promise<string | null>) {
+export function kopplung(app: string, ausstellen: (von: string, freigaben: Freigaben) => Promise<string | null>) {
 	const offen = new Map<string, Anfrage>();
 	let starts: number[] = [];
 
@@ -42,16 +43,16 @@ export function kopplung(app: string, ausstellen: (von: string) => Promise<strin
 	function ansehen(zahl: string) {
 		aufraeumen();
 		for (const a of offen.values()) {
-			if (a.zahl === zahl && !a.erlaubtVon) return { zahl: a.zahl, id: a.id };
+			if (a.zahl === zahl && !a.erlaubt) return { zahl: a.zahl, id: a.id };
 		}
 		return null;
 	}
 
-	function entscheiden(id: string, zahl: string, von: string | null) {
+	function entscheiden(id: string, zahl: string, von: string | null, freigaben = STANDARD_FREIGABEN) {
 		aufraeumen();
 		for (const [schluessel, a] of offen) {
-			if (a.id !== id || a.zahl !== zahl || a.erlaubtVon) continue;
-			if (von) a.erlaubtVon = von;
+			if (a.id !== id || a.zahl !== zahl || a.erlaubt) continue;
+			if (von) a.erlaubt = { von, freigaben };
 			else offen.delete(schluessel);
 			return true;
 		}
@@ -69,10 +70,10 @@ export function kopplung(app: string, ausstellen: (von: string) => Promise<strin
 		const id = hash(code);
 		const a = offen.get(id);
 		if (!a) return antwort(410);
-		if (!a.erlaubtVon) return antwort(202);
+		if (!a.erlaubt) return antwort(202);
 		// Vor dem ersten await verbrauchen, auch bei zwei gleichzeitigen Anfragen.
 		offen.delete(id);
-		const api_key = await ausstellen(a.erlaubtVon);
+		const api_key = await ausstellen(a.erlaubt.von, a.erlaubt.freigaben);
 		return api_key ? antwort(200, { api_key }) : antwort(409);
 	}
 

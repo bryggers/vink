@@ -287,7 +287,9 @@ der Push-Dienst bei allen scheitert. Vink schickt ihn unverändert an diese
 Adresse, im Format von Alertmanager. Wer nur Nachtruhe hat, gilt als
 erreichbar.
 
-Die Integration für Home Assistant richtet ihn auf Wunsch selbst ein. Von Hand
+Die Integration für Home Assistant richtet ihn mit der [Freigabe für den
+Ersatzweg](verbindungen.md#home-assistant) selbst ein. Ohne Freigabe für
+Details sendet Vink ihr nur Status und Schwere der Alarme. Von Hand
 nimmt ihn dort eine Automation mit Webhook-Auslöser an:
 
 ```yaml
