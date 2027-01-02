@@ -95,7 +95,7 @@
 	}
 
 	const je_schaltung = einmal();
-	const aufheben = (s: { id: string; bis: string; art: string }) => je_schaltung(s.id, () => laut_machen(s));
+	const aufheben = (s: { id: string; bis: string; art: string }) => je_schaltung(s.id, () => laut_machen(s), 500);
 
 	async function laut_machen(s: { id: string; bis: string; art: string }) {
 		const [ziel, titel] = [hier, r.titel];

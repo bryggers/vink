@@ -145,7 +145,10 @@ Was man dabei leicht wieder kaputtmacht:
   geändert, bleibt das, und Vink sagt es.
 - **Aufheben verspricht nur, was stimmt.** Hat Ben denselben Alarm auch stummgeschaltet,
   heißt es nach Annas „Aufheben“ nicht „meldet sich wieder“, sondern „Stummschaltung für …
-  aufgehoben“, und die Rückfrage davor sagt es auch.
+  aufgehoben“. Unter „Stumm“ gelten „Aufheben“ und „Absagen“ sofort, mit
+  „Rückgängig“. Dasselbe gilt für „Aufheben“ an einer Regel. Beim einzelnen
+  Alarm fragt Vink vorher nach, weil es dort kein „Rückgängig“ gibt.
+  Ein Doppeltipp zählt nur einmal, auch wenn die Antwort sofort kommt.
 - **Einer von mehreren heißt wie sein Gerät.** Stehen unter einer Überschrift mehrere Alarme
   und jemand schaltet einen davon stumm, heißt es „Fensterkontakt Bad“ stumm bis 16:20. Mit
   der Überschrift läse es sich, als wären alle stumm. Den Namen nimmt Vink aus der Zeile des

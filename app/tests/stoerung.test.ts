@@ -1356,7 +1356,7 @@ describe('Zweimal getippt, oder zwei zugleich', () => {
 			for (const [k, v] of Object.entries(felder)) body.set(k, v);
 			return (await stumm_aktionen[was]({ request: new Request('https://vink.test/', { method: 'POST', body }), locals: {} } as never)) as { ids: string; bis: string; noch_stumm?: boolean; status?: number; data?: { fehler: string } };
 		};
-		const seite = async () => ((await stumm_laden({ depends: () => {}, locals: {} } as never)) as { schaltungen: { ids: string[]; titel: string; bis: string; beginn: string; bleibt_stumm: boolean }[] }).schaltungen;
+		const seite = async () => ((await stumm_laden({ depends: () => {}, locals: {} } as never)) as { schaltungen: { ids: string[]; titel: string; bis: string; beginn: string }[] }).schaltungen;
 		const in_h = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
 		const raeume = async (n: number) => {
 			for (let i = 1; i <= n; i++) await bereich_sichern(null, { name: `Haus ${i}`, gruppen: [], label: { name: 'raum', wert: `h${i}` } });
@@ -1411,24 +1411,21 @@ describe('Zweimal getippt, oder zwei zugleich', () => {
 			const an = (labels: Record<string, string>, von: string, h: number, kommentar = 'Vink: Brand') =>
 				stummschalten({ abgleicher: Object.entries(labels).map(([name, value]) => ({ name, value, isRegex: false })), bis: new Date(in_h(h)), von, kommentar });
 			const feuern = (...l: Record<string, string>[]) => stand_uebernehmen('schluessel:app', stand_lesen({ alarme: l.map((labels) => ({ labels })) }));
-			const heben = async (id: string) => {
-				const vorher = (await seite()).find((s) => s.ids.includes(id))!.bleibt_stumm;
-				return [vorher, (await schicken('aufheben', { id })).noch_stumm];
-			};
+			const heben = async (id: string) => (await schicken('aufheben', { id })).noch_stumm;
 
 			it.each([['feuert er', true], ['feuert gerade nichts', false]])('hat Ben ihn auch stummgeschaltet, erst nach dessen Schaltung: %s', async (_, feuert) => {
 				if (feuert) await feuern(brand);
 				const anna = await an(brand, 'anna', 1);
 				const ben = await an({ alertname: 'Brand' }, 'ben', 24, 'Vink: alle Brand');
-				expect(await heben(anna.id)).toEqual([true, true]);
-				expect(await heben(ben.id)).toEqual([false, false]);
+				expect(await heben(anna.id)).toBe(true);
+				expect(await heben(ben.id)).toBe(false);
 			});
 
 			it('nach einer Wartung, solange etwas davon noch eigens stumm ist', async () => {
 				await feuern(brand, { alertname: 'Pumpe' });
 				await an(brand, 'ben', 24);
 				const { id } = await wartung_beginnen({ bis: new Date(in_h(1)), von: 'anna', dazu: true });
-				expect(await heben(id)).toEqual([true, true]);
+				expect(await heben(id)).toBe(true);
 			});
 
 			it('zählt keine, die ihn nicht trifft oder noch nicht begonnen hat', async () => {
@@ -1436,7 +1433,7 @@ describe('Zweimal getippt, oder zwei zugleich', () => {
 				const anna = await an(brand, 'anna', 1);
 				await an({ alertname: 'Pumpe' }, 'ben', 24, 'Vink: Pumpe');
 				await schicken('planen', { anlass: 'Morgen', ab: in_h(20), bis: in_h(22), alle: '1', kritisch: '1' });
-				expect(await heben(anna.id)).toEqual([false, false]);
+				expect(await heben(anna.id)).toBe(false);
 			});
 
 			it('hält Alertmanager ihn aus einem anderen Grund zurück, auch nicht', async () => {
@@ -1444,7 +1441,7 @@ describe('Zweimal getippt, oder zwei zugleich', () => {
 				am.alarme = [aktiv({}, 'suppressed')];
 				await abgleichen();
 				const anna = await an({ alertname: 'PlatteFastVoll' }, 'anna', 1);
-				expect((await heben(anna.id))[1]).toBe(true);
+				expect(await heben(anna.id)).toBe(true);
 			});
 		});
 	});

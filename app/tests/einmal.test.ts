@@ -1,5 +1,5 @@
 /** Doppelt getippt oder gewischt zählt einmal (lib/einmal.ts). */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { einmal } from '#lib/einmal';
 
 describe('Einmal je Sache', () => {
@@ -14,6 +14,23 @@ describe('Einmal je Sache', () => {
 		expect(await erster).toBe('a');
 		expect(await je(1, async () => 'wieder')).toBe('wieder');
 		expect(lief).toEqual(['a']);
+	});
+
+	it('hebt bei einem Doppeltipp nur einmal auf, auch wenn die erste Antwort schon da ist', async () => {
+		vi.useFakeTimers();
+		try {
+			const je = einmal();
+			const aufheben = vi.fn(async () => 'aufgehoben');
+			await je('alarm', aufheben, 500);
+			vi.advanceTimersByTime(120);
+			await je('alarm', aufheben, 500);
+			expect(aufheben).toHaveBeenCalledTimes(1);
+			vi.advanceTimersByTime(380);
+			await je('alarm', aufheben, 500);
+			expect(aufheben).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('gibt die Sache auch nach einem Fehler wieder frei', async () => {

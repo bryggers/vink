@@ -2,7 +2,8 @@
 	/**
 	 * Ein Alarm: was, seit wann, alle Labels, frühere Male – und
 	 * Stummschalten über Alertmanager, für diesen einen oder für alle
-	 * seiner Art. Kommt man über eine Mitteilung, landet man hier.
+	 * seiner Art. Aufheben fragt hier nach, weil es kein Rückgängig gibt.
+	 * Kommt man über eine Mitteilung, landet man hier.
 	 */
 	import { slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -96,11 +97,15 @@
 	const uhr = laufende_zeit(() => data.jetzt);
 	const jetzt = $derived(uhr.ms);
 	const laenge = $derived((a.ende ? new Date(a.ende).getTime() : jetzt) - new Date(a.beginn).getTime());
+	const aufheben = nur_fuer(() => dieses);
+	let frage = $state.raw<{ id: string; formular: HTMLFormElement } | null>(null);
+	const gewaehlt = $derived(data.stumm?.find((s) => s.id === frage?.id));
 	const beenden = nur_fuer(() => dieses);
 	let beenden_form: HTMLFormElement | undefined = $state();
 	// Endet der Alarm, während ein Blatt offen ist, gibt es nichts mehr stummzuschalten oder zu beenden.
 	$effect(() => {
 		if (!feuert) blatt.offen = false;
+		if (!feuert || !gewaehlt) aufheben.offen = false;
 		if (!a.von_hand) beenden.offen = false;
 	});
 
@@ -321,7 +326,17 @@
 										<div class="haupt"><Kurz text="Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}" /></div>
 										<div class="neben">{umfasst(s)}&nbsp;· von {s.von}</div>
 									</div>
-									<button class="kapselknopf" aria-label="Aufheben: {umfasst(s)}">Aufheben</button>
+									<button
+										type="button"
+										class="kapselknopf"
+										aria-label="Aufheben: {umfasst(s)}"
+										aria-disabled={sendet}
+										onclick={(e) => {
+											if (sendet) return;
+											frage = { id: s.id, formular: e.currentTarget.form! };
+											aufheben.offen = true;
+										}}>Aufheben</button
+									>
 								</div>
 							</form>
 						</li>
@@ -431,6 +446,22 @@
 		{/each}
 	</form>
 </Blatt>
+
+<Aktionsblatt
+	offen={aufheben.offen}
+	nachricht={gewaehlt ? `„${umfasst(gewaehlt)}“ von ${gewaehlt.von} aufheben? Das lässt sich hier nicht rückgängig machen.` : undefined}
+	aktionen={[
+		{
+			text: 'Stummschaltung aufheben',
+			zerstoerend: true,
+			tun: () => {
+				if (aufheben.offen && gewaehlt && frage?.formular.isConnected) frage.formular.requestSubmit();
+				aufheben.offen = false;
+			}
+		}
+	]}
+	onabbrechen={() => (aufheben.offen = false)}
+/>
 
 <Aktionsblatt
 	offen={beenden.offen}

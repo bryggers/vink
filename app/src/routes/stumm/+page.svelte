@@ -1,11 +1,10 @@
 <script lang="ts">
 	/**
 	 * Alle laufenden Stummschaltungen, auch die, die in Alertmanager selbst
-	 * oder mit amtool angelegt wurden. Aufheben fragt einmal nach
-	 * (alerts.md: destruktive Aktion bestätigen).
+	 * oder mit amtool angelegt wurden. „Aufheben“ und „Absagen“ gelten
+	 * sofort, mit Rückgängig – am Knopf, per Wischen und im Menü.
 	 *
-	 * Per Wischen: nach rechts eine Stunde länger, nach links aufheben –
-	 * dort ohne Rückfrage, dafür mit Rückgängig (wie Löschen in Mail). Der
+	 * Per Wischen: nach rechts eine Stunde länger, nach links aufheben. Der
 	 * Ring zeigt, wie viel noch übrig ist. Langer Druck (Rechtsklick am
 	 * Mac): um 1 Stunde, 4 Stunden oder einen Tag verlängern, Aufheben.
 	 *
@@ -56,9 +55,6 @@
 		satz: () => (!data.erreichbar ? '' : data.schaltungen.length ? `${data.schaltungen.length} ${data.schaltungen.length === 1 ? 'Stummschaltung' : 'Stummschaltungen'}.` : 'Nichts stumm.')
 	});
 	type Schaltung = (typeof data.schaltungen)[number];
-	type Aufzuheben = Pick<Schaltung, 'ids' | 'heisst' | 'beginn' | 'bis' | 'zustand' | 'wartung' | 'geplant' | 'bleibt_stumm'>;
-	let frage = $state<Aufzuheben | null>(null);
-	let frage_offen = $state(false);
 	// Die Uhr läuft weiter, damit Ring und „noch …“ stimmen.
 	const uhr = laufende_zeit(() => data.jetzt);
 	const jetzt = $derived(new Date(uhr.ms));
@@ -76,7 +72,7 @@
 	const je_schaltung = einmal();
 	const STUNDE = 3600_000;
 	const verlaengern = (s: Schaltung, um = STUNDE) => je_schaltung(s.ids[0], () => laenger_machen(s, um));
-	const sofort_aufheben = (s: Aufzuheben) => je_schaltung(s.ids[0], () => laut_machen(s));
+	const sofort_aufheben = (s: Schaltung) => je_schaltung(s.ids[0], () => laut_machen(s), 500);
 
 	async function laenger_machen(s: Schaltung, um: number) {
 		const r = await aktion<{ bis: string }>('/stumm?/verlaengern', { id: s.ids.join(','), bis: new Date(Date.parse(s.bis) + um).toISOString() });
@@ -85,7 +81,7 @@
 		hinweis_zeigen({ text: `„${s.heisst}“ stumm bis ${zeitpunkt(r.daten.bis, new Date())}` });
 	}
 
-	async function laut_machen(s: Aufzuheben) {
+	async function laut_machen(s: Schaltung) {
 		const r = await aktion<{ ids: string; noch_stumm: boolean }>('/stumm?/aufheben', { id: s.ids.join(',') });
 		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
 		await nachladen();
@@ -266,10 +262,7 @@
 										class="kapselknopf"
 										type="button"
 										aria-label="Absagen: {s.heisst}"
-										onclick={() => {
-											frage = s;
-											frage_offen = true;
-										}}>Absagen</button
+										onclick={() => void sofort_aufheben(s)}>Absagen</button
 									>
 								</div>
 							</Wischzeile>
@@ -331,10 +324,7 @@
 								class="kapselknopf"
 								type="button"
 								aria-label="Aufheben: {s.heisst}"
-								onclick={() => {
-									frage = s;
-									frage_offen = true;
-								}}>Aufheben</button
+								onclick={() => void sofort_aufheben(s)}>Aufheben</button
 							>
 						</div>
 						</Wischzeile>
@@ -354,36 +344,11 @@
 	onschliessen={() => (menue = null)}
 />
 
-<!-- Rückfragen als Aktionsblatt: unten am iPhone,
-     „Abbrechen“ fett und getrennt, Zerstörendes in Rot. -->
 <Aktionsblatt
 	offen={wartung_offen}
 	nachricht="Alles außer Kritischem stumm. Wie lange?"
 	aktionen={WARTUNG_DAUERN.map((d) => ({ text: d.text, tun: () => void (wartung_sendet || wartung(d.wert)) }))}
 	onabbrechen={() => (wartung_offen = false)}
-/>
-
-<Aktionsblatt
-	offen={frage_offen}
-	nachricht={frage
-		? frage.zustand === 'pending'
-			? `„${frage.heisst}“ findet nicht statt. Alarme melden sich zur geplanten Zeit wie sonst.`
-			: frage.bleibt_stumm
-				? 'Eine andere Stummschaltung gilt danach weiter.'
-				: `„${frage.heisst}“ meldet sich danach wieder.`
-		: undefined}
-	aktionen={[
-		{
-			text: frage?.zustand === 'pending' ? 'Wartung absagen' : 'Stummschaltung aufheben',
-			zerstoerend: true,
-			tun: () => {
-				const s = frage;
-				frage_offen = false;
-				if (s) void sofort_aufheben(s);
-			}
-		}
-	]}
-	onabbrechen={() => (frage_offen = false)}
 />
 
 <WartungPlanen

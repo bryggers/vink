@@ -16,7 +16,7 @@ import {
 import { aktive, je_alarm_zuletzt } from '#lib/server/alarme';
 import { gescheitert } from '#lib/server/fehler';
 import { anzeigenamen } from '#lib/server/personen';
-import { aufheben, bleibt_stumm, passt, stummschalten, stummschaltungen, Unklar } from '#lib/server/stummschaltungen';
+import { aufheben, passt, stummschalten, stummschaltungen, Unklar } from '#lib/server/stummschaltungen';
 import { aufheben_aus, nachziehen, umfeld_holen, verlaengern_aus, wartung_beginnen, wiederherstellen_aus, zuruecknehmen } from '#lib/server/wartung';
 
 export const load: PageServerLoad = async ({ depends, locals: { frische } }) => {
@@ -99,7 +99,6 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			auch_kritisches: wartung && umfang.kritisch,
 			umfang: wartung && umfang.kritisch ? umfang_text(umfang) : null,
 			alle: s.matchers.length === 1 && Boolean(name),
-			bleibt_stumm: bleibt_stumm([s], liste, feuernd),
 			abgleicher: s.matchers
 				.filter((m) => !LEISE_LABELS.has(m.name))
 				.map((m) => ({
@@ -130,7 +129,6 @@ export const load: PageServerLoad = async ({ depends, locals: { frische } }) => 
 			auch_kritisches: umfang.kritisch,
 			umfang: umfang_text(umfang),
 			alle: false,
-			bleibt_stumm: bleibt_stumm(gruppe, liste, feuernd),
 			abgleicher: [],
 			trifft: getroffen.length
 		});
