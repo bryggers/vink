@@ -71,11 +71,13 @@ describe('Der zweite Tipp eines Doppeltipps auf das, was das Blatt öffnet', () 
 		expect(b.tippen()).toBe(true);
 	});
 
-	it('zählt ab dem ersten Aufsetzen, nicht ab dem Aufgehen', () => {
+	it('zählt ab dem Aufgehen: Auch wenn das Blatt erst spät kommt oder der Finger lange liegt, trifft er nichts darin', () => {
 		aufsetzen();
-		vi.advanceTimersByTime(300);
+		vi.advanceTimersByTime(450);
 		const b = auftritt();
 		b.herein();
+		vi.advanceTimersByTime(300);
+		expect(b.tippen()).toBe(true);
 		vi.advanceTimersByTime(100);
 		expect(b.tippen()).toBe(false);
 	});

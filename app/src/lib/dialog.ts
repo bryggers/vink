@@ -90,9 +90,10 @@ export const BLATT: Feder = { antwort: 350, daempfung: 1 };
 export const HINAUS: Feder = { antwort: 500, daempfung: 1 };
 
 /** Wo der letzte Finger aufsetzte, also auch der, der das Blatt geöffnet hat. */
-let letzter = { x: 0, y: 0, t: -Infinity };
+const NIRGENDS = { x: -Infinity, y: -Infinity };
+let letzter = NIRGENDS;
 let hoert_zu = false;
-/** So lange nach dem ersten Tipp gilt ein Tipp an derselben Stelle als zweite Hälfte eines Doppeltipps. */
+/** So lange nach dem Aufgehen gilt ein Tipp an derselben Stelle als zweite Hälfte eines Doppeltipps. */
 const DOPPELT_MS = 350;
 
 /**
@@ -110,6 +111,7 @@ export class Auftritt {
 	draussen = false;
 	#weit = 1;
 	#oeffner = letzter;
+	#auf = -Infinity;
 
 	constructor(
 		readonly dialog: HTMLDialogElement,
@@ -121,9 +123,9 @@ export class Auftritt {
 			{ knoten: grund, bild: (l) => ({ opacity: String(Math.min(1, Math.max(0, 1 - l / this.#weit))) }) }
 		]);
 		if (!hoert_zu) {
-			window.addEventListener('pointerdown', (e) => (letzter = { x: e.clientX, y: e.clientY, t: performance.now() }), { capture: true, passive: true });
+			window.addEventListener('pointerdown', (e) => (letzter = { x: e.clientX, y: e.clientY }), { capture: true, passive: true });
 			// Öffnet Escape eine Rückfrage, gehört der letzte Tipp zum Blatt darunter.
-			window.addEventListener('keydown', () => (letzter = { x: 0, y: 0, t: -Infinity }), true);
+			window.addEventListener('keydown', () => (letzter = NIRGENDS), true);
 			hoert_zu = true;
 		}
 		dialog.addEventListener('click', this.#doppelt, true);
@@ -132,7 +134,7 @@ export class Auftritt {
 	/** Wer doppelt tippt, trifft sonst schon etwas im Blatt, oder daneben, und es ist gleich wieder zu. Woanders gilt jeder Tipp sofort. */
 	#doppelt = (e: MouseEvent) => {
 		// Tastatur und Vorlesestimme tippen nicht doppelt.
-		if (e.detail === 0 || performance.now() - this.#oeffner.t > DOPPELT_MS) return;
+		if (e.detail === 0 || performance.now() - this.#auf > DOPPELT_MS) return;
 		if (Math.hypot(e.clientX - this.#oeffner.x, e.clientY - this.#oeffner.y) > 24) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
@@ -158,6 +160,7 @@ export class Auftritt {
 			this.#oeffner = letzter;
 			this.dialog.showModal();
 			steht?.();
+			this.#auf = performance.now();
 		}
 		const { tempo } = this.lauf.halt();
 		const art = this.#art();

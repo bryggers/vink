@@ -261,8 +261,8 @@ Sonst gilt:
 - **Namen für Felder** stehen am Feld (`aria-label`). In Blättern macht das
   `feldnamen` in `Formblatt.svelte` von selbst. Einen Namen, den ein Feld selbst
   mitbringt, lässt es stehen.
-- **Der Doppeltipp auf das, was ein Blatt öffnet,** zählt 350 ms ab dem ersten
-  Aufsetzen (`lib/dialog.ts`). Ein Tastendruck dazwischen hebt ihn auf: Nach
+- **Der Doppeltipp auf das, was ein Blatt öffnet,** zählt 350 ms ab dem
+  Aufgehen (`lib/dialog.ts`). Ein Tastendruck dazwischen hebt ihn auf: Nach
   Escape gilt der erste Tipp auf die Rückfrage.
 - **Eine Wischzeile mit Fokus** schließt beim Rollen erst nach zwei Bildern:
   WebKit rollt den Knopf bisweilen erst danach ins Bild. Unter dem Finger
