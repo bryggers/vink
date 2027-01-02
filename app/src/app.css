@@ -18,12 +18,12 @@
 	--flaeche-gedrueckt: #e5e5ea; /* Zeile unter dem Finger */
 
 	/* --- Schrift (hell) --------------------------------------------- */
-	--text: #1c1c1e; /* 16.1:1 auf --flaeche */
+	--text: #1c1c1e; /* 17.0:1 auf --flaeche */
 	/* 4,5:1 auch auf den grauen Flaechen (--ruhend, --seitengrund,
 	   --flaeche-gedrueckt); #6c6c70 haette dort nur 4,32:1. */
 	--text-zweit: #66666a; /* 5.7:1 auf --flaeche, 5.1:1 auf --flaeche-tief */
-	--text-dritt: #8e8e93; /* 3.5:1 – nur ab 18px oder fett */
-	--text-auf-akzent: #ffffff; /* 11.6:1 auf --akzent */
+	--text-dritt: #8e8e93; /* 3.3:1 – nur ab 18px oder fett */
+	--text-auf-akzent: #ffffff; /* 11.35:1 auf --akzent */
 
 	/* --- Linien ------------------------------------------------------ */
 	--linie: #d1d1d6;
@@ -39,8 +39,8 @@
 	/* Rot, Orange, Blau und Gruen sind die Schweren, Indigo das Stumme;
 	   Graphit laesst die Farbe den Alarmen. Der gewaehlte Tab hebt sich
 	   durch Linse und gefuelltes Symbol ab. */
-	--akzent: #3a3a3c; /* 11.6:1 auf weiss, 10.3:1 auf --flaeche-tief */
-	--akzent-leise: #e5e5ea; /* Flaeche hinter aktiven Elementen, Akzent darauf 9.4:1 */
+	--akzent: #3a3a3c; /* 11.35:1 auf weiss, 10.17:1 auf --flaeche-tief */
+	--akzent-leise: #e5e5ea; /* Flaeche hinter aktiven Elementen, Akzent darauf 9.04:1 */
 	/* Die eine kraeftige Flaeche je Ansicht: gewaehlter Eintrag der
 	   Seitenleiste, Hauptknopf. Auch im Dunkeln die
 	   gesaettigte Fassung – der helle Akzent leuchtet dort als Flaeche
@@ -148,18 +148,18 @@
 		--flaeche-hoch: #2c2c2e;
 		--flaeche-gedrueckt: #3a3a3c;
 
-		--text: #f2f2f7; /* 15.0:1 auf --flaeche */
+		--text: #f2f2f7; /* 15.25:1 auf --flaeche */
 		--text-zweit: #98989f; /* 5.9:1 auf --flaeche */
 		--text-dritt: #8e8e93; /* 5.2:1 */
-		--text-auf-akzent: #1c1c1e; /* 12.6:1 auf --akzent */
+		--text-auf-akzent: #1c1c1e; /* 11.18:1 auf --akzent */
 
 		--linie: #38383a;
 		--linie-stark: #48484a;
 
 		/* Helles Graphit. Als Flaeche ein mittleres Grau, sonst
 		   verschwaende die gefuellte Zeile neben --flaeche-gedrueckt. */
-		--akzent: #d1d1d6; /* 12.6:1 auf --flaeche, 10.6:1 auf --flaeche-hoch */
-		--akzent-leise: #2c2c2e; /* Akzent darauf 10.6:1 */
+		--akzent: #d1d1d6; /* 11.18:1 auf --flaeche, 9.16:1 auf --flaeche-hoch */
+		--akzent-leise: #2c2c2e; /* Akzent darauf 9.16:1 */
 		--akzent-voll: #636366; /* Weiss darauf 6.0:1 */
 
 		--ruhend: #2c2c2e;
@@ -184,7 +184,7 @@
 			--text-zweit: #d1d1d6;
 			--text-dritt: #d1d1d6;
 			--linie: #8e8e93;
-			--akzent: #f2f2f7; /* 15.0:1 auf --flaeche */
+			--akzent: #f2f2f7; /* 15.25:1 auf --flaeche */
 			--akzent-voll: #f2f2f7;
 			--text-auf-voll: #1c1c1e;
 		}
@@ -428,9 +428,9 @@ a[href^='/'] img {
 	/* Stummschalten, Indigo wie der Fokus-Modus von iOS; Weiß darauf 5.6:1. */
 	--stumm: #5856d6;
 	--schwere-kritisch: #c4161c; /* 6.0:1 auf weiss */
-	--schwere-warnung: #a14d00; /* 5.6:1 */
-	--schwere-info: #0a5cad; /* 6.6:1 */
-	--schwere-behoben: #17541f; /* 8.1:1 */
+	--schwere-warnung: #a14d00; /* 5.87:1 */
+	--schwere-info: #0a5cad; /* 6.67:1 */
+	--schwere-behoben: #17541f; /* 9.03:1 */
 	--schwere-kritisch-leise: #fde8e8;
 	--schwere-warnung-leise: #fdf0e1;
 }
