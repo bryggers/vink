@@ -62,7 +62,9 @@ export function live_bleiben(angemeldet: () => boolean, rahmen: () => Frische | 
 			const l = (lader = nachlader({
 				gezeigt: () => [rahmen(), page.data.frische ?? rahmen()],
 				laden: (signal, alles) => still_laden(page.url.pathname, signal, () => (alles ? refreshAll() : invalidate('app:alarme', true))),
-				sagen: (x) => (live.lage = x)
+				sagen(x) {
+					live.lage = x;
+				}
 			}));
 			const weg = einsetzen(l);
 			const s = (strom = leitung({
