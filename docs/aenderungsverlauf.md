@@ -4,6 +4,7 @@ Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
 ## Noch nicht veröffentlicht
 
+- Im Kontextmenü siehst du beim Umschalten zwischen „Nur diesen“ und „Alle dieser Art“ den Tastaturfokus. Beim Drücken verschwinden die Trennlinien am Eintrag.
 - In „Verlauf“ und „Regeln“ ist die Suche besser lesbar. Ein Ring zeigt, wenn du sie mit der Tastatur auswählst.
 - Hauptknöpfe bleiben im Dunkeln kräftig und werden beim Warten grau. Knöpfe in Listen haben eine getönte Fläche. Bei reduzierter Bewegung bleiben die Zeichen der Leiste beim Drücken gleich groß.
 

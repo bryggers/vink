@@ -41,6 +41,8 @@ treffbar. Ring und Kalender unter „Stumm“ wachsen mit der Schrift von
   Alles geht auch ohne Wischen: über die Seite des Alarms, die Tastatur und
   das Kontextmenü.
 - **Langer Druck** (am Mac Rechtsklick): Kontextmenü mit allen Dauern.
+  Beim Drücken und Ziehen verschwinden beide Linien am gewählten Eintrag.
+  Ein Ring zeigt den Tastaturfokus im Umschalter.
 - **Herunterziehen** aktualisiert. Nötig ist es selten, offene Seiten laden
   bei jedem Alarm selbst nach. Antwortet Vink nicht, bleibt alles stehen, und
   nach fünf Sekunden heißt es „Stand unbekannt“.

@@ -347,6 +347,13 @@
 		background: none;
 	}
 
+	/* Die Einträge darunter werden grau, hier läge das Grau unter der hellen Fläche.
+	   Nur mit der Tastatur: `zeiger` setzt das Layout beim Tippen (app.css). */
+	:global(html:not(.zeiger)) .segmente button:focus-visible {
+		outline: 3px solid var(--akzent);
+		outline-offset: -3px;
+	}
+
 	.titel {
 		overflow-wrap: anywhere;
 		font-size: var(--fussnote);
@@ -378,12 +385,14 @@
 		top: 0;
 		right: var(--raum-4);
 		left: var(--raum-4);
-		border-top: 0.5px solid color-mix(in srgb, var(--linie) 70%, transparent);
+		border-top: 0.5px solid var(--trenner, color-mix(in srgb, var(--linie) 70%, transparent));
 	}
 
 	button:active::before,
-	button:active + button::before {
-		border-color: transparent;
+	button:active + button::before,
+	button.unter::before,
+	button.unter + button::before {
+		--trenner: transparent;
 	}
 
 	button:active,
