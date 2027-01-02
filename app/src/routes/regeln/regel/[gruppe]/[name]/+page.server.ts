@@ -12,7 +12,8 @@ import { messwerte_zugang } from '#lib/server/messwerte';
 import { anzeigenamen } from '#lib/server/personen';
 import { laufende_wenn_da, quelle_name, regel_abgleicher, regel_labels, regel_link, regelwerk, stumm_fuer, stummbar, trifft_auch, type Regel } from '#lib/server/regeln';
 import { stummschalten } from '#lib/server/stummschaltungen';
-import { aufheben_aus, nachziehen, wiederherstellen_aus, zuruecknehmen } from '#lib/server/wartung';
+import { schaltaktionen } from '#lib/server/schaltaktionen';
+import { nachziehen } from '#lib/server/wartung';
 
 function regel_suchen(werk: Regelwerk, params: { gruppe: string; name: string }): Regel | null {
 	const { name, nr } = regel_aus_pfad(params.name);
@@ -146,22 +147,7 @@ export const actions: Actions = {
 			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht angenommen.');
 		}
 	},
-	/** Mit `bis` als „Rückgängig“ nach dem Stummschalten. */
-	aufheben: async ({ request }) => {
-		const form = await request.formData();
-		try {
-			return await (form.has('bis') ? zuruecknehmen(form) : aufheben_aus(form));
-		} catch (f) {
-			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
-		}
-	},
-	wiederherstellen: async ({ request }) => {
-		try {
-			return await wiederherstellen_aus(await request.formData());
-		} catch (f) {
-			return gescheitert(f, 'Die Stummschaltung ließ sich nicht wiederherstellen.');
-		}
-	}
+	...schaltaktionen
 };
 
 /** Labels eines Alarms der Quelle gegen die in Vink: alle der Quelle müssen passen (Alertmanager darf welche ergänzen). */

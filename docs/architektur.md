@@ -388,6 +388,12 @@ sonst noch trifft, steht vorher da (`trifft_auch`).
 (`bleibt_stumm`): keine zweite Schaltung für dasselbe und kein anderer Grund, aus dem
 Alertmanager den Alarm zurückhält.
 
+**„Rückgängig“ nach dem Aufheben** gilt der Schaltung, auch wenn der Alarm
+vorbei oder die Seite gewechselt ist. Alarm, Regel und „Stumm“ nutzen dieselben
+Aktionen. Das angezeigte Ende muss beim Aufheben noch stimmen. Der Hinweis
+merkt sich die tatsächlich aufgehobenen Kennungen und das bisherige Ende.
+Auch in der letzten Minute bleibt dieses Ende beim Wiederherstellen erhalten.
+
 **Wartung** ist eine Stummschaltung mit einem Kommentar, an dem Vink sie
 wiedererkennt. Eine Planung kann aus mehreren Schaltungen bestehen
 (Regelgruppen und Labels), zusammengehalten durch eine Kennung am Ende des

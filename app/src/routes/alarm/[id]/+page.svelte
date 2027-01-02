@@ -2,7 +2,7 @@
 	/**
 	 * Ein Alarm: was, seit wann, alle Labels, frühere Male – und
 	 * Stummschalten über Alertmanager, für diesen einen oder für alle
-	 * seiner Art. Aufheben fragt hier nach, weil es kein Rückgängig gibt.
+	 * seiner Art. Aufheben gilt sofort, mit Rückgängig.
 	 * Kommt man über eine Mitteilung, landet man hier.
 	 */
 	import { slide } from 'svelte/transition';
@@ -17,6 +17,8 @@
 	import TageStreifen from '#lib/components/TageStreifen.svelte';
 	import Verlaufskurve from '#lib/components/Verlaufskurve.svelte';
 	import { aktion } from '#lib/aktion';
+	import { mit_rueckgaengig_aufheben } from '#lib/aufheben';
+	import { einmal } from '#lib/einmal';
 	import { ansagen } from '#lib/ansage';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 	import { alarm_ansagen } from '#lib/lage_ansage.svelte';
@@ -97,36 +99,44 @@
 	const uhr = laufende_zeit(() => data.jetzt);
 	const jetzt = $derived(uhr.ms);
 	const laenge = $derived((a.ende ? new Date(a.ende).getTime() : jetzt) - new Date(a.beginn).getTime());
-	const aufheben = nur_fuer(() => dieses);
-	let frage = $state.raw<{ id: string; formular: HTMLFormElement } | null>(null);
-	const gewaehlt = $derived(data.stumm?.find((s) => s.id === frage?.id));
 	const beenden = nur_fuer(() => dieses);
 	let beenden_form: HTMLFormElement | undefined = $state();
 	// Endet der Alarm, während ein Blatt offen ist, gibt es nichts mehr stummzuschalten oder zu beenden.
 	$effect(() => {
 		if (!feuert) blatt.offen = false;
-		if (!feuert || !gewaehlt) aufheben.offen = false;
 		if (!a.von_hand) beenden.offen = false;
 	});
 
 	/** Was dabei schiefging, und an welchem Alarm. */
 	let fehler = $state.raw<{ alarm: number; text: string } | null>(null);
 
+	const je_schaltung = einmal();
+	function aufheben(s: NonNullable<typeof data.stumm>[number]) {
+		if (sendet) return;
+		const id = a.id;
+		const titel = umfasst(s) === 'Nur diesen' ? a.heisst : ueberschrift(a);
+		return je_schaltung(s.id, async () => {
+			unterwegs = [...unterwegs, id];
+			fehler = null;
+			try {
+				// Der Alarm kann inzwischen vorbei sein. Nur die Schaltung ist sicher aufgehoben.
+				await mit_rueckgaengig_aufheben(`/alarm/${id}`, s, () => `Stummschaltung für „${titel}“ aufgehoben`);
+			} finally {
+				unterwegs = unterwegs.filter((x) => x !== id);
+			}
+		}, 500);
+	}
+
 	const GETAN = {
-		aufheben: (titel: string) => `Stummschaltung für ${titel} aufgehoben`,
 		stummschalten: (titel: string) => `${titel} ist stumm`,
 		beenden: (titel: string) => `${titel} ist behoben`
 	};
 	/** Auf dieser Seite sieht man es an der Zeile, deshalb ist es nur zu hören. Dass er behoben ist, sagt `alarm_ansagen`. */
-	const HIER_GETAN = {
-		// Vielleicht hat ihn noch jemand stummgeschaltet.
-		aufheben: (titel: string) => (a.unterdrueckt ? `Stummschaltung für ${titel} aufgehoben.` : `${titel} meldet sich wieder.`),
-		stummschalten: (titel: string, { bis }: { bis?: string }) => ausgeschrieben(`${titel} ist stumm${bis ? ` bis ${zeitpunkt(bis, new Date())}` : ''}.`)
-	};
+	const stumm_satz = (titel: string, { bis }: { bis?: string }) => ausgeschrieben(`${titel} ist stumm${bis ? ` bis ${zeitpunkt(bis, new Date())}` : ''}.`);
 	/**
 	 * Schickt ein Formular ab, auch wenn es gerade schon zurück zur Liste geht:
 	 * Der Alarm steht dann noch da, die Adresse ist aber schon ihre, und ein
-	 * `?/aufheben` ginge an sie. Deshalb nennt jedes Formular seinen Alarm. Ist
+	 * `?/stummschalten` ginge an sie. Deshalb nennt jedes Formular seinen Alarm. Ist
 	 * man danach nicht mehr hier, steht unten im Hinweis, was daraus wurde.
 	 * Solange es läuft, tut ein zweiter Tipp nichts.
 	 */
@@ -143,7 +153,7 @@
 		if (r.ok) {
 			await nachladen();
 			if (!hier()) hinweis_zeigen({ text: GETAN[was](titel) });
-			else if (was !== 'beenden') ansagen(HIER_GETAN[was](titel, r.daten));
+			else if (was !== 'beenden') ansagen(stumm_satz(titel, r.daten));
 		} else if (hier()) fehler = { alarm: id, text: r.fehler };
 		else hinweis_zeigen({ text: `${titel}: ${r.fehler}` });
 		unterwegs = unterwegs.filter((x) => x !== id);
@@ -318,27 +328,20 @@
 				<ul class="liste">
 					{#each data.stumm as s (s.id)}
 						<li>
-							<form method="POST" action="/alarm/{a.id}?/aufheben" onsubmit={absenden('aufheben', umfasst(s) === 'Nur diesen')}>
-								<input type="hidden" name="id" value={s.id} />
-								<div class="zeile">
-									<span class="symbol-stumm"><Symbol name="stumm" gefuellt groesse="1.4em" /></span>
-									<div class="inhalt" {...EIN_SATZ}>
-										<div class="haupt"><Kurz text="Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}" /></div>
-										<div class="neben">{umfasst(s)}&nbsp;· von {s.von}</div>
-									</div>
-									<button
-										type="button"
-										class="kapselknopf"
-										aria-label="Aufheben: {umfasst(s)}"
-										aria-disabled={sendet}
-										onclick={(e) => {
-											if (sendet) return;
-											frage = { id: s.id, formular: e.currentTarget.form! };
-											aufheben.offen = true;
-										}}>Aufheben</button
-									>
+							<div class="zeile">
+								<span class="symbol-stumm"><Symbol name="stumm" gefuellt groesse="1.4em" /></span>
+								<div class="inhalt" {...EIN_SATZ}>
+									<div class="haupt"><Kurz text="Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}" /></div>
+									<div class="neben">{umfasst(s)}&nbsp;· von {s.von}</div>
 								</div>
-							</form>
+								<button
+									type="button"
+									class="kapselknopf"
+									aria-label="Aufheben: {umfasst(s)}"
+									aria-disabled={sendet}
+									onclick={() => void aufheben(s)}>Aufheben</button
+								>
+							</div>
 						</li>
 					{/each}
 				</ul>
@@ -446,22 +449,6 @@
 		{/each}
 	</form>
 </Blatt>
-
-<Aktionsblatt
-	offen={aufheben.offen}
-	nachricht={gewaehlt ? `„${umfasst(gewaehlt)}“ von ${gewaehlt.von} aufheben? Das lässt sich hier nicht rückgängig machen.` : undefined}
-	aktionen={[
-		{
-			text: 'Stummschaltung aufheben',
-			zerstoerend: true,
-			tun: () => {
-				if (aufheben.offen && gewaehlt && frage?.formular.isConnected) frage.formular.requestSubmit();
-				aufheben.offen = false;
-			}
-		}
-	]}
-	onabbrechen={() => (aufheben.offen = false)}
-/>
 
 <Aktionsblatt
 	offen={beenden.offen}

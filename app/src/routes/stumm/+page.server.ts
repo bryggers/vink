@@ -17,7 +17,8 @@ import { aktive, je_alarm_zuletzt } from '#lib/server/alarme';
 import { gescheitert } from '#lib/server/fehler';
 import { anzeigenamen } from '#lib/server/personen';
 import { aufheben, passt, stummschalten, stummschaltungen, Unklar } from '#lib/server/stummschaltungen';
-import { aufheben_aus, nachziehen, umfeld_holen, verlaengern_aus, wartung_beginnen, wiederherstellen_aus, zuruecknehmen } from '#lib/server/wartung';
+import { schaltaktionen } from '#lib/server/schaltaktionen';
+import { nachziehen, umfeld_holen, verlaengern_aus, wartung_beginnen } from '#lib/server/wartung';
 
 export const load: PageServerLoad = async ({ depends, locals: { frische } }) => {
 	depends('app:alarme');
@@ -189,15 +190,6 @@ export const actions: Actions = {
 			return gescheitert(f, 'Alertmanager hat die Wartung nicht angenommen.');
 		}
 	},
-	/** Mit `bis` als „Rückgängig“ nach dem Anlegen. */
-	aufheben: async ({ request }) => {
-		const form = await request.formData();
-		try {
-			return await (form.has('bis') ? zuruecknehmen(form) : aufheben_aus(form));
-		} catch (f) {
-			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
-		}
-	},
 	verlaengern: async ({ request }) => {
 		try {
 			return await verlaengern_aus(await request.formData());
@@ -205,11 +197,5 @@ export const actions: Actions = {
 			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht verlängert.');
 		}
 	},
-	wiederherstellen: async ({ request }) => {
-		try {
-			return await wiederherstellen_aus(await request.formData());
-		} catch (f) {
-			return gescheitert(f, 'Die Stummschaltung ließ sich nicht wiederherstellen.');
-		}
-	}
+	...schaltaktionen
 };

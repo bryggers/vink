@@ -66,7 +66,10 @@ async function jeden<S, T>(teile: S[], tun: (teil: S) => Promise<T>): Promise<T[
 /** Hebt auf. `ids`: was davon wegfiel, für „Rückgängig“. `noch_stumm`: Trotzdem meldet sich nicht alles wieder. */
 export async function aufheben_aus(form: FormData) {
 	const teile = await gemeinte(form);
-	const weg = (await jeden(teile, async (s) => (await aufheben(s.id)) && s)).filter((s) => s !== false);
+	// Was inzwischen jemand verlängert hat, gehört nicht mehr zum angezeigten Stand.
+	const erwartet = form.has('erwartet') ? zeit_aus(form, 'erwartet') : undefined;
+	if (erwartet && teile.some((s) => Date.parse(s.endsAt) !== erwartet.getTime())) throw inzwischen_anders();
+	const weg = (await jeden(teile, async (s) => (await aufheben(s.id, erwartet)) && s)).filter((s) => s !== false);
 	if (weg.length === 0) throw inzwischen_anders();
 	const feuernd = await aktive();
 	const noch_stumm = await stummschaltungen().then(

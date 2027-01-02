@@ -103,6 +103,55 @@ describe('Die Alarmseite', () => {
 		expect((await laden(id)).wert?.stumm?.map((s) => s.kommentar)).toEqual(['jetzt']);
 	});
 
+	const am_alarm = (id: number, felder: Record<string, string>) => {
+		const body = new FormData();
+		for (const [k, v] of Object.entries(felder)) body.set(k, v);
+		return { params: { id: String(id) }, request: new Request('https://vink.test/', { method: 'POST', body }), locals: {} } as never;
+	};
+
+	it('stellt nach dem Aufheben am Alarm dieselbe Schaltung bis zum alten Ende wieder her, auch wenn der Alarm vorbei ist', async () => {
+		const id = await feuern('PlatteVoll', { host: 'nas' });
+		await alarm_aktionen.stummschalten(am_alarm(id, { dauer: '1h' }));
+		const [alt] = await db.select().from(stummschaltung);
+		const r = (await alarm_aktionen.aufheben(am_alarm(id, { id: alt.id, erwartet: alt.ende.toISOString() }))) as { ids: string };
+		expect(r.ids).toBe(alt.id);
+		expect((await laden(id)).wert?.stumm).toEqual([]);
+		await db.update(alarm).set({ zustand: 'behoben', ende: in_h(0) }).where(eq(alarm.id, id));
+		await alarm_aktionen.wiederherstellen(am_alarm(id, { id: r.ids, bis: alt.ende.toISOString() }));
+		const laufend = (await db.select().from(stummschaltung)).filter((s) => s.ende > new Date());
+		expect(laufend).toMatchObject([{ abgleicher: alt.abgleicher, kommentar: alt.kommentar, von: alt.von, ende: alt.ende }]);
+	});
+
+	it('stellt in der letzten Minute nur die verbleibende Zeit wieder her', async () => {
+		const id = await feuern('PlatteVoll');
+		const ende = new Date(Date.now() + 30_000);
+		const abgleicher = [{ name: 'alertname', value: 'PlatteVoll', isRegex: false, isEqual: true }];
+		const [alt] = await db.insert(stummschaltung).values({ abgleicher, beginn: in_h(-1), ende, von: 'anna', kommentar: 'Platte' }).returning();
+		await alarm_aktionen.aufheben(am_alarm(id, { id: alt.id, erwartet: ende.toISOString() }));
+		expect((await laden(id)).wert?.stumm).toEqual([]);
+		await alarm_aktionen.wiederherstellen(am_alarm(id, { id: alt.id, bis: ende.toISOString() }));
+		expect((await laden(id)).wert?.stumm).toMatchObject([{ bis: ende.toISOString() }]);
+	});
+
+	it('bietet beim zweiten Aufheben derselben Schaltung am Alarm kein Rückgängig an', async () => {
+		const id = await feuern('PlatteVoll');
+		await alarm_aktionen.stummschalten(am_alarm(id, { dauer: '1h' }));
+		const [alt] = await db.select().from(stummschaltung);
+		const aufheben = () => alarm_aktionen.aufheben(am_alarm(id, { id: alt.id, erwartet: alt.ende.toISOString() }));
+		expect(await aufheben()).toMatchObject({ ids: alt.id });
+		expect(await aufheben()).toMatchObject({ status: 409 });
+	});
+
+	it('lässt eine inzwischen verlängerte Schaltung am Alarm stehen und bietet kein Rückgängig an', async () => {
+		const id = await feuern('PlatteVoll');
+		await alarm_aktionen.stummschalten(am_alarm(id, { dauer: '1h' }));
+		const [alt] = await db.select().from(stummschaltung);
+		const ende = in_h(2);
+		await db.update(stummschaltung).set({ ende }).where(eq(stummschaltung.id, alt.id));
+		expect(await alarm_aktionen.aufheben(am_alarm(id, { id: alt.id, erwartet: alt.ende.toISOString() }))).toMatchObject({ status: 409 });
+		expect(await db.select().from(stummschaltung)).toMatchObject([{ id: alt.id, ende }]);
+	});
+
 	it('sagt nach dem Stummschalten, bis wann es gilt: Zu sehen ist es an der Zeile, zu hören nur so', async () => {
 		const id = await feuern('PlatteVoll', { host: 'nas' });
 		const formular = new FormData();

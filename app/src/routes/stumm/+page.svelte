@@ -24,6 +24,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import Wischzeile from '#lib/components/Wischzeile.svelte';
 	import { aktion } from '#lib/aktion';
+	import { mit_rueckgaengig_aufheben } from '#lib/aufheben';
 	import { einmal } from '#lib/einmal';
 	import { hinweis_zeigen } from '#lib/hinweis.svelte';
 	import { zweifel_ansagen } from '#lib/lage_ansage.svelte';
@@ -81,23 +82,13 @@
 		hinweis_zeigen({ text: `„${s.heisst}“ stumm bis ${zeitpunkt(r.daten.bis, new Date())}` });
 	}
 
-	async function laut_machen(s: Schaltung) {
-		const r = await aktion<{ ids: string; noch_stumm: boolean }>('/stumm?/aufheben', { id: s.ids.join(',') });
-		if (!r.ok) return hinweis_zeigen({ text: r.fehler });
-		await nachladen();
-		const { ids, noch_stumm } = r.daten;
-		hinweis_zeigen({
-			text:
-				s.zustand === 'pending' ? `„${s.heisst}“ abgesagt`
-				: !noch_stumm ? `„${s.heisst}“ meldet sich wieder`
-				: s.wartung || s.geplant ? `„${s.heisst}“ aufgehoben`
-				: `Stummschaltung für „${s.heisst}“ aufgehoben`,
-			rueckgaengig: async () => {
-				const z = await aktion('/stumm?/wiederherstellen', { id: ids, bis: s.bis, ab: s.beginn });
-				if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-				await nachladen();
-			}
-		});
+	function laut_machen(s: Schaltung) {
+		return mit_rueckgaengig_aufheben('/stumm', { id: s.ids.join(','), bis: s.bis, ab: s.beginn }, (noch_stumm) =>
+			s.zustand === 'pending' ? `„${s.heisst}“ abgesagt`
+			: !noch_stumm ? `„${s.heisst}“ meldet sich wieder`
+			: s.wartung || s.geplant ? `„${s.heisst}“ aufgehoben`
+			: `Stummschaltung für „${s.heisst}“ aufgehoben`
+		);
 	}
 
 	let menue = $state<{ s: Schaltung; anker: DOMRect } | null>(null);

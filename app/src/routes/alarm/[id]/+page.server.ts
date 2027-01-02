@@ -9,15 +9,16 @@ import { aktive, ALERTMANAGER, beenden, einzeln, frueher, haeufigkeit, je_tag } 
 import { am_verbunden } from '#lib/server/alertmanager';
 import { alarm } from '#lib/server/db/schema';
 import { am_alarm_erledigen, erledigtes_zuruecknehmen, ist_was } from '#lib/server/erledigen';
-import { EingabeFehler, gescheitert, inzwischen_anders } from '#lib/server/fehler';
+import { EingabeFehler, gescheitert } from '#lib/server/fehler';
 import { kurve } from '#lib/server/kurve';
 import { messwerte_zugang } from '#lib/server/messwerte';
 import { anzeigenamen } from '#lib/server/personen';
 import { ist_rueckweg_art, karte_zur_seite } from '#lib/server/pleje';
 import { quelle_link, quelle_name, regelwerk_wenn_da } from '#lib/server/regeln';
 import { alarm_stummschalten, mal_lesen, schon_behoben } from '#lib/server/alarm_stumm';
-import { aufheben, passt, stummschaltungen } from '#lib/server/stummschaltungen';
+import { passt, stummschaltungen } from '#lib/server/stummschaltungen';
 import { pleje_zugang } from '#lib/server/verbund';
+import { schaltaktionen } from '#lib/server/schaltaktionen';
 import { nachziehen } from '#lib/server/wartung';
 
 /** Wo der Alarm entstand, in Worten für den Link. */
@@ -114,15 +115,7 @@ export const actions: Actions = {
 			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht angenommen.');
 		}
 	},
-	aufheben: async ({ request }) => {
-		try {
-			if (!(await aufheben(String((await request.formData()).get('id') ?? '')))) throw inzwischen_anders();
-			await nachziehen();
-			return { erledigt: 'laut' };
-		} catch (f) {
-			return gescheitert(f, 'Alertmanager hat die Stummschaltung nicht aufgehoben.');
-		}
-	},
+	...schaltaktionen,
 	/** Was Pleje zu diesem Alarm kennt, gleich hier eintragen (lib/server/erledigen.ts). */
 	pleje: async ({ params, request, locals }) => {
 		const a = await einzeln(id_lesen(params.id));

@@ -352,9 +352,9 @@ export function verlaengern(id: string, bis: Date): Promise<Date | null> {
 }
 
 /** Was von Hand gesetzt wird, endet in absehbarer Zeit. */
-export function ende_pruefen(bis: Date) {
+export function ende_pruefen(bis: Date, mindestens_ms = 60_000) {
 	const ms = bis.getTime() - Date.now();
-	if (!(ms > 60_000) || ms > 40 * 86400_000) throw new EingabeFehler('Das Ende liegt nicht in einem sinnvollen Bereich.');
+	if (!(ms > mindestens_ms) || ms > 40 * 86400_000) throw new EingabeFehler('Das Ende liegt nicht in einem sinnvollen Bereich.');
 }
 
 /**
@@ -365,7 +365,8 @@ export function ende_pruefen(bis: Date) {
  * noch eine Weile stehen bleibt.
  */
 export async function wiederherstellen(id: string, bis: Date, ab?: Date): Promise<Geschaltet> {
-	ende_pruefen(bis);
+	// Auch in der letzten Minute darf die Schaltung bis zum bisherigen Ende zurück.
+	ende_pruefen(bis, 0);
 	const s = await (await ablage()).eine(pruefen(id));
 	// Eine geplante Wartung, die noch nicht begonnen hat, beginnt wieder zur alten Zeit.
 	const beginn = ab && ab.getTime() > Date.now() ? ab : undefined;

@@ -29,6 +29,7 @@
 	import { ausgeschrieben, dauer, tag_ausgeschrieben, uhrzeit, vor, zeitpunkt } from '#lib/zeit';
 	import Aktionsblatt from '#lib/components/Aktionsblatt.svelte';
 	import { aktion } from '#lib/aktion';
+	import { mit_rueckgaengig_aufheben } from '#lib/aufheben';
 	import { einmal } from '#lib/einmal';
 	import { DAUERN } from '#lib/stumm';
 	import { eingabe_einheit, eingabe_lesen, eingabe_wert, type Ergebnis, type Probe } from '#lib/schwelle';
@@ -97,20 +98,11 @@
 	const je_schaltung = einmal();
 	const aufheben = (s: { id: string; bis: string; art: string }) => je_schaltung(s.id, () => laut_machen(s), 500);
 
-	async function laut_machen(s: { id: string; bis: string; art: string }) {
-		const [ziel, titel] = [hier, r.titel];
-		const z = await aktion<{ ids: string; noch_stumm: boolean }>(`${ziel}?/aufheben`, { id: s.id });
-		if (!z.ok) return hinweis_zeigen({ text: z.fehler });
-		await nachladen();
-		const { ids, noch_stumm } = z.daten;
-		hinweis_zeigen({
-			text: s.art.startsWith('Wartung') ? `${s.art} aufgehoben` : noch_stumm ? `Stummschaltung für „${titel}“ aufgehoben` : `„${titel}“ meldet sich wieder`,
-			rueckgaengig: async () => {
-				const w = await aktion(`${ziel}?/wiederherstellen`, { id: ids, bis: s.bis });
-				if (!w.ok) return hinweis_zeigen({ text: w.fehler });
-				await nachladen();
-			}
-		});
+	function laut_machen(s: { id: string; bis: string; art: string }) {
+		const titel = r.titel;
+		return mit_rueckgaengig_aufheben(hier, s, (noch_stumm) =>
+			s.art.startsWith('Wartung') ? `${s.art} aufgehoben` : noch_stumm ? `Stummschaltung für „${titel}“ aufgehoben` : `„${titel}“ meldet sich wieder`
+		);
 	}
 
 	/* Schwelle ausprobieren: nur lesend, über sieben Tage nachgerechnet. */
