@@ -282,7 +282,7 @@
 									<div class="haupt"><Kurz text="Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}" /></div>
 									<div class="neben"><Kurz text="{s.art}&nbsp;· noch {dauer(new Date(s.bis).getTime() - jetzt)}&nbsp;· von {s.von}" /></div>
 								</div>
-								<button class="text-knopf" type="button" aria-label="Aufheben: {s.art}" onclick={() => void aufheben(s)}>Aufheben</button>
+								<button class="kapselknopf" type="button" aria-label="Aufheben: {s.art}" onclick={() => void aufheben(s)}>Aufheben</button>
 							</div>
 						</li>
 					{/each}
@@ -639,17 +639,6 @@
 	.zeile.knopf > .zustand {
 		align-self: center;
 		padding-top: 0;
-	}
-
-	.text-knopf {
-		border: 0;
-		background: none;
-		color: var(--akzent);
-		font-size: var(--koerper);
-		min-height: var(--treffflaeche);
-		padding: 0 var(--raum-1);
-		cursor: pointer;
-		flex: none;
 	}
 
 	.ausdruck {

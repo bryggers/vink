@@ -35,7 +35,7 @@
 <style>
 	.warnung {
 		font-size: var(--unterzeile);
-		color: var(--signal-knapp);
+		color: var(--schwere-warnung);
 		max-width: 26rem;
 		overflow-wrap: anywhere;
 	}

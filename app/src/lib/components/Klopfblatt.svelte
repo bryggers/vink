@@ -223,7 +223,7 @@
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
-		background: var(--signal-gut-flaeche);
+		background: var(--erledigt);
 		color: #fff;
 		box-shadow: 0 0 0 3px var(--flaeche-tief);
 		transform: scale(0);
@@ -315,6 +315,12 @@
 		font: inherit;
 		font-weight: 600;
 		cursor: pointer;
+	}
+
+	.karte > :global(.erlauben:is(:disabled, [aria-disabled='true'])) {
+		background: var(--ruhend);
+		color: var(--text-zweit);
+		cursor: default;
 	}
 
 	.karte > :global(.leise) {

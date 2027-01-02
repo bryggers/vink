@@ -165,12 +165,13 @@
 		inset: -4px 0;
 	}
 
-	.text-knopf[aria-disabled='true'] {
-		opacity: 0.5;
-	}
-
 	.text-knopf.rot {
 		color: var(--schwere-kritisch);
+	}
+
+	.text-knopf[aria-disabled='true'] {
+		color: var(--text-zweit);
+		cursor: default;
 	}
 
 	form {
@@ -183,10 +184,16 @@
 		min-height: var(--zeile);
 		border: none;
 		border-radius: var(--radius-rund);
-		background: var(--akzent);
-		color: var(--text-auf-akzent);
+		background: var(--akzent-voll);
+		color: var(--text-auf-voll);
 		font-weight: 600;
 		cursor: pointer;
+	}
+
+	.haupt[aria-disabled='true'] {
+		background: var(--ruhend);
+		color: var(--text-zweit);
+		cursor: default;
 	}
 
 	.fuss.frei {

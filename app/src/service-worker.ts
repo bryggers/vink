@@ -57,14 +57,16 @@ const OHNE_NETZ = `<!doctype html>
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
 <title>Keine Verbindung – Vink</title>
 <style>
-:root{color-scheme:light dark;--grund:#f2f2f7;--text:#000;--zweit:#6c6c70;--akzent:#3a3a3c;--flaeche:#fff}
-@media (prefers-color-scheme:dark){:root{--grund:#000;--text:#fff;--zweit:#98989f;--akzent:#d1d1d6;--flaeche:#1c1c1e}}
+:root{color-scheme:light dark;--grund:#f2f2f7;--text:#000;--zweit:#6c6c70;--akzent-voll:#3a3a3c;--text-auf-voll:#fff}
+@media (prefers-color-scheme:dark){:root{--grund:#000;--text:#fff;--zweit:#98989f;--akzent-voll:#636366}}
+@media (prefers-contrast:more){:root{--akzent-voll:#1c1c1e}}
+@media (prefers-contrast:more) and (prefers-color-scheme:dark){:root{--akzent-voll:#f2f2f7;--text-auf-voll:#1c1c1e}}
 html,body{margin:0;height:100%;background:var(--grund);color:var(--text);font:-apple-system-body;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 main{min-height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:max(24px,env(safe-area-inset-top)) 32px max(24px,env(safe-area-inset-bottom))}
 svg{width:56px;height:56px;color:var(--zweit)}
 h1{font-size:1.4em;margin:8px 0 0}
 p{margin:0;color:var(--zweit);max-width:22rem;line-height:1.4}
-button{margin-top:12px;min-height:44px;padding:0 24px;border:0;border-radius:999px;background:var(--akzent);color:var(--grund);font:inherit;font-weight:600}
+button{margin-top:12px;min-height:44px;padding:0 24px;border:0;border-radius:999px;background:var(--akzent-voll);color:var(--text-auf-voll);font:inherit;font-weight:600}
 button:active{opacity:.6}
 </style></head>
 <body><main>

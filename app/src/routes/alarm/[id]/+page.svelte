@@ -321,7 +321,7 @@
 										<div class="haupt"><Kurz text="Stumm bis {zeitpunkt(s.bis, new Date(jetzt))}" /></div>
 										<div class="neben">{umfasst(s)}&nbsp;· von {s.von}</div>
 									</div>
-									<button class="text-knopf" aria-label="Aufheben: {umfasst(s)}">Aufheben</button>
+									<button class="kapselknopf" aria-label="Aufheben: {umfasst(s)}">Aufheben</button>
 								</div>
 							</form>
 						</li>
@@ -554,16 +554,6 @@
 	.symbol-stumm {
 		color: var(--text-zweit);
 		display: inline-flex;
-	}
-
-	.text-knopf {
-		border: 0;
-		background: none;
-		color: var(--akzent);
-		font-size: var(--koerper);
-		min-height: var(--treffflaeche);
-		padding: 0 var(--raum-2);
-		cursor: pointer;
 	}
 
 	.kennung {

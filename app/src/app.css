@@ -34,7 +34,6 @@
 	   Akzent sieht nach defektem Knopf aus statt nach "noch nichts zu
 	   tun" – und der Kontrast reicht fuer das Symbol nicht. */
 	--ruhend: #e9e9ee;
-	--ruhend-inhalt: #8e8e93;
 
 	/* --- Akzent: Graphit ----------------------------------------------- */
 	/* Rot, Orange, Blau und Gruen sind die Schweren, Indigo das Stumme;
@@ -49,20 +48,6 @@
 	--akzent-voll: #3a3a3c;
 	--text-auf-voll: #ffffff;
 
-	/* --- Signale ----------------------------------------------------- */
-	/* Nie allein tragend. color.md > Inclusive color: "Avoid relying
-	   solely on color to differentiate between objects, indicate
-	   interactivity, or communicate essential information." */
-	--signal-gut: #17541f; /* 8.1:1 – in Ordnung */
-	--signal-knapp: #8a4200; /* 6.1:1 – Achtung */
-	--signal-leer: #9b1c1c; /* 7.5:1 – Fehler */
-	--signal-gut-flaeche: #2f9e44;
-	--signal-knapp-flaeche: #e57000;
-	--signal-leer-flaeche: #d13438;
-	/* Schrift auf den Flächen. Grau darauf wäre kaum lesbar. Knapp
-	   5.4:1, leer 4.9:1. */
-	--text-auf-knapp: #1c1c1e;
-	--text-auf-leer: #ffffff;
 	/* Grund zerstörender Aktionen (Wischen → Löschen), Schrift weiß:
 	   4.9:1. Gilt auch im Dunkeln – das hellere Rot der Signale trüge
 	   Weiß dort nur mit 2.8:1. */
@@ -88,7 +73,6 @@
 	   zur Kapsel. Was mit 8 px Abstand in einer Karte liegt, ist zu ihr
 	   konzentrisch (26 − 8). Klein sind nur Vorschaubilder und Symbolkästchen. */
 	--radius: 26px;
-	--radius-innen: 18px;
 	--radius-klein: 8px;
 	--radius-gross: 38px;
 	--radius-rund: 999px;
@@ -179,18 +163,6 @@
 		--akzent-voll: #636366; /* Weiss darauf 6.0:1 */
 
 		--ruhend: #2c2c2e;
-		--ruhend-inhalt: #8e8e93;
-
-		--signal-gut: #6fd97e;
-		--signal-knapp: #ffab4d;
-		--signal-leer: #ff6b6b;
-		/* Die Flaechen (Fuellstandsbalken) brauchen im Dunkeln mehr
-		   Helligkeit als auf Weiss, sonst verschwinden sie im Grund. */
-		--signal-gut-flaeche: #51cf66;
-		--signal-knapp-flaeche: #ff922b;
-		--signal-leer-flaeche: #ff6b6b;
-		--text-auf-knapp: #1c1c1e; /* 7.6:1 */
-		--text-auf-leer: #1c1c1e; /* 6.1:1 */
 
 		--schatten-schwebend: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.5);
 	}
@@ -249,11 +221,6 @@
 	--linse: rgb(118 118 128 / 0.15);
 	/* Grund der Seitenleiste ab 768 px, eine Stufe neben der Seite. */
 	--seitengrund: #e9e9ef;
-	/* Grau hinter der gewählten Zeile einer Liste, die zum Inhalt daneben
-	   führt (Rezeptspalte am iPad). focus-and-selection.md: ohne Fokus
-	   „standard text color and a gray background highlight“, den Akzent
-	   bekommt die Zeile erst, wenn die Liste den Fokus hat. */
-	--auswahl: rgb(118 118 128 / 0.2);
 	/* Lichtkante: Glanz oben, Gegenglanz unten, außen eine hauchfeine Kante. */
 	--glanz: rgb(255 255 255 / 1);
 	--glanz-leise: rgb(255 255 255 / 0.45);
@@ -281,7 +248,6 @@
 		--glas-dick: rgb(30 30 32 / 0.8);
 		--linse: rgb(255 255 255 / 0.13);
 		--seitengrund: #141416;
-		--auswahl: rgb(255 255 255 / 0.17);
 		--glanz: rgb(255 255 255 / 0.45);
 		--glanz-leise: rgb(255 255 255 / 0.1);
 		--woelbung: rgb(255 255 255 / 0.06);
@@ -458,6 +424,7 @@ a[href^='/'] img {
 /* Nie allein tragend: Jede Schwere hat dazu ihr eigenes Symbol
    (Achteck, Dreieck, Kreis) und steht als Wort im Vorlesetext. */
 :root {
+	--erledigt: #237e37; /* Weiß darauf 5,1:1, auch im Dunkeln. */
 	/* Stummschalten, Indigo wie der Fokus-Modus von iOS; Weiß darauf 5.6:1. */
 	--stumm: #5856d6;
 	--schwere-kritisch: #c4161c; /* 6.0:1 auf weiss */
@@ -555,7 +522,9 @@ html.zeiger :focus-visible:not(input, textarea, select) {
 	outline: none;
 }
 
-:focus-visible {
+:focus-visible,
+html:not(.zeiger) .suchfeld:has(input:focus),
+html:not(.zeiger) .blatt-feld[enterkeyhint='search']:focus {
 	outline: 3px solid var(--akzent);
 	outline-offset: 2px;
 }
@@ -793,6 +762,48 @@ button.zeile:active,
 	flex: none;
 }
 
+/* Knopf in einer Zeile: sichtbar 34 px hoch, treffbar 44. */
+.kapselknopf {
+	position: relative;
+	flex: none;
+	min-height: 34px;
+	padding: 0 var(--raum-4);
+	border: 0;
+	border-radius: var(--radius-rund);
+	background: var(--akzent-leise);
+	color: var(--akzent);
+	font-size: var(--unterzeile);
+	font-weight: 600;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.kapselknopf::after {
+	content: '';
+	position: absolute;
+	inset: -6px -4px;
+}
+
+/* Meist ist die Antwort da, ehe man es sieht. Ohne den Aufschub blitzten alle Knöpfe der Liste kurz grau auf. */
+.kapselknopf:is(:disabled, [aria-disabled='true']) {
+	background: var(--ruhend);
+	color: var(--text-zweit);
+	transition:
+		background-color 0.2s 0.25s,
+		color 0.2s 0.25s;
+	cursor: default;
+}
+
+a.kapselknopf {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+}
+
+.kapselknopf.zerstoerend {
+	color: var(--schwere-kritisch);
+}
+
 /* Knopf in einer Liste, mittig (Abmelden, Probe). */
 .zeile.knopf {
 	justify-content: center;
@@ -806,7 +817,7 @@ button.zeile:active,
 }
 
 .zeile.knopf:is(:disabled, [aria-disabled='true']) {
-	color: var(--ruhend-inhalt);
+	color: var(--text-zweit);
 }
 
 /* --- Große Schrift --------------------------------------------------------- */
@@ -846,7 +857,7 @@ button.zeile:active,
 	--ab-ax5: clamp(0px, 1em - 52px, 1px);
 	/* Ring und Kalender vor einer Stummschaltung (stumm/+page.svelte) wachsen
 	   mit, bis sie dem Text den Platz nähmen. */
-	--kaestchen: round(clamp(30px, 1.76rem, 52px), 1px);
+	--kaestchen: round(clamp(29px, 1.7rem, 52px), 1px);
 }
 
 /* Leisten wachsen kaum mit, der Inhalt darunter schon (typography.md: „they don’t
@@ -890,6 +901,10 @@ dialog header {
 
 .zeile:has(> .zustand) {
 	--einzug: calc(clamp(24px, 1.41em, 52px) + var(--raum-3));
+}
+
+.liste > li:has(.zeile > :is(.ring, .plakette-kalender)) {
+	--trenner-links: calc(var(--raum-4) + var(--kaestchen) + var(--raum-3));
 }
 
 .zeile:has(> :is(.ring, .plakette-kalender)) {
@@ -969,10 +984,6 @@ h2.kopf > .anzahl {
 
 	.liste > li:has(.zeile > .zustand) {
 		--trenner-links: calc(var(--raum-4) + clamp(24px, 1.41em, 52px) + var(--raum-3));
-	}
-
-	.liste > li:has(.zeile > :is(.ring, .plakette-kalender)) {
-		--trenner-links: calc(var(--raum-4) + var(--kaestchen) + var(--raum-3));
 	}
 
 	.liste > li:has(.zeile > .geraet-symbol) {
@@ -1461,7 +1472,7 @@ html.einstellungen-offen body {
 	margin-bottom: var(--raum-4);
 	padding: 0 0 0 var(--raum-4);
 	border-radius: var(--radius-rund);
-	background: color-mix(in srgb, var(--text) 8%, transparent);
+	background: var(--ruhend);
 	color: var(--text-zweit);
 }
 
@@ -1482,7 +1493,8 @@ html.einstellungen-offen body {
 	appearance: none;
 }
 
-.suchfeld input::placeholder {
+.suchfeld input::placeholder,
+.blatt-feld[enterkeyhint='search']::placeholder {
 	color: var(--text-zweit);
 	opacity: 1;
 }
@@ -1500,7 +1512,7 @@ html.einstellungen-offen body {
 	padding: 0;
 	border: none;
 	background: none;
-	color: var(--text-dritt);
+	color: var(--text-zweit);
 	cursor: pointer;
 }
 

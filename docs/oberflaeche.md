@@ -27,6 +27,12 @@ ist alles Stumme (wie der Fokus-Modus von iOS). So tragen nur die Alarme
 Farbe. Farbe steht nie allein: Jede Schwere hat ihr eigenes Symbol und steht
 als Wort im Vorlesetext.
 
+Hauptknöpfe tragen weiße Schrift auf kräftigem Graphit, auch im Dunkeln.
+Bei erhöhtem Kontrast im Dunkeln kehrt sich das um. Wartende Knöpfe sind
+grau. In der Zeile ist eine Kapsel 34 Punkte hoch und mindestens 44 hoch
+treffbar. Ring und Kalender unter „Stumm“ wachsen mit der Schrift von
+29 auf höchstens 52 Punkte.
+
 ## Bedienung
 
 - **Wischen:** in „Aktiv“ nach links „1 Std. stumm“, in „Stumm“ nach rechts
@@ -39,7 +45,9 @@ als Wort im Vorlesetext.
   bei jedem Alarm selbst nach. Antwortet Vink nicht, bleibt alles stehen, und
   nach fünf Sekunden heißt es „Stand unbekannt“.
 - **Tasten:** 1 bis 4 oder ⌘1 bis ⌘4 für die Bereiche, `/` und ⌘F für die
-  Suche, ctrl ⌘ S für die Seitenleiste.
+  Suche, ctrl ⌘ S für die Seitenleiste. Mit Tab, ⌘F oder Strg+F bekommt die
+  ganze Suche einen Ring. Ist ein Blatt offen, sucht ⌘F nur darin.
+- Bei reduzierter Bewegung bleiben die Zeichen der Leiste beim Drücken gleich groß.
 - **Tabs** springen beim Tippen sofort um. Ein zweiter Tipp führt nach oben
   oder zurück an den Anfang. Der Bereich darunter schiebt sich ein und wieder
   hinaus wie in einer iOS-Navigation.

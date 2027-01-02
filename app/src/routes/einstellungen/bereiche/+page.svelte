@@ -215,7 +215,7 @@
 	}
 
 	.blatt-knopfzeile[aria-disabled='true'] {
-		color: var(--ruhend-inhalt);
+		color: var(--text-zweit);
 		cursor: default;
 	}
 </style>

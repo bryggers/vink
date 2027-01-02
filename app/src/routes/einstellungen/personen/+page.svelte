@@ -153,7 +153,7 @@
 								<div class="haupt"><Kurz text="Gilt bis {zeitpunkt(e.bis)}" /></div>
 								{#if e.von}<div class="neben">von {e.von}</div>{/if}
 							</div>
-							<button type="button" class="text-knopf rot" onclick={() => (zurueckziehen = e)}>Zurückziehen</button>
+							<button type="button" class="kapselknopf zerstoerend" onclick={() => (zurueckziehen = e)}>Zurückziehen</button>
 						</div>
 					</li>
 				{/each}
@@ -173,7 +173,7 @@
 								<div class="haupt leise">{p.anzeigename}</div>
 								<div class="neben"><Kurz text="seit {tag_name(p.seit).toLowerCase() === 'heute' ? 'heute' : tag_name(p.seit)}" /></div>
 							</div>
-							<button type="button" class="text-knopf" aria-label="Zurückholen: {p.anzeigename}" onclick={() => void aendern('zurueckholen', p.id, `${p.anzeigename} ist wieder dabei.`)}>Zurückholen</button>
+							<button type="button" class="kapselknopf" aria-label="Zurückholen: {p.anzeigename}" onclick={() => void aendern('zurueckholen', p.id, `${p.anzeigename} ist wieder dabei.`)}>Zurückholen</button>
 						</div>
 					</li>
 				{/each}
@@ -238,20 +238,5 @@
 		word-break: break-all;
 		user-select: all;
 		-webkit-user-select: all;
-	}
-
-	.text-knopf {
-		border: 0;
-		background: none;
-		color: var(--akzent);
-		font-size: var(--unterzeile);
-		min-height: var(--treffflaeche);
-		padding: 0 var(--raum-1);
-		cursor: pointer;
-		flex: none;
-	}
-
-	.text-knopf.rot {
-		color: var(--schwere-kritisch);
 	}
 </style>

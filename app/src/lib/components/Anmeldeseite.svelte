@@ -93,24 +93,25 @@
 		box-sizing: border-box;
 	}
 
-	.inhalt :global(.haupt) {
-		background: var(--akzent);
-		color: var(--text-auf-akzent);
+	.inhalt :global(:is(a, button).haupt) {
+		background: var(--akzent-voll);
+		color: var(--text-auf-voll);
 	}
 
-	.inhalt :global(.neben) {
+	.inhalt :global(:is(a, button).neben) {
 		background: var(--akzent-leise);
 		color: var(--akzent);
 	}
 
-	.inhalt :global(:is(.haupt, .neben):is(:disabled, [aria-disabled='true'])) {
-		opacity: 0.5;
+	.inhalt :global(:is(a, button):is(.haupt, .neben):is(:disabled, [aria-disabled='true'])) {
+		background: var(--ruhend);
+		color: var(--text-zweit);
 		cursor: default;
 	}
 
 	.inhalt :global(.meldung) {
 		font-size: var(--unterzeile);
-		color: var(--signal-leer);
+		color: var(--schwere-kritisch);
 	}
 
 	.inhalt :global(.klein) {

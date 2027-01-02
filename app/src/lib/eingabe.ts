@@ -109,3 +109,12 @@ export const kreuz: Action<HTMLButtonElement> = (knopf) => {
 		}
 	};
 };
+
+/** ⌘F sucht nur im vordersten Blatt oder, wenn keines offen ist, auf der Seite. */
+export function suchziel(auch_seite = true) {
+	const blatt = document.activeElement?.closest('dialog[open]') ?? document.querySelector('dialog[open]');
+	const bereich = blatt ?? (auch_seite ? document.querySelector('main') : null);
+	if (!bereich) return;
+	const felder = bereich.querySelectorAll<HTMLInputElement>('input[type="search"], input[enterkeyhint="search"]');
+	return [...felder].find((feld) => feld.getClientRects().length && !feld.disabled && !feld.closest('[inert]'));
+}

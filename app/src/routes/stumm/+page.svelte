@@ -243,7 +243,7 @@
 		{#if geplant.length}
 			<section class="gruppe" transition:slide={gleiten}>
 				<h2 class="kopf">Geplant</h2>
-				<ul class="liste" style:--trenner-links="58px">
+				<ul class="liste">
 					{#each geplant as s (s.id)}
 						<li use:langer_druck={(anker) => (menue = { s, anker })} transition:slide={gleiten}>
 							<Wischzeile
@@ -263,7 +263,7 @@
 										<div class="neben klein">Von {s.von}</div>
 									</div>
 									<button
-										class="text-knopf"
+										class="kapselknopf"
 										type="button"
 										aria-label="Absagen: {s.heisst}"
 										onclick={() => {
@@ -281,7 +281,7 @@
 		{#if laeuft.length}
 			<section class="gruppe" transition:slide={gleiten}>
 				{#if geplant.length}<h2 class="kopf">Läuft</h2>{/if}
-				<ul class="liste" style:--trenner-links="58px">
+				<ul class="liste">
 					{#each laeuft as s (s.id)}
 						{@const r = rest(s)}
 					<li
@@ -328,7 +328,7 @@
 								</div>
 							</div>
 							<button
-								class="text-knopf"
+								class="kapselknopf"
 								type="button"
 								aria-label="Aufheben: {s.heisst}"
 								onclick={() => {
@@ -414,8 +414,6 @@
 	.ring {
 		position: relative;
 		flex: none;
-		width: 30px;
-		height: 30px;
 		align-self: flex-start;
 		display: grid;
 		place-items: center;
@@ -487,24 +485,11 @@
 
 	.plakette-kalender {
 		flex: none;
-		width: 30px;
-		height: 30px;
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
 		align-self: flex-start;
 		background: var(--akzent-leise);
 		color: var(--akzent);
-	}
-
-	.text-knopf {
-		border: 0;
-		background: none;
-		color: var(--akzent);
-		font-size: var(--koerper);
-		min-height: var(--treffflaeche);
-		padding: 0 var(--raum-1);
-		cursor: pointer;
-		flex: none;
 	}
 </style>

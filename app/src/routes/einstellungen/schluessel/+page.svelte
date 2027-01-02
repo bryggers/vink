@@ -168,9 +168,9 @@
 							</div>
 						</div>
 						{#if s.fuer}
-							<a class="text-knopf" href="/einstellungen/apps">Apps</a>
+							<a class="kapselknopf" href="/einstellungen/apps">Apps</a>
 						{:else}
-							<button class="text-knopf" type="button" aria-label="Widerrufen: {s.name}" onclick={() => (widerrufen = s)}>Widerrufen</button>
+							<button class="kapselknopf zerstoerend" type="button" aria-label="Widerrufen: {s.name}" onclick={() => (widerrufen = s)}>Widerrufen</button>
 						{/if}
 					</div>
 					{#if s.bereich === 'haushalt' && !s.fuer}
@@ -285,17 +285,6 @@
 	}
 
 	.warnung {
-		color: var(--signal-knapp) !important;
-	}
-
-	.text-knopf {
-		border: 0;
-		background: none;
-		color: var(--schwere-kritisch);
-		font-size: var(--unterzeile);
-		min-height: var(--treffflaeche);
-		padding: 0 var(--raum-1);
-		cursor: pointer;
-		flex: none;
+		color: var(--schwere-warnung) !important;
 	}
 </style>
