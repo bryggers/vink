@@ -66,10 +66,11 @@ async function jeden<S, T>(teile: S[], tun: (teil: S) => Promise<T>): Promise<T[
 /** Hebt auf. `ids`: was davon wegfiel, für „Rückgängig“. `noch_stumm`: Trotzdem meldet sich nicht alles wieder. */
 export async function aufheben_aus(form: FormData) {
 	const teile = await gemeinte(form);
-	// Was inzwischen jemand verlängert hat, gehört nicht mehr zum angezeigten Stand.
-	const erwartet = form.has('erwartet') ? zeit_aus(form, 'erwartet') : undefined;
-	if (erwartet && teile.some((s) => Date.parse(s.endsAt) !== erwartet.getTime())) throw inzwischen_anders();
-	const weg = (await jeden(teile, async (s) => (await aufheben(s.id, erwartet)) && s)).filter((s) => s !== false);
+	// Was inzwischen jemand verlängert hat, gehört nicht mehr zum angezeigten Stand. Die Teile einer Wartung
+	// können verschieden enden, und die Seite nennt nur ein Ende: Es genügt, dass es dieses noch gibt.
+	const erwartet = form.has('erwartet') ? zeit_aus(form, 'erwartet').getTime() : null;
+	if (erwartet !== null && !teile.some((s) => Math.abs(Date.parse(s.endsAt) - erwartet) <= 1000)) throw inzwischen_anders();
+	const weg = (await jeden(teile, async (s) => (await aufheben(s.id, erwartet === null ? undefined : new Date(s.endsAt))) && s)).filter((s) => s !== false);
 	if (weg.length === 0) throw inzwischen_anders();
 	const feuernd = await aktive();
 	const noch_stumm = await stummschaltungen().then(

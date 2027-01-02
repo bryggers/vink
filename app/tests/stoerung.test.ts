@@ -1379,6 +1379,15 @@ describe('Zweimal getippt, oder zwei zugleich', () => {
 			expect(new Set((await offene()).map((s) => Math.round((Date.parse(s.endsAt) - Date.now()) / 60_000)))).toEqual(new Set([300]));
 		});
 
+		it('lässt sich eine Wartung auch aufheben, wenn beim Verlängern nicht jeder Teil mitkam', async () => {
+			await schicken('planen', { anlass: 'Umbau', ab: in_h(1), bis: in_h(2), bereiche: await raeume(3), kritisch: '1' });
+			const teil = (await offene())[1];
+			await verlaengern(teil.id, new Date(in_h(5)));
+			const [zeile] = await seite();
+			expect((await schicken('aufheben', { id: zeile.ids.join(','), erwartet: zeile.bis })).ids.split(',')).toHaveLength(3);
+			expect(await offene()).toEqual([]);
+		});
+
 		it('scheitert beim Absagen ein Teil, sind die anderen trotzdem weg, und die Absage gilt nicht als gelungen', async () => {
 			const am = await alertmanager();
 			await schicken('planen', { anlass: 'Umbau', ab: in_h(1), bis: in_h(2), bereiche: await raeume(3), kritisch: '1' });
