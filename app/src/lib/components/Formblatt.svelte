@@ -129,12 +129,12 @@
 	const abdruck = () => JSON.stringify(eingaben().map((e) => (/^(checkbox|radio)$/.test(e.type) ? e.checked : [e.value, e.getAttribute('aria-pressed'), e.getAttribute('aria-checked')])));
 	let wie_viele = 0;
 	const vor_der_eingabe = () => {
-		if (!rechts || beruehrt) return;
+		if ((!rechts && !fragt) || beruehrt) return;
 		anfang = abdruck();
 		wie_viele = eingaben().length;
 	};
-	/** Ohne Knopf rechts gilt alles sofort, da ist nichts zu sichern. */
-	const ungesichert = () => !!rechts && beruehrt && abdruck() !== anfang;
+	/** Auch ohne Knopf rechts kann eine Eingabe verloren gehen, etwa am Herd. Dann steht `fragt` am Blatt. */
+	const ungesichert = () => (!!rechts || fragt) && beruehrt && abdruck() !== anfang;
 	/** Dasselbe für den Knopf rechts, nach jeder Eingabe neu. */
 	let geaendert = $state(false);
 	const nachsehen = () => (geaendert = ungesichert());

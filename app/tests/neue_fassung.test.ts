@@ -68,7 +68,7 @@ describe('Neue Fassung', () => {
 	it('wartet, wenn der Schritt nur ein Blatt schließt: Getipptes bliebe sonst nicht stehen', async () => {
 		const { blatt_zuerst } = await import('#lib/zurueck');
 		const oben = (blatt: unknown) => vi.stubGlobal('document', { elementFromPoint: () => ({ closest: () => blatt }) });
-		oben({ requestClose: vi.fn() });
+		oben({ requestClose: vi.fn(), hasAttribute: () => false });
 		expect(blatt_zuerst(weg({ type: 'popstate' }) as never)).toBe(true);
 		expect(blatt_zuerst(weg() as never)).toBe(false);
 		oben(null);

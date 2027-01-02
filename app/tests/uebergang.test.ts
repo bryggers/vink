@@ -205,11 +205,18 @@ describe('Mitten in der Bewegung', () => {
 describe('Zurück bei offenem Blatt', () => {
 	const mit_blatt = (blatt: unknown) => (vi.stubGlobal('document', { elementFromPoint: () => ({ closest: () => blatt }) }), import('#lib/zurueck'));
 	it('schließt nur das Blatt, die Seite bleibt', async () => {
-		const blatt = { requestClose: vi.fn() };
+		const blatt = { requestClose: vi.fn(), hasAttribute: () => false };
 		const { blatt_zuerst } = await mit_blatt(blatt);
 		const cancel = vi.fn();
 		blatt_zuerst({ type: 'popstate', cancel } as never);
 		expect([cancel.mock.calls.length, blatt.requestClose.mock.calls.length]).toEqual([1, 1]);
+	});
+	it('lässt Zurück aus einem Dialog mit data-seite die ganze Seite verlassen', async () => {
+		const blatt = { requestClose: vi.fn(), hasAttribute: (name: string) => name === 'data-seite' };
+		const { blatt_zuerst } = await mit_blatt(blatt);
+		const cancel = vi.fn();
+		blatt_zuerst({ type: 'popstate', cancel } as never);
+		expect([cancel.mock.calls.length, blatt.requestClose.mock.calls.length]).toEqual([0, 0]);
 	});
 	it('mischt sich sonst nicht ein', async () => {
 		const cancel = vi.fn();

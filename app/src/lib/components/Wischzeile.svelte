@@ -314,10 +314,16 @@
 		// Scrollen schließt ebenfalls: Die Zeile wandert sonst mit
 		// aufgedecktem Knopf aus dem Bild.
 		window.addEventListener('pointerdown', daneben, true);
-		window.addEventListener('scroll', zu, { passive: true });
+		// WebKit rollt den fokussierten Knopf bisweilen erst nach dem ersten Bild ins Sichtfeld.
+		// Bei einem Fingerzug zählt dagegen gleich die erste Bewegung der Seite.
+		const beobachten = () => window.addEventListener('scroll', zu, { passive: true });
+		let ab: number | undefined;
+		if (huelle.contains(document.activeElement)) ab = requestAnimationFrame(() => (ab = requestAnimationFrame(beobachten)));
+		else beobachten();
 
 		return () => {
 			window.removeEventListener('pointerdown', daneben, true);
+			if (ab !== undefined) cancelAnimationFrame(ab);
 			window.removeEventListener('scroll', zu);
 		};
 	});
@@ -424,7 +430,9 @@
 		border: none;
 		background: var(--akzent);
 		color: var(--text-auf-akzent);
-		font-size: var(--unterzeile);
+		/* Dieselbe feste Breite bei großer Schrift: „Löschen“ muss ganz auf den Knopf passen. */
+		font-size: min(var(--unterzeile), 20px);
+		overflow-wrap: anywhere;
 		font-weight: 500;
 		cursor: pointer;
 		padding: 0 var(--raum-2);

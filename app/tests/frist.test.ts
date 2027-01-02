@@ -57,6 +57,18 @@ describe('Frist für ein Formular', () => {
 		expect(c.signal.aborted).toBe(false);
 	});
 
+	it('fällt die wahlfreie Prüfung der Antwort durch, scheitert es ebenso', async () => {
+		antwort = async () => new Response('<h1>502</h1>', { status: 502 });
+		const c = new AbortController();
+		const gesehen: unknown[] = [];
+		befristen({ controller: c }, 3000, (a, text) => {
+			gesehen.push(a.status, text);
+			throw new TypeError('Nicht von der App');
+		});
+		expect(await absenden(c)).toBe('TypeError');
+		expect(gesehen).toEqual([502, '<h1>502</h1>']);
+	});
+
 	it('gilt nur für das Formular, das darum bat, und jedes hat seine eigene', async () => {
 		antwort = abbruch;
 		const [ohne, kurz, lang] = [new AbortController(), new AbortController(), new AbortController()];

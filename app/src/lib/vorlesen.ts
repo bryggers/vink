@@ -17,6 +17,7 @@ export const EIN_SATZ: Record<string, string> = { role: 'text' };
  * Ein Tipp darauf führt weiter ins Feld. Gilt für alle Zeilen darin, auch für spätere.
  */
 export const feldnamen: Action<HTMLElement> = (bereich) => {
+	const vergeben = new WeakMap<Element, string>();
 	const setzen = () => {
 		for (const zeile of bereich.querySelectorAll('label')) {
 			const feld = zeile.querySelector('input:not([type="hidden"]), select, textarea');
@@ -28,7 +29,12 @@ export const feldnamen: Action<HTMLElement> = (bereich) => {
 				.join(', ');
 			// Ohne Text ist es etwa das leere Label, das den Tipp spüren lässt (lib/haptik.ts).
 			if (!name) continue;
-			if (feld.getAttribute('aria-label') !== name) feld.setAttribute('aria-label', name);
+			// Ein eigener Feldname nennt etwa auch die Zutat und die Einheit. Nur unsere Namen nachführen.
+			const bisher = feld.getAttribute('aria-label');
+			if (!feld.hasAttribute('aria-labelledby') && (!bisher || vergeben.get(feld) === bisher) && bisher !== name) {
+				feld.setAttribute('aria-label', name);
+				vergeben.set(feld, name);
+			}
 			for (const k of worte) k.setAttribute('aria-hidden', 'true');
 		}
 	};

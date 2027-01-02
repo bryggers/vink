@@ -1,6 +1,19 @@
 /** Wie Blätter schließen (`schliessbar` in lib/dialog.ts). */
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { schliessbar } from '#lib/dialog';
+
+// Nur für den Auftritt: Wie das Blatt fährt, ist hier gleich.
+vi.mock('#lib/lauf', () => ({
+	Lauf: class {
+		lage = 0;
+		halt = () => ({ lage: 0, tempo: 0 });
+		setzen() {}
+		fahren = async () => true;
+	},
+	ruhig: () => true,
+	blenden: async () => {},
+	klar() {}
+}));
 
 let dialog: EventTarget & { open: boolean };
 let zu: ReturnType<typeof vi.fn<() => void>>;
@@ -26,4 +39,52 @@ test('Zurückwischen schließt es, über die Komponente und nicht über den Brow
 test('wer die Fotoauswahl abbricht, meint nicht das Blatt', () => {
 	expect(cancel({ type: 'file' })).toBe(false);
 	expect(zu).not.toHaveBeenCalled();
+});
+
+describe('Der zweite Tipp eines Doppeltipps auf das, was das Blatt öffnet', () => {
+	let fenster: EventTarget;
+	let auftritt: () => { tippen: () => boolean; herein: () => void };
+	beforeEach(async () => {
+		vi.useFakeTimers({ toFake: ['performance'] });
+		vi.resetModules();
+		vi.stubGlobal('window', (fenster = Object.assign(new EventTarget(), { innerHeight: 800 })));
+		const { Auftritt } = await import('#lib/dialog');
+		const neu = () => {
+			const d = Object.assign(new EventTarget(), { open: false, showModal: () => void (d.open = true) });
+			const a = new Auftritt(d as never, { getBoundingClientRect: () => ({ top: 0 }) } as never, {} as never);
+			/** Ein Tipp an derselben Stelle. `true`: Er kommt im Blatt nicht an. */
+			const tippen = () => !d.dispatchEvent(Object.assign(new Event('click', { cancelable: true }), { detail: 1, clientX: 10, clientY: 20 }));
+			return { tippen, herein: () => a.herein() };
+		};
+		// Erst das erste Blatt hört am Fenster zu.
+		neu();
+		auftritt = neu;
+	});
+	afterEach(() => vi.useRealTimers());
+	const aufsetzen = () => fenster.dispatchEvent(Object.assign(new Event('pointerdown'), { clientX: 10, clientY: 20 }));
+
+	it('kommt nicht an', () => {
+		aufsetzen();
+		const b = auftritt();
+		b.herein();
+		vi.advanceTimersByTime(200);
+		expect(b.tippen()).toBe(true);
+	});
+
+	it('zählt ab dem ersten Aufsetzen, nicht ab dem Aufgehen', () => {
+		aufsetzen();
+		vi.advanceTimersByTime(300);
+		const b = auftritt();
+		b.herein();
+		vi.advanceTimersByTime(100);
+		expect(b.tippen()).toBe(false);
+	});
+
+	it('nach einem Tastendruck gibt es keinen ersten: Escape öffnet die Rückfrage, der Tipp darauf gilt', () => {
+		aufsetzen();
+		fenster.dispatchEvent(new Event('keydown'));
+		const b = auftritt();
+		b.herein();
+		expect(b.tippen()).toBe(false);
+	});
 });

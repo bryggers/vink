@@ -22,7 +22,8 @@ function schliessen(blatt: HTMLDialogElement) {
 /** Aus `beforeNavigate` im Layout. `true`: Der Schritt schließt nur ein Blatt, die Seite bleibt. */
 export function blatt_zuerst(weg: BeforeNavigate): boolean {
 	const blatt = weg.type === 'popstate' && oberstes();
-	if (!blatt) return false;
+	// Der Kochmodus in Styr ist eine ganze Seite. Zurück verlässt sie samt Wachhaltesperre.
+	if (!blatt || blatt.hasAttribute('data-seite')) return false;
 	weg.cancel();
 	schliessen(blatt);
 	return true;

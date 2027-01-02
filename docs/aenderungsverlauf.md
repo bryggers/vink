@@ -4,6 +4,7 @@ Neue Einträge oben. Vor einem Update lesen, was unter „Beim Update“ steht.
 
 ## Noch nicht veröffentlicht
 
+- Wer mit der Tastatur auf einen Wischknopf springt, sieht ihn auch dann, wenn die Seite dafür rollen muss. Nach Escape gilt schon der erste Tipp auf die Rückfrage.
 - Am Alarm, an der Regel und unter „Stumm“ kannst du eine Stummschaltung sofort aufheben. „Rückgängig“ holt sie bis zum bisherigen Ende zurück. Das gilt auch für abgesagte Wartungen.
 - Im Kontextmenü siehst du beim Umschalten zwischen „Nur diesen“ und „Alle dieser Art“ den Tastaturfokus. Beim Drücken verschwinden die Trennlinien am Eintrag.
 - In „Verlauf“ und „Regeln“ ist die Suche besser lesbar. Ein Ring zeigt, wenn du sie mit der Tastatur auswählst.

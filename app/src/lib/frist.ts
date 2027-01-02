@@ -15,11 +15,14 @@
 const FRIST_MS = 15_000;
 
 /** Die Abrufe mit Frist, zu erkennen an dem Signal, das `use:enhance` ihnen mitgibt. */
-const fristen = new WeakMap<AbortSignal, { ms: number; controller: AbortController }>();
+const fristen = new WeakMap<AbortSignal, { ms: number; controller: AbortController; pruefen?: Pruefung }>();
 let fetch_achtet_darauf = false;
 
-export function befristen({ controller }: { controller: AbortController }, ms = FRIST_MS): void {
-	fristen.set(controller.signal, { ms, controller });
+/** Styr erkennt am Kennzeichen und am Inhalt auch Fehlerseiten des Proxys vor der App. */
+type Pruefung = (antwort: Response, text: string) => void;
+
+export function befristen({ controller }: { controller: AbortController }, ms = FRIST_MS, pruefen?: Pruefung): void {
+	fristen.set(controller.signal, { ms, controller, pruefen });
 	if (fetch_achtet_darauf) return;
 	fetch_achtet_darauf = true;
 	const holen = window.fetch.bind(window);
@@ -28,7 +31,12 @@ export function befristen({ controller }: { controller: AbortController }, ms = 
 		if (!frist) return holen(was, wie);
 		let uhr: ReturnType<typeof setTimeout> | undefined;
 		// Samt dem Inhalt: Auch der kann ausbleiben, wenn der Kopf schon da ist.
-		const ganz = holen(was, wie).then(async (a) => (a.redirected ? a : new Response(await a.text(), a)));
+		const ganz = holen(was, wie).then(async (a) => {
+			if (a.redirected) return a;
+			const text = await a.text();
+			frist.pruefen?.(a, text);
+			return new Response(text, a);
+		});
 		const zu_lang = new Promise<never>((_, nein) => (uhr = setTimeout(() => nein(new TypeError('Keine Antwort')), frist.ms)));
 		try {
 			return await Promise.race([ganz, zu_lang]);

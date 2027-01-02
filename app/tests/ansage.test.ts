@@ -235,4 +235,11 @@ describe('Felder tragen ihren Namen selbst', () => {
 		await d.ruhe();
 		expect(feld(b).attr['aria-label']).toBe('Schlüssel');
 	});
+
+	it('wer seinen Namen selbst mitbringt, behält ihn', async () => {
+		const { b, d } = await bereich(h('label', h('span', 'Mehl'), h('input[type=text][aria-label=Mehl in g]')));
+		d.setzen(b, 'geaendert', '');
+		await d.ruhe();
+		expect(feld(b).attr['aria-label']).toBe('Mehl in g');
+	});
 });
