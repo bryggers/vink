@@ -73,6 +73,7 @@
 	   zur Kapsel. Was mit 8 px Abstand in einer Karte liegt, ist zu ihr
 	   konzentrisch (26 − 8). Klein sind nur Vorschaubilder und Symbolkästchen. */
 	--radius: 26px;
+	--radius-innen: 18px;
 	--radius-klein: 8px;
 	--radius-gross: 38px;
 	--radius-rund: 999px;
